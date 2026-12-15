@@ -1,0 +1,15 @@
+# Godot 4 editor cache (regenerated on first open)
+.godot/
+*.translation
+
+# Export credentials / machine-specific overrides
+export_credentials.cfg
+
+# Local build output (docs/ is the published build and IS committed)
+build/
+*.zip
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,11 @@
+# Normalise text to LF so Windows and CI diffs stay identical.
+* text=auto eol=lf
+
+# Binary assets: never touch these.
+*.png binary
+*.jpg binary
+*.otf binary
+*.ttf binary
+*.wasm binary
+*.pck binary
+*.ctex binary
