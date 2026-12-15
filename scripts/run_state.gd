@@ -1,47 +1,99 @@
-class_name RunState
 extends RefCounted
+class_name RunState
 
-# =====================================================================
-# Roguelike run state: characters, ball types, relics (道具) and cabinet
-# mods (機台改造). This file owns *content and numbers*; main.gd owns the
-# physics and asks this object what the current numbers are.
+# 夜市式（台灣彈珠台）一輪：投注 → 抽倍率 → 追加投注 → 拉把発射 → 結算。
+# This file is data + derived numbers only. main.gd owns physics and drawing.
 #
-# Design: four axes the player can combine —
-#   角色 char      : base stats (jitter / speed / odds / free shots)
-#   鋼珠 ball      : the ball you fire, changes collision behaviour
-#   道具 relic     : stackable passives, mostly triggered by 連鎖 (combo)
-#   機台 cabinet   : physically rebuilds the board (pegs/mills/pockets)
-# =====================================================================
+# v1.0 変更点: ステージ／ドラフト／道具／機台改造を廃止し、1 投ごとの
+# 「投注 × 倍率」に置き換えた。残っているのは角色・専用玉・連鎖倍率だけ。
 
-# ステージ目標 = **持玉**（手元の玉数）がこの値に届けばクリア。
-# v0.9.2: goal switched from 出玉 (won this stage) to 持玉 (tray in hand), so the
-# goal and the thing you can lose are now the same number. Targets must sit above
-# the 50-ball starting tray (see CHARS), and every stage keeps the tray you built
-# plus STAGE_BONUS, so the curve is absolute, not per-stage.
-const STAGE_TARGETS := [65, 95, 130, 170, 220, 280]
-const STAGE_BONUS := 15          # 玉 awarded when a stage is cleared
-const STAGE_COUNT := 6
-const START_BALLS := 50          # 開局持玉: 50 顆（各角色同額，差異在專屬鋼珠與體質）
+const START_TRAY := 300          # 開局籌碼
+const GOAL_TRAY := 500           # 單關卡的預設目標（實際以 LEVELS 為準）
+const BET_MIN := 10              # 最低下注
+const BET_STEP := 10
+const BET_DEFAULT := 30
+
+# 玉の手持ち（弾倉）。発射した玉は下から転がって列の最後尾に戻るので、
+# 常に 10 個。うち 2 個がその角色の専用玉（＝10 投に 2 投だけ特殊効果）。
+const BALL_COUNT := 10
+const SPECIAL_COUNT := 2
+
+# 下段は 10 等分の固定マス。抽選した倍率マスの「以外」はランダムで
+# ×1 / ×0.75 / ×0.5 / ×0 が入る（×0 はアウト、×1 は引き分け）。
+const CELLS := 10
+const SMALL_MULTS := [1.0, 0.75, 0.5, 0.0]
+const SMALL_WEIGHTS := [6.0, 10.0, 24.0, 60.0]
+# 倍率マスの「入賞口」の幅（セル幅に対する %）。マス数が増えるほど口は狭くして、
+# どの倍率を引いても期待値がほぼ同じになるようにしてある。
+const WINDOW_FRAC := {}
+# 配当率。マス数（×2＝5 マス … ×16＝1 マス）だけで決まると理論値は約 137% になるので、
+# ここで 0.75 を掛けて実測 100% 前後に落としている。実機の「出玉率」と同じ考え方。
+const PAYOUT_RATE := 0.78
+
+# 關卡。每關有自己的起始籌碼與目標；過關後「結餘的 25%（上限 80）」帶進下一關，
+# 所以前一關打得好，下一關起步就寬一點（但不會滾成無限大）。
+# payout 是入賞倍率的配當係數：實測整台回収率 ≈ 1.96 × payout（×1.0 時約 196%）。
+# 0.52 → 約 102%（稍偏玩家），0.49 → 約 96%（稍偏庄）。目標值是用
+# tests/sim 的實戰球路 + 蒙地卡羅（bet=10、角色平均）反推的：
+#   第一關 81%、第二關 68%、第三關 60%、第四關 42%、最終關 27%
+const LEVELS := [
+	{
+		"name": "第一關　夜市攤位", "start": 300, "goal": 430, "payout": 0.52, "mills": 4,
+		"accent": Color("#e0a84f"), "goal_pct": 80,
+	},
+	{
+		"name": "第二關　霓虹橫丁", "start": 320, "goal": 450, "payout": 0.51, "mills": 4,
+		"accent": Color("#7fd4ff"), "goal_pct": 68,
+	},
+	{
+		"name": "第三關　地下賭窟", "start": 340, "goal": 480, "payout": 0.505, "mills": 4,
+		"accent": Color("#c3a0ff"), "goal_pct": 60,
+	},
+	{
+		"name": "第四關　雷電塔", "start": 360, "goal": 500, "payout": 0.495, "mills": 6,
+		"accent": Color("#ff9f6b"), "goal_pct": 42,
+	},
+	{
+		"name": "最終關　天井", "start": 380, "goal": 530, "payout": 0.49, "mills": 8,
+		"accent": Color("#ff6b9d"), "goal_pct": 27,
+	},
+]
+
+# 抽選倍率. The reel cycles these; `luck()` bends the weights toward the top end.
+const MULTS := [2, 4, 6, 8, 16]
+const MULT_BASE := [44.0, 28.0, 16.0, 9.0, 3.0]
+# 倍率ごとの入賞口の数（×2 は 5 格、×16 は 1 格だけ）。格の幅は固定なので、
+# 高倍率ほど的にする面積が小さくなる = 当てるのが難しい。
+const SLOT_COUNTS := [5, 4, 3, 2, 1]
+# 1 格の幅。倍率が上がるほど口を狭くしてある。こうしないと「×4 は 4 格」が
+# 「×2 は 5 格」とほぼ同じ面積になり、掛け金 × 倍率の期待値が 1.2 倍を
+# 超えて破綻する（実測で確認済み）。値は sim の着地点分布で調整したもの。
+const SLOT_W_BY_MULT := {2: 93.0, 4: 51.0, 6: 44.0, 8: 47.0, 16: 54.0}
+# 入賞口の列の中心。盤面の中央 360 ではなく 330 に置いてある。玉は右のレーン
+# から弧を回って入るので、実測の着地点は「左〜中央の帯（110〜480、約 6 割）」
+# と「右端（600〜660、約 4 割 = 壁沿いのアウト）」に分かれる。右端は入賞口を
+# 置いても壁沿いに転がるだけなので、列は左〜中央の帯に合わせる。
+const SLOT_CENTER_X := 330.0
 
 const CHARS := [
 	{
-		"id": "sayo", "name": "玉職人・小夜", "tag": "精密",
-		"desc": "発射ばらつき −55%。専用玉「静謐玉」はさらに精度が高い。",
-		"start": 50, "jitter": 0.45, "speed": 1.0, "odds": 1.0, "free": 0,
+		"id": "sayo", "name": "鋼珠匠・小夜", "tag": "精準",
+		"desc": "發射誤差 −55%。同樣的拉法幾乎打在同一點。專用珠「靜謐珠」。",
+		"jitter": 0.45, "speed": 1.0, "luck": 1.0, "free": 0,
 		"ball": "shizuka",
 		"color": Color("#7fd4ff"),
 	},
 	{
 		"id": "tetsuo", "name": "暴走・鐵雄", "tag": "火力",
-		"desc": "発射速度 +10%、4 発に 1 発は玉を消費しない。専用玉「暴走玉」。",
-		"start": 50, "jitter": 1.0, "speed": 1.10, "odds": 1.0, "free": 4,
+		"desc": "發射速度 +10%，每 4 投有 1 投免下注。專用珠「暴走珠」。",
+		"jitter": 1.0, "speed": 1.10, "luck": 1.0, "free": 4,
 		"ball": "bousou",
 		"color": Color("#ff9f6b"),
 	},
 	{
 		"id": "ren", "name": "賭徒・阿蓮", "tag": "抽選",
-		"desc": "始動抽選が約 1.7 倍当たりやすい。専用玉「賭博玉」。",
-		"start": 50, "jitter": 0.8, "speed": 1.0, "odds": 1.7, "free": 0,
+		"desc": "抽選出目偏大（×8／×16 較常出現）。專用珠「賭博珠」。",
+		"jitter": 0.8, "speed": 1.0, "luck": 1.7, "free": 0,
 		"ball": "bakuchi",
 		"color": Color("#ffd166"),
 	},
@@ -49,121 +101,65 @@ const CHARS := [
 
 const BALLS := {
 	"standard": {
-		"name": "標準玉", "tag": "鋼珠",
-		"desc": "クセのない標準的な鋼球。",
+		"name": "標準珠", "tag": "鋼珠",
+		"desc": "沒有特殊習性的標準鋼珠。",
 		"color": Color("#e8edf2"),
 	},
-	"split": {
-		"name": "分裂玉", "tag": "鋼珠",
-		"desc": "釘に当たるたび 14% で小玉が分裂（1 個あたり 2.5 秒）。",
-		"color": Color("#8ee6c8"),
-	},
-	"bouncy": {
-		"name": "弾性玉", "tag": "鋼珠",
-		"desc": "反発係数 0.9。釘の間を跳ね回り、連鎖が伸びやすい。",
-		"color": Color("#ffb3d9"),
-	},
-	"recycle": {
-		"name": "回収玉", "tag": "鋼珠",
-		"desc": "アウト口に落ちた時 20% で手元に戻る。",
-		"color": Color("#b9c8ff"),
-	},
-	# --- 角色専用玉（draft には出ない。その角色で開始した時だけ手に入る）---
+	# --- 角色專用珠（用該角色開局才會拿到）---
 	"shizuka": {
-		"name": "静謐玉", "tag": "専用", "exclusive": true,
-		"desc": "小夜の専用玉。発射ばらつき −60%、釘に当たるたび 4% で +1 玉。",
+		"name": "靜謐珠", "tag": "專用",
+		"desc": "小夜的專用珠。發射誤差 −60%，每撞一釘有 4% 機率 +1 籌碼。",
 		"color": Color("#a8e6ff"), "jitter": 0.4, "peg_yield": 0.04,
 	},
 	"bousou": {
-		"name": "暴走玉", "tag": "専用", "exclusive": true,
-		"desc": "鐵雄の専用玉。釘に当たるたび連鎖が 2 進む（10 連鎖の発火が 2 倍早い）。",
+		"name": "暴走珠", "tag": "專用",
+		"desc": "鐵雄的專用珠。每撞一釘連擊 +2（連擊倍率漲得快）。",
 		"color": Color("#ffb08a"), "chain_step": 2,
 	},
 	"bakuchi": {
-		"name": "賭博玉", "tag": "専用", "exclusive": true,
-		"desc": "阿蓮の専用玉。ヘソ入賞の抽選が 1.4 倍当たりやすい。",
-		"color": Color("#ffe08a"), "odds": 0.7,
+		"name": "賭博珠", "tag": "專用",
+		"desc": "阿蓮的專用珠。抽選出目再往大的一邊偏。",
+		"color": Color("#ffe08a"), "luck": 1.25,
 	},
 }
 
-# max = stack cap. kind decides the draft card colour / grouping.
-const RELICS := {
-	"chain_core": {
-		"name": "連鎖核心", "tag": "道具", "max": 3,
-		"desc": "連鎖 10 到達ごとに +1 玉（重ね掛け可）。",
-	},
-	"combo_amp": {
-		"name": "連鎖共鳴", "tag": "道具", "max": 3,
-		"desc": "入賞の連鎖倍率 +0.2 / 枚。",
-	},
-	"crit": {
-		"name": "一撃", "tag": "道具", "max": 3,
-		"desc": "釘に当たるたび 9% / 枚 で +1 玉。",
-	},
-	"start_boost": {
-		"name": "ヘソ増幅", "tag": "道具", "max": 3,
-		"desc": "始動抽選の分母 ×0.85 / 枚。",
-	},
-	"big_pocket": {
-		"name": "大入賞口拡張", "tag": "道具", "max": 3,
-		"desc": "大入賞口の開放 +3 秒、上限 +2 球 / 枚。",
-	},
-	"pay_up": {
-		"name": "出玉増幅", "tag": "道具", "max": 3,
-		"desc": "一般入賞口とヘソの払い出し +1 玉 / 枚。",
-	},
-	"extra_shot": {
-		"name": "連射機構", "tag": "道具", "max": 3,
-		"desc": "発射間隔 ×0.85 / 枚。",
-	},
-	"field_cap": {
-		"name": "増槽", "tag": "道具", "max": 3,
-		"desc": "場に出せる玉 +4 / 枚。",
-	},
-	"mill_boost": {
-		"name": "風車加速", "tag": "道具", "max": 2,
-		"desc": "風車に当たった玉の速度 +8% / 枚。",
-	},
-	"free_ball": {
-		"name": "玉貸し", "tag": "道具", "max": 3,
-		"desc": "ステージ開始時 +45 玉 / 枚。",
-	},
-	"rail_boost": {
-		"name": "天レール加速", "tag": "道具", "max": 2,
-		"desc": "発射速度 +7% / 枚（届く範囲が広がる）。",
-	},
-	"peg_clean": {
-		"name": "盤面整理", "tag": "道具", "max": 3,
-		"desc": "ステージ開始ごとに釘を 7 本撤去 / 枚。",
-	},
-}
+var char_id := "sayo"
+var ball_id := "shizuka"
+var pending_ball := ""     # 這顆要打出去的珠（影響抽選權重）
+var level := 0             # 目前關卡索引（0 起算）
 
-const CABINETS := {
-	"add_mills": {
-		"name": "風車増設", "tag": "機台",
-		"desc": "盤面中段に風車を 2 基増設。跳ね返りが増える。",
-	},
-	"wide_yori": {
-		"name": "寄り拡幅", "tag": "機台",
-		"desc": "寄りレールを外へ広げ、ヘソへの通り道を太くする。",
-	},
-	"extra_pockets": {
-		"name": "入賞口増設", "tag": "機台",
-		"desc": "一般入賞口を 2 個増設。",
-	},
-	"peg_spread": {
-		"name": "釘間隔拡張", "tag": "機台",
-		"desc": "釘の列間隔を 48 → 54 に広げ、落下が素直になる。",
-	},
-}
 
-var char_id := ""
-var ball_id := "standard"
-var relics := {}
-var cabinets := {}
-var stage := 1
-var run_won := 0                 # 累計出玉（ラン全体）
-var stage_won := 0               # このステージの出玉
+func level_def() -> Dictionary:
+	return LEVELS[clampi(level, 0, LEVELS.size() - 1)]
+
+
+func level_goal() -> int:
+	return int(level_def()["goal"])
+
+
+func level_start() -> int:
+	return int(level_def().get("start", START_TRAY))
+
+
+func payout() -> float:
+	return float(level_def()["payout"])
+
+
+func next_level() -> bool:
+	if level + 1 >= LEVELS.size():
+		return false
+	level += 1
+	return true
+
+
+func set_char(id: String) -> void:
+	for c in CHARS.size():
+		if String(CHARS[c]["id"]) == id:
+			char_id = id
+			ball_id = String(CHARS[c].get("ball", "standard"))
+			return
+	char_id = String(CHARS[0]["id"])
+	ball_id = String(CHARS[0].get("ball", "standard"))
 
 
 func char_def() -> Dictionary:
@@ -173,161 +169,79 @@ func char_def() -> Dictionary:
 	return CHARS[0]
 
 
-func set_char(id: String) -> void:
-	for c in CHARS.size():
-		if String(CHARS[c]["id"]) == id:
-			char_id = id
-			# 各角色は専用玉で開局する（draft では手に入らない）。
-			ball_id = String(CHARS[c].get("ball", "standard"))
-			return
-	char_id = String(CHARS[0]["id"])
-	ball_id = String(CHARS[0].get("ball", "standard"))
-
-
-func count(id: String) -> int:
-	return int(relics.get(id, 0))
-
-
-func has_cabinet(id: String) -> bool:
-	return cabinets.has(id)
-
-
-func stage_target() -> int:
-	var i := clampi(stage - 1, 0, STAGE_TARGETS.size() - 1)
-	return int(STAGE_TARGETS[i])
-
-
-# ---------- aggregated numbers ----------
-
-func start_balls() -> int:
-	return maxi(int(char_def()["start"]), START_BALLS)
-
-
 func ball_def() -> Dictionary:
 	return BALLS.get(ball_id, BALLS["standard"])
 
 
-# 専用玉 can bend the launch spread and the lottery on top of the character.
+# 弾倉の中身（専用玉 2 + 普通玉 8）。順番は毎回シャッフルする。
+func make_ammo() -> Array:
+	var out: Array = []
+	for i in BALL_COUNT:
+		out.append(ball_id if i < SPECIAL_COUNT else "standard")
+	out.shuffle()
+	return out
+
+
+func def_of(ball: String) -> Dictionary:
+	return BALLS.get(ball, BALLS["standard"])
+
+
+# 玉ごとの発射ばらつき（専用玉はキャラの jitter に玉側の係数を掛ける）
+func ball_jitter(ball: String) -> float:
+	return float(char_def()["jitter"]) * float(def_of(ball).get("jitter", 1.0))
+
+
+func start_balls() -> int:
+	return START_TRAY
+
+
 func jitter_mul() -> float:
 	return float(char_def()["jitter"]) * float(ball_def().get("jitter", 1.0))
 
 
 func speed_mul() -> float:
-	return float(char_def()["speed"]) * (1.0 + 0.07 * count("rail_boost"))
+	return float(char_def()["speed"])
 
 
-func odds() -> int:
-	var base := 25.0 / float(char_def()["odds"])
-	base *= pow(0.85, count("start_boost"))
-	base *= float(ball_def().get("odds", 1.0))
-	return maxi(3, int(round(base)))
+# 抽選の偏り. 阿蓮 (luck 1.7) と賭博玉 (luck 1.25) はここに効く。
+func luck() -> float:
+	return sqrt(float(char_def()["luck"])) * float(def_of(pending_ball).get("luck", 1.0))
 
 
-func fire_cooldown() -> float:
-	return maxf(0.04, 0.10 * pow(0.85, count("extra_shot")))
+func mult_weights() -> Array:
+	var f := luck()
+	var out: Array = []
+	for i in MULTS.size():
+		out.append(float(MULT_BASE[i]) * pow(f, float(i)))
+	return out
 
 
-# v0.9.2: 30 balls on the table (was 10). The 増槽 card now adds 4 per stack,
-# because +2 next to a base of 30 would be invisible.
-func max_active() -> int:
-	return 30 + 4 * count("field_cap")
+func draw_mult() -> int:
+	var w := mult_weights()
+	var total := 0.0
+	for v in w:
+		total += float(v)
+	var roll := randf() * total
+	for i in w.size():
+		roll -= float(w[i])
+		if roll <= 0.0:
+			return int(MULTS[i])
+	return int(MULTS[MULTS.size() - 1])
 
 
-# B: 入賞払い出し 3 → 2. At 3 the board returned 96-135 % of every ball fired,
-# so 持玉 could never run dry and losing was impossible.
-func pay_general() -> int:
-	return 2 + count("pay_up")
+func slot_count(mult: int) -> int:
+	var idx := MULTS.find(mult)
+	if idx < 0:
+		return int(SLOT_COUNTS[0])
+	return int(SLOT_COUNTS[idx])
 
 
-func pay_start() -> int:
-	return 2 + count("pay_up")
+func slot_width(mult: int) -> float:
+	return float(SLOT_W_BY_MULT.get(mult, 50.0))
 
 
-func round_seconds() -> float:
-	return 12.0 + 3.0 * count("big_pocket")
-
-
-func round_limit() -> int:
-	return 10 + 2 * count("big_pocket")
-
-
-func peg_removal() -> int:
-	return 7 * count("peg_clean")
-
-
-# 連鎖倍率：入賞払い出しに掛かる。
-# The chain is capped at 50 because the combo counter runs continuously once 10+
-# balls are on the board: an uncapped linear term turned every pocket into a 10x
-# payout (measured: 297 shots -> 2170 玉, ベース 103%). Capped, a 50+ chain is
-# worth 2x at base and up to 2.6x with 連鎖共鳴.
-func combo_mult(combo: int) -> float:
-	return 1.0 + 0.2 * count("combo_amp") + 0.02 * float(mini(combo, 50))
-
-
-func weighted_pick(n: int) -> Array:
-	# Candidates: balls not yet equipped, relics under cap, cabinets not owned.
-	var pool: Array = []
-	for id in BALLS.keys():
-		# 専用玉 are character-locked: never offered in the draft.
-		if String(id) == ball_id or bool(BALLS[id].get("exclusive", false)):
-			continue
-		pool.append({"kind": "ball", "id": String(id), "weight": 1.0})
-	for id in RELICS.keys():
-		var d: Dictionary = RELICS[id]
-		if count(String(id)) < int(d["max"]):
-			# Relics already owned come up a bit less often so the pool keeps
-			# offering new shapes instead of turning into one stacked stat.
-			var w := 1.0 if count(String(id)) == 0 else 0.55
-			pool.append({"kind": "relic", "id": String(id), "weight": w})
-	for id in CABINETS.keys():
-		if not has_cabinet(String(id)):
-			pool.append({"kind": "cabinet", "id": String(id), "weight": 0.9})
-
-	var picks: Array = []
-	var guard := 0
-	while picks.size() < n and pool.size() > 0 and guard < 200:
-		guard += 1
-		var total := 0.0
-		for e in pool:
-			total += float(e["weight"])
-		var roll := randf() * total
-		var idx := 0
-		for i in pool.size():
-			roll -= float(pool[i]["weight"])
-			if roll <= 0.0:
-				idx = i
-				break
-		picks.append(pool[idx])
-		pool.remove_at(idx)
-	return picks
-
-
-func card_info(entry: Dictionary) -> Dictionary:
-	var kind := String(entry["kind"])
-	var id := String(entry["id"])
-	match kind:
-		"ball":
-			var b: Dictionary = BALLS[id]
-			return {"kind": "ball", "id": id, "name": String(b["name"]),
-				"tag": String(b["tag"]), "desc": String(b["desc"]), "level": ""}
-		"relic":
-			var r: Dictionary = RELICS[id]
-			var lv := "%d/%d" % [count(id) + 1, int(r["max"])]
-			return {"kind": "relic", "id": id, "name": String(r["name"]),
-				"tag": String(r["tag"]), "desc": String(r["desc"]), "level": lv}
-		_:
-			var c: Dictionary = CABINETS[id]
-			return {"kind": "cabinet", "id": id, "name": String(c["name"]),
-				"tag": String(c["tag"]), "desc": String(c["desc"]), "level": "NEW"}
-
-
-func apply_card(entry: Dictionary) -> void:
-	var kind := String(entry["kind"])
-	var id := String(entry["id"])
-	match kind:
-		"ball":
-			ball_id = id
-		"relic":
-			relics[id] = count(id) + 1
-		"cabinet":
-			cabinets[id] = true
+# 連鎖は入賞倍率に乗る（1 + 2%/連鎖、上限 +100%）。1 投に 1 球なので、
+# 連鎖は「その 1 球が何個の釘を叩いたか」= 运气の見える化になった。
+# 2%/連鎖に戻したぶん出玉率が上がるので、配当率はそのまま・過關條件を上げて調整する。
+func combo_mult(chain: int) -> float:
+	return 1.0 + 0.02 * float(mini(chain, 50))

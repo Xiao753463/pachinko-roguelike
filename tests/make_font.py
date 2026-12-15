@@ -5,7 +5,7 @@ SRC = os.path.join(os.environ["TEMP"], "NotoSansCJKtc-Regular.otf")
 OUT = os.path.join(PROJ, "assets", "ui_font.otf")
 
 chars = set()
-for name in ("scripts/main.gd", "scripts/run_state.gd"):
+for name in ("scripts/main.gd", "scripts/run_state.gd", "scripts/build_main.gd", "scripts/parts_db.gd"):
     with open(os.path.join(PROJ, name), encoding="utf-8") as fh:
         chars.update(fh.read())
 

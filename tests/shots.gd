@@ -18,40 +18,82 @@ func _ready() -> void:
 	add_child(vp)
 	main = load("res://Main.tscn").instantiate()
 	vp.add_child(main)
-	# The game ship with an enabled Camera2D (that is what 画面揺れ drives), so the
-	# 1.766x render has to come from the camera's zoom instead of canvas_transform:
+	# The game ships with an enabled Camera2D (that is what 画面揺れ drives), so the
+	# 1.5x render has to come from the camera's zoom instead of canvas_transform:
 	# canvas_transform is overwritten by any enabled camera in the same viewport.
 	if main.cam != null:
 		main.cam.zoom = Vector2(1080.0 / 720.0, 1920.0 / 1280.0)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
+	for i in 3:
+		await get_tree().process_frame
 	await _save("rl_select")
 
+	# 開局 → 投注 → 抽選（回転中） → 停止 → スロット設置 → 1 球発射。
 	main._choose_char(1)
-	main.power = 0.62
-	for i in 900:
-		main._fire_ball()
+	main.bet = RunState.BET_DEFAULT
+	main._press_draw()
+	for i in 20:
+		await get_tree().process_frame
+	await _save("rl_draw")        # 回転中（押して止める前）
+	main._stop_reel()
+	while main.game_state == "draw" and (main.drawn_mult == 0 or main.draw_t < 0.15):
+		await get_tree().process_frame
+	await _save("rl_reveal")      # 停止して倍率が出た瞬間（DRAW_HOLD の途中）
+	while main.game_state == "draw":
+		await get_tree().process_frame
+	for i in 4:
+		await get_tree().process_frame
+	await _save("rl_stop")        # 停止直後（入賞口が出たところ）
+
+	# ×16（1 格・虹色）の見え方も 1 枚。
+	main._clear_slots()
+	main._build_slots(1, 16)
+	await get_tree().process_frame
+	await _save("rl_16")
+	main._clear_slots()
+	main._build_slots(main.run.slot_count(main.drawn_mult), main.drawn_mult)
+	await get_tree().process_frame
+
+	main.power = 0.72
+	main._fire_now()
+	for i in 240:
 		await get_tree().physics_frame
 	await _save("rl_play")
 
-	# Heat ramp demo: 3 / 6 / 10 / 10 chain on the live balls, one frame later the
-	# visual has recoloured and the 10s are burning.
-	var heat := [3, 6, 10, 10, 7]
-	var idx := 0
+	# 連鎖 heat の見え方（3 / 6 / 10 = 燃焼）。
 	for child in main.get_children():
 		if main._is_ball(child):
-			child.set_meta("chain", heat[idx % heat.size()])
-			idx += 1
+			child.set_meta("chain", 12)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await _save("rl_heat")
 
-	# Force the draft overlay: the stage target met, one frame to switch state.
-	main.stage_won = main.run.stage_target()
+	# 結算カード。
+	if main.game_state == "live":
+		main._resolve_round(true, 12)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await _save("rl_result")
+
+	main.game_state = "over"
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await _save("rl_draft")
+	await _save("rl_over")
+
+	# 關卡達成（換關）画面
+	main.run.level = 1
+	main.goal_tray = main.run.level_goal()
+	main.game_state = "levelup"
+	main.resolve_t = 9.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _save("rl_levelup")
+
+	# 過關画面（持玉が目標に届いた場合）
+	main.held_balls = main.goal_tray + 12
+	main.game_state = "clear"
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _save("rl_clear")
 
 	get_tree().quit()
 
