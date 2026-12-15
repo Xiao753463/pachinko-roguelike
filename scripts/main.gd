@@ -70,11 +70,11 @@ const PEG_BOUNCE := 0.60
 
 # ===== 夜市ラウンド =====
 const SLOT_ROW_Y := 905.0        # 入賞口の口（上端）
-const SLOT_H := 54.0
-const SLOT_SPAN := 520.0         # 入賞口を並べる横幅（この中に等間隔で置く）
+const SLOT_H := 81.0
+const SLOT_SPAN := 560.0         # 入賞口を並べる横幅（この中に等間隔で置く）
 const JACKPOT_OFFSET := 48.0     # ×16（1 格）だけ中央の谷を避けて右へずらす量
 const DEAD_Y := 980.0            # アウト（下段の外）を拾うライン
-const DRAW_HOLD := 0.45          # 出目が止まってから操作可能になるまで
+const DRAW_HOLD := 0.75          # 出目が止まってから操作可能になるまで
 const RESOLVE_HOLD := 1.10       # 結果カードを見せる時間
 # リール: 回り続けて、押して止めた位置がそのまま出目になる（抽選は内部で重み付き）
 const REEL_SPIN_SPEED := 15.0    # 目盛り/秒
@@ -1269,8 +1269,8 @@ func _draw() -> void:
 	draw_rect(Rect2(55, SLOT_ROW_Y + SLOT_H, 610, 1132 - SLOT_ROW_Y - SLOT_H),
 		Color(0.035, 0.055, 0.085, 0.85), true)
 	# アウトへ流れる戻りレール（飾り）
-	for i in 3:
-		var yy := SLOT_ROW_Y + SLOT_H + 30.0 + float(i) * 34.0
+	for i in 2:
+		var yy := SLOT_ROW_Y + SLOT_H + 26.0 + float(i) * 34.0
 		var xx := 90.0
 		while xx < 620.0:
 			draw_line(Vector2(xx, yy), Vector2(xx + 26.0, yy + 12.0), Color(0.35, 0.45, 0.58, 0.10), 2)
@@ -1347,13 +1347,14 @@ func _mult_color(m: int) -> Color:
 
 
 func _draw_slots(font: Font) -> void:
-	var x0 := RunState.SLOT_CENTER_X - SLOT_SPAN * 0.5
 	if slot_rects.is_empty():
 		# 抽選前: 床のレールだけ敷いて「ここに入賞口が並ぶ」と分からせる。
-		draw_line(Vector2(x0, SLOT_ROW_Y + SLOT_H), Vector2(x0 + SLOT_SPAN, SLOT_ROW_Y + SLOT_H),
+		var px := 78.0
+		var pw := 504.0
+		draw_line(Vector2(px, SLOT_ROW_Y + SLOT_H), Vector2(px + pw, SLOT_ROW_Y + SLOT_H),
 			Color(0.35, 0.45, 0.58, 0.45), 3)
-		var dx := x0 + 10.0
-		while dx < x0 + SLOT_SPAN:
+		var dx := px + 10.0
+		while dx < px + pw:
 			draw_line(Vector2(dx, SLOT_ROW_Y + 16), Vector2(dx + 14, SLOT_ROW_Y + 16),
 				Color(0.5, 0.62, 0.75, 0.22), 2)
 			dx += 30.0
@@ -1385,18 +1386,32 @@ func _draw_slots(font: Font) -> void:
 		else:
 			draw_line(r.position, Vector2(r.end.x, r.position.y), Color(col.r, col.g, col.b, pulse), 3)
 			draw_rect(r, Color(col.r, col.g, col.b, 0.45), false, 1)
-		var size := clampi(int(minf(r.size.x * 0.44, r.size.y * 0.52)), 11, 26)
-		var has_pay := r.size.x >= 56.0
+		var size := clampi(int(minf(r.size.x * 0.46, r.size.y * 0.42)), 11, 30)
+		var has_pay := r.size.x >= 62.0
 		var ty: float
 		if has_pay:
-			ty = r.position.y + 8.0 + float(size) * 0.92
+			ty = r.position.y + 10.0 + float(size) * 0.92
 		else:
 			ty = r.position.y + r.size.y * 0.5 + float(size) * 0.34
 		var tc := col if slot_mult < 16 else Color.from_hsv(fposmod(Time.get_ticks_msec() / 700.0, 1.0), 0.55, 1.0)
 		_ctext_at(font, r.get_center().x, ty, "×%d" % slot_mult, size, tc)
 		if has_pay:
-			_ctext_at(font, r.get_center().x, r.end.y - 9.0, "%d玉" % (stake * slot_mult), 10,
+			_ctext_at(font, r.get_center().x, r.end.y - 12.0, "%d玉" % (stake * slot_mult), 11,
 				Color(col.r, col.g, col.b, 0.75))
+	# 口と口の間が実際に塞がっている（壁が重なる）ときだけ仕切りを描く。
+	# 広く空いている隙間は本物のアウト口なので、何も描かない。
+	for i in range(1, slot_rects.size()):
+		var prev: Rect2 = slot_rects[i - 1]
+		var cur: Rect2 = slot_rects[i]
+		var gw := cur.position.x - prev.end.x
+		if gw >= 30.0 or gw <= 0.0:
+			continue
+		var gx := (prev.end.x + cur.position.x) * 0.5
+		var rib := Rect2(gx - gw * 0.5, SLOT_ROW_Y - 2.0, gw, SLOT_H + 4.0)
+		draw_rect(rib, Color("#141d2a"), true)
+		draw_rect(rib, Color(0.32, 0.42, 0.54, 0.55), false, 1)
+		draw_line(Vector2(rib.position.x, SLOT_ROW_Y - 1.0), Vector2(rib.end.x, SLOT_ROW_Y - 1.0),
+			Color(0.45, 0.56, 0.68, 0.65), 2)
 
 
 func _draw_hud(font: Font) -> void:
@@ -1609,6 +1624,12 @@ func _draw_reel(font: Font) -> void:
 		Color(frame_col.r, frame_col.g, frame_col.b, 0.30), 1)
 	if drawn_mult != 0:
 		var col := _mult_color(drawn_mult)
+		# 止まった瞬間のフラッシュ（DRAW_HOLD の間だけ、0.25 秒で消える）。
+		var fk := clampf(1.0 - draw_t / 0.25, 0.0, 1.0)
+		if fk > 0.0:
+			draw_rect(Rect2(box.position.x + 8, cy - 30, box.size.x - 16, 60),
+				Color(col.r, col.g, col.b, 0.34 * fk), true)
+			draw_rect(box.grow(6.0 + 10.0 * (1.0 - fk)), Color(col.r, col.g, col.b, 0.55 * fk), false, 2)
 		_ctext(font, box.end.y - 12, "入賞口 %d 格" % run.slot_count(drawn_mult), 13, col)
 	elif not reel_locking:
 		_ctext(font, box.end.y - 12, "押して止める", 12,
