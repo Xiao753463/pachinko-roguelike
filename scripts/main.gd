@@ -1913,7 +1913,7 @@ func _draw_select(font: Font) -> void:
 			Color("#e8f0f8"))
 		draw_string(font, Vector2(300, sy + i * 54.0 + 30), String(s[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
 			Color("#9fb6cc"))
-	_ctext(font, 946, "籌碼 400 に届いたら過關（5 を切ったら終了）", 12, Color("#8899aa"))
+	_ctext(font, 946, "籌碼 %d に届いたら過關（5 を切ったら終了）" % RunState.GOAL_TRAY, 12, Color("#8899aa"))
 	_ctext(font, 976, "跟注は抽選のあとでもできる（賭けが 2 倍になる）／弾は 10 個で戻ってくる", 12, Color("#63798f"))
 
 

@@ -8,7 +8,7 @@ class_name RunState
 # 「投注 × 倍率」に置き換えた。残っているのは角色・専用玉・連鎖倍率だけ。
 
 const START_TRAY := 300          # 開局籌碼
-const GOAL_TRAY := 400           # 過關条件：籌碼がここに届いたらクリア
+const GOAL_TRAY := 500           # 過關条件：籌碼がここに届いたらクリア（v1.2c で 400→500）
 const BET_MIN := 5               # 最低下注
 const BET_STEP := 5
 const BET_DEFAULT := 10
@@ -189,5 +189,6 @@ func slot_width(mult: int) -> float:
 
 # 連鎖は入賞倍率に乗る（1 + 2%/連鎖、上限 +100%）。1 投に 1 球なので、
 # 連鎖は「その 1 球が何個の釘を叩いたか」= 运气の見える化になった。
+# 2%/連鎖に戻したぶん出玉率が上がるので、配当率はそのまま・過關條件を上げて調整する。
 func combo_mult(chain: int) -> float:
-	return 1.0 + 0.008 * float(mini(chain, 50))
+	return 1.0 + 0.02 * float(mini(chain, 50))

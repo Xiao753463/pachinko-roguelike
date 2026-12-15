@@ -1,7 +1,7 @@
 # Pachinko Roguelike — v1.2 CHIP-MARKET
 
 A Godot 4 vertical pachinko built like a Taiwan night-market **倍率台**, now played with
-**籌碼 (chips)**: start with 300, the run is cleared at **400**, and you go bust at **under 5**.
+**籌碼 (chips)**: start with 300, the run is cleared at **500**, and you go bust at **under 5**.
 Each round you bet chips, draw a multiplier (×2 … ×16), optionally **跟注** (double the bet),
 then pull the spring lever and fire **one** ball into the peg field.
 
@@ -31,7 +31,7 @@ runtime. External assets: the LCD animation sprite sheet and the CJK font.
 6. **結算**：進格 → `下注 × 命中格倍率 × 連鎖加成` 進籌碼；×0 格 → 沒收。
 7. **10 顆彈珠輪流**：彈倉固定 10 顆（每角色 2 顆專用玉 + 8 顆普通玉），打完立刻從底部
    滾回軌道排隊，所以「彈珠」不會用完，會用完的只有籌碼。
-8. **過關**：籌碼到 **400** 就過關；掉到 5 以下 GAME OVER。兩者都按 R 重開。
+8. **過關**：籌碼到 **500** 就過關；掉到 5 以下 GAME OVER。兩者都按 R 重開。
 
   操作：滑鼠點卡片 / 1 2 3 選角色；`[−] [＋]` 調注；點畫面／空白鍵停滾輪；
   按住右側拉把往下拖再放開＝發射；「跟」＝跟注；R＝重開。
@@ -44,7 +44,7 @@ runtime. External assets: the LCD animation sprite sheet and the CJK font.
 
 ```
 select ──pick character──▶ bet ──抽選スタート──▶ draw ──停止！+0.55s──▶ add ──拉把──▶ live ──ball resolved──▶ resolve ──1.10s──▶ bet
-                                                                    └─[跟注]─┘                                          ├─chips≥400─▶ clear
+                                                                    └─[跟注]─┘                                          ├─chips≥500─▶ clear
                                                                                                                         └─chips<5──▶ over
 ```
 
@@ -62,7 +62,7 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 | Item | Value |
 | --- | --- |
 | Start chips | 300 |
-| Goal chips | 400 |
+| Goal chips | 500 |
 | Bet | min 5, step 5, default 10 |
 | 跟注 | stake ×2 if chips allow |
 | Multipliers | ×2 ×4 ×6 ×8 ×16 |
@@ -72,13 +72,22 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 | Payout rate | `PAYOUT_RATE = 0.78` (a ×2 hit pays 1.56 × stake) |
 | Cell row | 10 × 61 px, x 55–665, top y=905, height 81 |
 | Ammo | 10 balls = 2 專用 + 8 普通, cycled |
-| Combo bonus | `1 + 0.008 × min(chain, 50)` → cap ×1.4 |
+| Combo bonus | `1 + 0.02 × min(chain, 50)` → cap ×2.0 |
 
 Payout = `round(stake × hit_cell × combo × PAYOUT_RATE)`. The cell counts alone are worth a
 plain **137 %** return (Σ draw probability × multiplier with 5/4/3/2/1 cells on a 10-cell
-board), so `PAYOUT_RATE = 0.78` is what makes the machine break-even instead of a printer.
-Three 900-second reference runs at 0.75 gave **94.6 %** overall (79.9 / 114.0 / 91.7), so 0.78
-sits at roughly **98 %** — a grind toward +100 chips that can still bust.
+board), so `PAYOUT_RATE = 0.78` is what keeps the machine near break-even instead of a printer.
+
+With the combo bonus back at **2 %/chain** (cap ×2.0), twelve 900-second reference runs —
+**884 rounds, 9,780 staked / 10,584 paid = 108 %** — put the machine slightly *above*
+break-even, so the difficulty is carried by the goal instead of the payout rate:
+**goal 500 chips** (was 400). Monte Carlo over the 884 measured payouts gives a **46 %** clear
+rate at 500, versus **48 %** for the old build at 400 — same difficulty, just a longer grind
+(median 86 rounds instead of ~40).
+
+Character note: 暴走・鐵雄's free bet every 4th round alone is worth ~130 % return, so he clears
+at any goal. The other two sit near 89 %, which means their runs are usually decided by an early
+losing streak. Balance that separately if it bothers you.
 
 ## Machine layout (720×1280)
 

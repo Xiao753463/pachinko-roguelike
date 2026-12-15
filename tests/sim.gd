@@ -19,6 +19,7 @@ var free_every := 0     # >0: add bet to the stake before firing (追加投注 t
 var noslot := false     # measure the landing-x distribution: drop the slot row
 var live_max := 0.0
 var logged_round := -1
+var prev_paid := 0
 var trace := false
 var trace_t := 0.0
 var stop_delay := 0.9   # リールを止めるまでの秒数（手動停止の代用）
@@ -90,6 +91,9 @@ func _run() -> void:
 					print("  #%d 倍率×%-2d 投=%d x=%6.1f マス×%.2f %s t=%.1fs 持玉=%d" %
 						[main.round_no, main.drawn_mult, main.stake, main.land_x, main.hit_mult,
 						"HIT " if main.result_hit else "miss", main.flight_t, main.held_balls])
+					# 過關門檻の検討用: 1 投ぶんの払い出し（下注は別途引く）
+					print("PAY %d %d" % [main.round_no, int(main.total_paid) - prev_paid])
+					prev_paid = int(main.total_paid)
 			"live":
 				if live_start >= 0.0:
 					live_max = maxf(live_max, t - live_start)
