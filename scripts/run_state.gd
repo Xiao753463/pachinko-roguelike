@@ -1,4 +1,5 @@
 extends RefCounted
+class_name RunState
 
 # 夜市式（台灣彈珠台）一輪：投注 → 抽倍率 → 追加投注 → 拉把発射 → 結算。
 # This file is data + derived numbers only. main.gd owns physics and drawing.
