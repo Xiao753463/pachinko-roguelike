@@ -1,9 +1,9 @@
-# Pachinko Roguelike — Prototype 0.9
+# Pachinko Roguelike — Prototype 0.9.2
 
 A small Godot 4 prototype of the core pachinko loop, laid out like a real machine:
 a return lane and 天レール, a 中央役物 with an LCD, 風車, 寄り rails, a ヘソ, a
 大入賞口 that opens for 大当たり rounds, and a 持玉 / 出玉 ball economy. On top of
-that sits a **run structure**: pick a character, clear six timed stages, and take
+that sits a **run structure**: pick a character, clear six stages, and take
 one upgrade card after each.
 
 ## 中文快速上手（zh-TW）
@@ -11,8 +11,9 @@ one upgrade card after each.
 玩家只負責發射鋼珠；誇張的連鎖反應來自**角色 / 鋼珠 / 道具 / 機台改造**四軸的組合。
 整個盤面用 `_draw()` 程序化繪製，物理體也是即時生成，唯一的外部素材是 LCD 動畫雪碧圖與中文字型。
 
-- 畫面 **720×1280（9:16）**，場上最多 10 顆球，每 0.1 秒可發射一顆
-- 一輪 **6 關**，每關有出玉目標與倒數，過關三選一強化
+- 畫面 **720×1280（9:16）**，場上最多 30 顆球，每 0.1 秒可發射一顆
+- 一輪 **6 關**，目標是**手上的持玉**（65→280），達標就過關、過關三選一強化
+- 三位角色各帶一款專屬鋼珠（静謐玉／暴走玉／賭博玉），開局持玉 50 顆
 - 鋼珠會隨自身連鎖數由白轉紅，連鎖 10 會發火並推開周圍的球
 
 **直接玩（免安裝）**：`docs/` 就是匯出好的 Web 版。
@@ -50,7 +51,7 @@ godot --headless --path . --export-release "Web" docs/index.html
 - **Click / tap anywhere on the machine to fire one ball** (the phone-style input);
   the power bar itself is the exception - clicking it drags the power slider.
 - Drag/click the power bar at the bottom to adjust launch power.
-- Press Space to fire one ball. Shots are paced at **0.1 s** and up to **10**
+- Press Space to fire one ball. Shots are paced at **0.1 s** and up to **30**
   balls can be on the table at once.
 - After each stage clear, **click one of the three cards** (or press 1 / 2 / 3).
 - Press R to restart the whole run at any time.
@@ -85,13 +86,13 @@ godot --headless --path . --export-release "Web" docs/index.html
 - **アウト口**: everything else drains and is lost.
 
 ## Rules
-- You start with the character's 持玉 (230-280 rental balls). 出玉 counts every
-  ball paid out, 持玉 is what you can still fire.
-- ヘソ entry triggers a lottery at **1/25**. A win starts a 大当たり:
-  **4 rounds**, each open for 12 s or until 10 balls are caught, with a 1.2 s
-  pause between rounds.
-- The run is **6 stages**. Each stage has its own 出玉 target and **no clock**
-  (v0.9.1 removed the countdown): the stage ends the moment the target is met.
+- You start with **50 持玉** (flat, every character). 出玉 counts every ball paid
+  out, 持玉 is what you can still fire; 入賞 pays **2** (3 with 払い出し強化).
+- ヘソ entry triggers a lottery at **1/25** (**1/10** as 阿蓮 with 賭博玉).
+  A win starts a 大当たり: **4 rounds**, each open for 12 s or until 10 balls are
+  caught, with a 1.2 s pause between rounds.
+- The run is **6 stages**, and the goal is the **持玉 tray itself**: clear the
+  moment 持玉 reaches 65 / 95 / 130 / 170 / 220 / 280. No clock (v0.9.1).
 - The run ends only when you run out of 持玉 with no ball in play and no round
   running (`GAME OVER`, 持玉が尽きた).
 - The HUD shows 持玉, 出玉, the stage target, 場上 (balls in play), the live 連鎖
@@ -106,15 +107,19 @@ the cabinet geometry except the 機台 cards, which really do rebuild the board.
 | Axis | What it changes | Content |
 | --- | --- | --- |
 | 角色 | jitter / launch speed / lottery odds / free shots | 3 |
-| 鋼珠 | the ball you fire (bounce, split, recycle) | 4 |
+| 鋼珠 | the ball you fire (bounce, split, recycle, +1 signature ball per character) | 4 + 3 |
 | 道具 | stackable passives, most keyed to 連鎖 | 12 (2-3 stack cap each) |
 | 機台 | physically rebuilds pegs / 風車 / 入賞口 / 寄り | 4 |
 
-- **玉職人・小夜** — jitter ×0.45 (a given power lands in nearly the same place),
-  280 持玉. The readable, repeatable pick.
-- **暴走・鐵雄** — launch speed +10%, every 4th shot is free, 230 持玉. More shots
-  per ball, but the spread is full width.
-- **賭徒・阿蓮** — ヘソ lottery 1/25 → 1/15, 240 持玉. Fewer balls, more 大当たり.
+- **玉職人・小夜** — jitter ×0.45, 50 持玉, signature **静謐玉** (a further ×0.4
+  spread, and 4 % of nail hits hand back 1 玉). The readable, repeatable pick.
+- **暴走・鐵雄** — launch speed +10 %, every 4th shot is free, 50 持玉, signature
+  **暴走玉** (one nail counts as *two* chain links, so 発火 arrives twice as fast).
+- **賭徒・阿蓮** — ヘソ lottery 1/25 → 1/15, 50 持玉, signature **賭博玉**
+  (a further ×0.7 ⇒ **1/10**). Fewer balls returned, more 大当たり.
+
+Signature balls carry `"exclusive": true`, which keeps them out of the draft pool:
+they belong to the character, not to the pickup list.
 
 Draft cards are drawn from one weighted pool (`RunState.weighted_pick`), three at
 a time: balls you do not own yet, relics still under their stack cap, cabinets not
@@ -137,31 +142,34 @@ instead of each one grinding its own.
 Physically it is deliberately cheap: a chain counter in `set_meta`, a distance
 check in `body_entered`, and the existing fx array for the ring.
 
-### Stage curve (current, no clock)
+### Stage curve (current, v0.9.2: the goal is 持玉, not 出玉)
 | Stage | 1 | 2 | 3 | 4 | 5 | 6 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 出玉 target | 40 | 75 | 120 | 175 | 235 | 305 |
+| 持玉 target | 65 | 95 | 130 | 170 | 220 | 280 |
+
+`STAGE_TARGETS` now means **held balls**, so the number you chase and the number
+you can lose are the same one. Start is a flat 50 for every character, the clear
+bonus is 15, and 入賞 pays 2 (`pay_general()` / `pay_start()`), which puts ベース
+at 42-97 % depending on character and power.
 
 v0.9.1 removed the per-stage countdown (`STAGE_TIMES` / `stage_time()` are gone).
-A stage now ends the moment its target is met, and the **only** way to lose is
-running out of 持玉. `STAGE_TARGETS` in `run_state.gd` and the pocket payouts
-(`PAY_GENERAL` / `PAY_START` / `PAY_ATTACK`) are the difficulty knobs.
+A stage ends the moment 持玉 reaches its target, and the **only** way to lose is
+running out of balls with the table empty and no 大当たり running.
 
-**This made the run winnable by default, and that is a measured fact, not a
-guess**: with no clock, headless auto-play (power 0.55, always card 1) cleared
-all six stages in **146.7 s with 持玉 1358** - it started at 279 and *gained*
-balls the whole way, because ベース runs 96-135 % on this board (more 玉 comes
-back than goes in). Nothing can ever bankrupt that run, so GAME OVER has become
-a formality. If you want losing runs back, the honest lever is the payout:
-`PAY_GENERAL`/`PAY_START` 3 → 2 drops ベース to roughly 65-90 %, which restores
-the 持玉 squeeze without touching the physics or the clock.
+**Measured (headless auto-play, power 0.55, always card 1)**: all three
+characters clear all six stages - 阿蓮 92.8 s, 小夜 108.4 s, 鐵雄 141.6 s. At
+power 0.42 鐵雄 still clears (137 s) and at 0.70 he clears in 216 s, so the run
+is winnable but no longer a free walk: the slower, higher-power route really does
+take longer. Earlier version for contrast (v0.9.1, 出玉 targets, pay 3): cleared
+in 146.7 s while *gaining* balls the whole way, 持玉 279 → 1358.
 
 Balance history worth keeping, because each step was measured:
 - Original 720×900 board, timers live: auto-play died on stage 4-5, ベース 35-40 %.
 - Targets halved for the 9:16 board (see *Display scale*): died on stage 4 after
   ~130-165 s, ベース ~100 %.
 - Timers removed (v0.9.1): cleared all six in 147 s, ベース 96-135 %, 持玉 279→1358.
-- No timers at all + old `[80…620]` targets: cleared all six in 98 s with 2170 玉.
+- Pay 3 → 2 and the goal moved to 持玉 with a 50-ball start (v0.9.2): ベース
+  42-97 %, every character clears in 93-142 s at power 0.55.
   The global combo multiplier was doing all the work.
 - `[120,200,300,420,560,750]` + timers `[40…70]`: died on stage 6 with 219/750.
   The ramp was steeper than the draft could keep up with.
@@ -176,7 +184,7 @@ Balance history worth keeping, because each step was measured:
 | `LAUNCH_JITTER_SPEED` | 0.012 | ±1.2% speed spread per shot |
 | `LAUNCH_JITTER_X` / `_Y` | 1.5 / 1.0 | Muzzle position spread (px) |
 | `FIRE_COOLDOWN` | 0.10 | Minimum time between shots (s) |
-| `MAX_ACTIVE_BALLS` | 10 | Balls allowed on the table at once |
+| `MAX_ACTIVE_BALLS` | 30 | Balls allowed on the table at once |
 | `ARC_CENTER` | (636, 218) | Centre of the 天レール arc; exit height = y−56 |
 | `ARC_DEGREES` | 70 | 天レール sweep (90 = flat exit, 70 = 20° nose-up) |
 | `ARC_RADII` | 40 / 72 | Inner/outer rail radius (32 px channel) |

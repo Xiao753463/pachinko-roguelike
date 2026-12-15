@@ -2,7 +2,7 @@ extends Node2D
 
 # ===== Machine tuning =====
 const BALL_SCENE_RADIUS := 8.0
-const MAX_ACTIVE_BALLS := 10
+const MAX_ACTIVE_BALLS := 30
 const FIRE_COOLDOWN := 0.10
 # 同じ力道でも経路が変わるようにするための発射ばらつき。
 # 速度 ±2.5%、銃口位置 ±1.5px / ±1px。
@@ -254,11 +254,11 @@ func _process(delta: float) -> void:
 	combo = live_chain
 	if game_state == "playing":
 		_update_jackpot(delta)
-		# No stage clock (v0.9.1): a stage ends only when its 出玉 target is met.
-		# The only way to lose is running out of 持玉, so the run is gated by the
-		# ball economy instead of by a countdown.
+		# No stage clock (v0.9.1). v0.9.2: the goal is the 持玉 tray itself, so a
+		# stage clears the moment `held_balls` reaches the target - the number you
+		# chase and the number you can lose are the same one.
 		stage_elapsed += delta
-		if stage_won >= run.stage_target():
+		if held_balls >= run.stage_target():
 			_open_draft()
 		elif held_balls <= 0 and active_balls <= 0 and jackpot_round == 0:
 			game_state = "lost"
@@ -706,6 +706,7 @@ func _on_ball_hit(other: Node, ball: RigidBody2D) -> void:
 			if other.is_in_group("peg"):
 				_try_crit(ball, ball.position)
 				_try_split(ball)
+				_try_ball_trait(ball, ball.position)
 			elif other.is_in_group("mill"):
 				var boost := 1.0 + 0.08 * float(run.count("mill_boost"))
 				if boost > 1.0:
@@ -745,13 +746,16 @@ func _on_ball_hit(other: Node, ball: RigidBody2D) -> void:
 # nails before reaching a pocket. `combo` mirrors the best live chain for the HUD
 # and the payout multiplier.
 func _combo_hit(ball: RigidBody2D, pos: Vector2) -> void:
-	var chain := int(ball.get_meta("chain", 0)) + 1
+	var prev := int(ball.get_meta("chain", 0))
+	# 暴走玉 counts one nail as two links, so 発火 arrives twice as fast.
+	var step := maxi(1, int(run.ball_def().get("chain_step", 1)))
+	var chain := prev + step
 	ball.set_meta("chain", chain)
 	if chain > combo_best:
 		combo_best = chain
-	# 発火: the 10th link is the moment the sphere ignites (BallVisual switches to
-	# its burning look on the same frame), so it gets its own fire burst and kick.
-	if chain == 10:
+	# 発火: the link that crosses 10 is the moment the sphere ignites (BallVisual
+	# switches to its burning look on the same frame), so it gets its own burst.
+	if prev < 10 and chain >= 10:
 		_add_shake(2.2)
 		_fx_burst(pos, Color("#ff8a1f"), 12, 1.05, true)
 		message = "発火！ 連鎖 %d" % chain
@@ -791,6 +795,21 @@ func _try_crit(ball: RigidBody2D, pos: Vector2) -> void:
 	_award(1)
 	_add_fx(pos, Vector2.ZERO, 0.30, Color("#ff7b7b"), 17.0, "pop")
 	_add_fx(pos, Vector2.ZERO, 0.34, Color("#ffd0d0"), 12.0, "ring")
+
+
+# 専用玉 (v0.9.2): each of the three starting characters launches with its own
+# signature ball. Traits live in RunState.BALLS and are read here, so adding a
+# fourth character later means data only.
+func _try_ball_trait(ball: RigidBody2D, pos: Vector2) -> void:
+	var bd := run.ball_def()
+	# 静謐玉: nails occasionally hand back a ball.
+	var pc := float(bd.get("peg_yield", 0.0))
+	if pc > 0.0 and randf() < pc:
+		var now := Time.get_ticks_msec()
+		if now - int(ball.get_meta("yield_ms", -9999)) >= 300:
+			ball.set_meta("yield_ms", now)
+			_award(1)
+			_add_fx(pos, Vector2.ZERO, 0.32, Color("#a8e6ff"), 15.0, "ring")
 
 
 func _try_split(ball: RigidBody2D) -> void:
@@ -927,8 +946,10 @@ func _build_board() -> void:
 
 	# 入賞口
 	for p in general_pockets:
-		_add_pocket(p, GENERAL_SIZE, PAY_GENERAL, "一般", "general", GENERAL_FRAME)
-	_add_pocket(START_POCKET_POS, START_POCKET_SIZE, PAY_START, "始動口", "start", START_POCKET_FRAME)
+		# Labels read the LIVE payout, not the PAY_GENERAL constant: v0.9.2 dropped
+		# the base to 2, and 払い出し強化 can raise it mid-run.
+		_add_pocket(p, GENERAL_SIZE, run.pay_general(), "一般", "general", GENERAL_FRAME)
+	_add_pocket(START_POCKET_POS, START_POCKET_SIZE, run.pay_start(), "始動口", "start", START_POCKET_FRAME)
 	_add_pocket(ATTACKER_POS, ATTACKER_SIZE, PAY_ATTACK, "大入賞口", "attacker")
 
 	# Out-of-play drain. It spans the playfield AND the launcher lane, so a
@@ -1300,7 +1321,7 @@ func _start_stage(n: int) -> void:
 	_clear_board()
 	_build_board()
 	game_state = "playing"
-	message = "STAGE %d / %d   目標 出玉 %d" % [stage, RunState.STAGE_COUNT, run.stage_target()]
+	message = "STAGE %d / %d   目標 持玉 %d" % [stage, RunState.STAGE_COUNT, run.stage_target()]
 	flash = 0.4
 	queue_redraw()
 
@@ -1328,7 +1349,7 @@ func _apply_pick(i: int) -> void:
 	_award(RunState.STAGE_BONUS)
 	if stage >= RunState.STAGE_COUNT:
 		game_state = "won"
-		message = "全ステージ突破！ 総出玉 %d" % won_balls
+		message = "全ステージ突破！ 総出玉 %d / 持玉 %d" % [won_balls, held_balls]
 		_fx_burst(CENTER_UNIT.get_center(), Color("#ffd166"), 40, 1.8)
 		queue_redraw()
 		return
@@ -1490,7 +1511,7 @@ func _draw_pocket(target: Dictionary, font: Font) -> void:
 func _draw_hud(font: Font) -> void:
 	if game_state != "playing":
 		return
-	draw_string(font, Vector2(48, 27), "PACHINKO ROGUELIKE  /  v0.8 ROGUE BUILD",
+	draw_string(font, Vector2(48, 27), "PACHINKO ROGUELIKE  /  v0.9.2 ROGUE BUILD",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#dce7f2"))
 	draw_string(font, Vector2(500, 27), "STAGE %d / %d" % [stage, RunState.STAGE_COUNT],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffd166"))
@@ -1502,8 +1523,8 @@ func _draw_hud(font: Font) -> void:
 	draw_string(font, Vector2(180, 62), "出玉 %05d" % won_balls, HORIZONTAL_ALIGNMENT_LEFT, -1, 19,
 		Color("#ffe19a") if flash > 0.0 else Color("#f3c36b"))
 	var tgt := run.stage_target()
-	draw_string(font, Vector2(340, 62), "目標 %d/%d" % [stage_won, tgt], HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
-		Color("#b9c9d8"))
+	draw_string(font, Vector2(340, 62), "目標 持玉 %d/%d" % [held_balls, tgt], HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
+		Color("#b9c9d8") if held_balls < tgt else Color("#8ee6c8"))
 	draw_string(font, Vector2(430, 62), "場上 %d/%d" % [active_balls, run.max_active()],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#b9c9d8"))
 	if combo >= 3:
@@ -1523,7 +1544,7 @@ func _draw_hud(font: Font) -> void:
 	# Stage progress: a thin bar right under the chips, above the first nail row.
 	var bar := Rect2(55, 148, 610, 5)
 	draw_rect(bar, Color("#1b2434"), true)
-	var ratio := clampf(float(stage_won) / maxf(1.0, float(tgt)), 0.0, 1.0)
+	var ratio := clampf(float(held_balls) / maxf(1.0, float(tgt)), 0.0, 1.0)
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Color("#8ee6c8"), true)
 	draw_rect(bar, Color("#2f4256"), false, 1)
 	# Message line sits below the board, clear of the rail.
@@ -1602,9 +1623,12 @@ func _draw_select(font: Font) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 10, 5, Color("#c3d2e0"))
 		draw_string(font, Vector2(r.position.x + 14, r.position.y + 168), "持玉 %d" % int(c["start"]),
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 12, Color("#ffe19a"))
-		var odds := 25.0 / float(c["odds"])
+		var bdef: Dictionary = RunState.BALLS[String(c.get("ball", "standard"))]
+		var odds := 25.0 / float(c["odds"]) * float(bdef.get("odds", 1.0))
 		draw_string(font, Vector2(r.position.x + 14, r.position.y + 188), "始動 1/%d" % int(round(odds)),
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 11, Color("#7d93a8"))
+		draw_string(font, Vector2(r.position.x + 14, r.position.y + 206), "専用玉 %s" % String(bdef["name"]),
+			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 11, Color("#8ee6c8"))
 	_ctext(font, 760, "全 6 ステージ／クリアごとに強化を 1 枚", 12, Color("#63798f"))
 
 
