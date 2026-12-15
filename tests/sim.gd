@@ -22,6 +22,7 @@ var trace := false
 var trace_t := 0.0
 var stop_delay := 0.9   # リールを止めるまでの秒数（手動停止の代用）
 var rich := false       # 持玉を切らさない（分布測定用に投数を稼ぐ）
+var nogoal := false     # 過關条件を外して長い一巡を測る（回收率の見積り用）
 var landings: Array[float] = []
 var flights: Array[float] = []
 
@@ -44,9 +45,13 @@ func _ready() -> void:
 			trace = true
 		elif a.begins_with("rich"):
 			rich = true
+		elif a.begins_with("nogoal"):
+			nogoal = true
 	main = load("res://Main.tscn").instantiate()
 	add_child(main)
 	await get_tree().process_frame
+	if nogoal:
+		main.goal_tray = 1000000
 	main._choose_char(char_idx)
 	main.bet = bet
 	print("=== char=%d power=%.2f bet=%d add=%d ===" % [char_idx, power, bet, free_every])
@@ -167,7 +172,7 @@ func _report_end() -> void:
 		for m in [2, 4, 6, 8, 16]:
 			var k := int(main.run.slot_count(m))
 			var sw := float(main.run.slot_width(m))
-			var centers: Array = main.slot_centers(k)
+			var centers: Array = main.slot_centers(k, sw)
 			var c2 := 0
 			for x in main.cross_x:
 				for cx in centers:

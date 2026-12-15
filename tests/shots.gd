@@ -79,6 +79,13 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await _save("rl_over")
 
+	# 過關画面（持玉が目標に届いた場合）
+	main.held_balls = main.goal_tray + 12
+	main.game_state = "clear"
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _save("rl_clear")
+
 	get_tree().quit()
 
 

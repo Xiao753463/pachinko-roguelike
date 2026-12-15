@@ -55,6 +55,10 @@ const WINDMILL_POS := [
 # 壁沿いを滑り落ちて下段の左右に偏り、中央に落ちる球が激減する（実測で
 # 31 発中 17 発が壁沿いだった）。
 const PEG_LEFT := 70.0
+# 最左の列は作らない。外壁と釘の隙間が 9.5px しかなく、玉はそこへ入れない代わりに
+# 釘の頭と壁の間の V に乗って永久に震え続けた（実測で 22 秒回収に引っかかる個体が
+# 毎投のように出た）。左 1 列を空けると壁沿いに素直に落ちるので詰まらない。
+const PEG_COL_SKIP := 1
 # 天レールを出た玉は y≒164 をほぼ水平（毎秒 500px 前後）で飛ぶ。1 段目の釘を
 # 165 に置くと玉が釘の頭を「水面を石のように」跳ねて 2 秒も盤面の上を滑る
 # （実測: x 665→300 まで跳ねてから落下）。70px 以上あけて落とす。
@@ -72,6 +76,7 @@ const PEG_BOUNCE := 0.60
 const SLOT_ROW_Y := 905.0        # 入賞口の口（上端）
 const SLOT_H := 81.0
 const SLOT_SPAN := 560.0         # 入賞口を並べる横幅（この中に等間隔で置く）
+const SLOT_LEFT := 57.0          # 一番左の口の左端（盤面の左壁のすぐ内側）
 const JACKPOT_OFFSET := 48.0     # ×16（1 格）だけ中央の谷を避けて右へずらす量
 const DEAD_Y := 980.0            # アウト（下段の外）を拾うライン
 const DRAW_HOLD := 0.75          # 出目が止まってから操作可能になるまで
@@ -106,6 +111,7 @@ const BALL_MAX_LIFE := 22.0       # 何があっても 1 球はこの秒数で�
 var game_state := "select"   # select / bet / draw / add / live / resolve / over
 var run: RunState = null
 var held_balls := RunState.START_TRAY
+var goal_tray := RunState.GOAL_TRAY   # テストから引き上げられるように var にしてある
 var won_balls := 0
 var bet := RunState.BET_DEFAULT
 var stake := 0
@@ -262,7 +268,7 @@ func _process(delta: float) -> void:
 				_next_round()
 	# Overlays are drawn by this node, so child nodes (balls, mills, sparks) would
 	# punch through them. Hide them while a menu is up.
-	_sync_board_visuals(game_state != "select" and game_state != "over")
+	_sync_board_visuals(game_state != "select" and game_state != "over" and game_state != "clear")
 	queue_redraw()
 
 
@@ -384,6 +390,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.keycode == KEY_SPACE:
 					_stop_reel()
 			"over":
+				if event.keycode == KEY_R:
+					_restart()
+			"clear":
 				if event.keycode == KEY_R:
 					_restart()
 
@@ -624,6 +633,16 @@ func _resolve_round(hit: bool, chain: int) -> void:
 
 
 func _next_round() -> void:
+	best_held = maxi(best_held, held_balls)
+	if held_balls >= goal_tray:
+		game_state = "clear"
+		message = "目標 %d 玉 達成！" % goal_tray
+		flash = 1.0
+		lcd_glow = 2.0
+		_fx_burst(Vector2(360, 470), Color("#ffe19a"), 46, 2.0)
+		_add_shake(SHAKE_ATTACK)
+		queue_redraw()
+		return
 	if held_balls < RunState.BET_MIN:
 		game_state = "over"
 		best_held = maxi(best_held, held_balls)
@@ -951,7 +970,7 @@ func _build_board() -> void:
 	for row in range(PEG_ROWS):
 		var y := PEG_TOP + row * PEG_ROW_GAP
 		var offset := 0.0 if row % 2 == 0 else PEG_COL_GAP * 0.5
-		for col in range(PEG_COLS):
+		for col in range(PEG_COL_SKIP, PEG_COLS):
 			var x := PEG_LEFT + col * PEG_COL_GAP + offset
 			var p := Vector2(x, y)
 			if x < 630.0 and _peg_slot_free(p):
@@ -1151,7 +1170,7 @@ func _clear_slots() -> void:
 
 
 # 入賞口の x 中心。描画・当たり判定・sim の見積りが同じ式を通るように 1 か所に置く。
-func slot_centers(k: int) -> Array:
+func slot_centers(k: int, w: float = 62.0) -> Array:
 	var out: Array = []
 	var n := clampi(k, 1, 5)
 	var pitch := SLOT_SPAN / float(n)
@@ -1163,6 +1182,10 @@ func slot_centers(k: int) -> Array:
 			# 少し右（＝玉が流れてくる帯）へずらす。それでも 1 割前後の難関。
 			cx += JACKPOT_OFFSET
 		out.append(cx)
+	# 左の列を空けた（PEG_COL_SKIP）ので、壁沿いに落ちる玉が増えた。この帯は
+	# 入賞口より左の「アウト口」に流したい（実機の左アウトと同じ）。口を壁へ
+	# 寄せるとその帯が丸ごと当たりになって回収率が 213% まで跳ねたので、
+	# 寄せずに等間隔のまま置く。w は将来の調整用に受け取っている。
 	return out
 
 
@@ -1171,7 +1194,7 @@ func _build_slots(k: int, mult: int) -> void:
 	slot_mult = mult
 	k = clampi(k, 1, 5)
 	var w := run.slot_width(mult)
-	var centers := slot_centers(k)
+	var centers := slot_centers(k, w)
 	# 等間隔に「独立した箱」を並べる。箱と箱の間は床が無いので、そこに落ちた球は
 	# そのままアウトへ抜ける（＝隙間は当たりではない、が一目で分かる）。
 	for i in k:
@@ -1328,8 +1351,8 @@ func _draw() -> void:
 		_draw_reel(font)
 	elif game_state == "resolve":
 		_draw_result(font)
-	elif game_state == "over":
-		_draw_over(font)
+	elif game_state == "over" or game_state == "clear":
+		_draw_over(font, game_state == "clear")
 
 
 func _draw_center_unit(font: Font) -> void:
@@ -1439,11 +1462,24 @@ func _draw_slots(font: Font) -> void:
 
 
 func _draw_hud(font: Font) -> void:
-	if game_state == "select" or game_state == "over":
+	if game_state == "select" or game_state == "over" or game_state == "clear":
 		return
 	draw_string(font, Vector2(48, 27), "PACHINKO ROGUELIKE  /  v1.1 NIGHT-MARKET",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#dce7f2"))
-	draw_string(font, Vector2(556, 27), "第 %d 投" % round_no, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#7d93a8"))
+	draw_string(font, Vector2(492, 27), "第 %d 投　目標 %d 玉" % [round_no, goal_tray],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#7d93a8"))
+	# 目標までの進捗バー（ここに届けばクリア）
+	var goal_f := clampf(float(held_balls) / float(goal_tray), 0.0, 1.0)
+	var gbar := Rect2(48, 32, 624, 6)
+	draw_rect(gbar, Color(1, 1, 1, 0.08), true)
+	if goal_f > 0.0:
+		draw_rect(Rect2(gbar.position, Vector2(gbar.size.x * goal_f, gbar.size.y)),
+			Color("#8ee6c8") if goal_f >= 1.0 else Color("#ffd166"), true)
+	# 開局の持玉（300/400 = 75%）に印を付けて「あとどれだけ」を見せる
+	var start_x := gbar.position.x + gbar.size.x * clampf(float(RunState.START_TRAY)
+		/ float(goal_tray), 0.0, 1.0)
+	draw_line(Vector2(start_x, gbar.position.y - 2.0), Vector2(start_x, gbar.end.y + 2.0),
+		Color(1, 1, 1, 0.45), 1.0)
 	draw_string(font, Vector2(50, 64), "持玉 %04d" % held_balls, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#ffffff"))
 	draw_string(font, Vector2(214, 64), "投注 %03d" % stake, HORIZONTAL_ALIGNMENT_LEFT, -1, 18,
 		Color("#ffe19a") if stake > 0 else Color("#7d93a8"))
@@ -1481,7 +1517,7 @@ func _draw_chips(font: Font) -> void:
 
 
 func _draw_deck(font: Font) -> void:
-	if game_state == "select" or game_state == "over":
+	if game_state == "select" or game_state == "over" or game_state == "clear":
 		return
 	# 右の玉レーン脇に拉把（レバー）を縦置き。デッキはその分だけ左に縮める。
 	_draw_lever(font)
@@ -1704,7 +1740,7 @@ func _draw_select(font: Font) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, 44, 10, col.lightened(0.3))
 		draw_multiline_string(font, Vector2(r.position.x + 14, r.position.y + 92), String(c["desc"]),
 			HORIZONTAL_ALIGNMENT_LEFT, w - 24, 10, 4, Color("#c3d2e0"))
-		draw_string(font, Vector2(r.position.x + 14, r.position.y + 172), "持玉 %d" % RunState.START_TRAY,
+		draw_string(font, Vector2(r.position.x + 14, r.position.y + 172), "持玉 %d ／ 目標 %d" % [RunState.START_TRAY, goal_tray],
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 13, Color("#ffe19a"))
 		var info := ""
 		var free_n := int(c["free"])
@@ -1720,7 +1756,7 @@ func _draw_select(font: Font) -> void:
 		var bdef: Dictionary = RunState.BALLS[String(c.get("ball", "standard"))]
 		draw_string(font, Vector2(r.position.x + 14, r.position.y + 220), "専用玉 %s" % String(bdef["name"]),
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 11, Color("#8ee6c8"))
-	_ctext(font, 692, "倍率ごとに入賞口の数が変わる：×2 は 5 格、×16 は 1 格だけ", 12, Color("#63798f"))
+	_ctext(font, 692, "倍率ごとに入賞口の数が変わる：×2 は 4 格、×16 は 1 格だけ", 12, Color("#63798f"))
 	# --- 遊び方（3 ステップ）---
 	var steps := [
 		["①", "投注を決める", "5 玉きざみ（−／＋）"],
@@ -1737,25 +1773,33 @@ func _draw_select(font: Font) -> void:
 			Color("#e8f0f8"))
 		draw_string(font, Vector2(300, sy + i * 54.0 + 30), String(s[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
 			Color("#9fb6cc"))
-	_ctext(font, 946, "持玉が 5 玉を切ったら終了", 12, Color("#8899aa"))
+	_ctext(font, 946, "持玉 400 玉に届いたら過關（5 玉を切ったら終了）", 12, Color("#8899aa"))
 	_ctext(font, 976, "追加投注は抽選のあとでもできる（掛け金が増える）", 12, Color("#63798f"))
 
 
-func _draw_over(font: Font) -> void:
+func _draw_over(font: Font, cleared: bool) -> void:
 	draw_rect(Rect2(Vector2.ZERO, VIEW), Color(0.03, 0.04, 0.07, 0.97), true)
 	draw_rect(Rect2(60, 440, 600, 320), Color(0, 0, 0, 0.55), true)
-	draw_rect(Rect2(60, 440, 600, 320), Color("#ffd166"), false, 2)
-	_ctext(font, 492, "持玉が尽きた", 28, Color("#ffe19a"))
-	_ctext(font, 528, "%s ／ %s" % [String(run.char_def()["name"]), String(run.ball_def()["name"])], 14,
+	draw_rect(Rect2(60, 440, 600, 320), Color("#ffd166") if cleared else Color("#7d93a8"), false, 2)
+	if cleared:
+		var pulse := 0.72 + 0.28 * sin(Time.get_ticks_msec() / 160.0)
+		_ctext(font, 490, "過 關 ！", 40, Color(1.0, 0.92, 1.0, pulse).lerp(Color("#ffd166"), 0.4))
+		_ctext(font, 524, "持玉 %d ／ 目標 %d 玉 達成" % [held_balls, goal_tray], 16,
+			Color("#ffe19a"))
+	else:
+		_ctext(font, 492, "持玉が尽きた", 28, Color("#a8b8c8"))
+		_ctext(font, 524, "目標 %d 玉に %d 玉 足りなかった" % [goal_tray,
+			maxi(0, goal_tray - held_balls)], 14, Color("#9fb6cc"))
+	_ctext(font, 556, "%s ／ %s" % [String(run.char_def()["name"]), String(run.ball_def()["name"])], 14,
 		Color("#c3d2e0"))
 	var rate := 0.0
 	if staked_total > 0:
 		rate = 100.0 * float(total_paid) / float(staked_total)
-	_ctext(font, 574, "投 %d 回　的中 %d　アウト %d" % [rounds_played, slot_hits, misses], 15,
+	_ctext(font, 592, "投 %d 回　的中 %d　アウト %d" % [rounds_played, slot_hits, misses], 15,
 		Color("#dce7f2"))
-	_ctext(font, 604, "総出玉 %d　回収率 %d%%　最高単発 %d 玉" % [won_balls, int(round(rate)), best_pay], 15,
+	_ctext(font, 620, "総出玉 %d　回収率 %d%%　最高単発 %d 玉" % [won_balls, int(round(rate)), best_pay], 15,
 		Color("#ffd166"))
-	_ctext(font, 634, "最大倍率 ×%d　最高持玉 %d　最高連鎖 %d" % [best_mult, best_held, combo_best], 13,
+	_ctext(font, 648, "最大倍率 ×%d　最高持玉 %d　最高連鎖 %d" % [best_mult, best_held, combo_best], 13,
 		Color("#9fb6cc"))
 	_ctext(font, 690, "R でリスタート（R: new run）", 16, Color.WHITE)
 

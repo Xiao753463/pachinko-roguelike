@@ -1,9 +1,10 @@
 # Pachinko Roguelike — v1.1 NIGHT-MARKET
 
-A Godot 4 vertical pachinko built like a Taiwan night-market **倍率台**: you stake
-玉, draw a payout multiplier, then pull a spring-loaded lever and fire **one** ball
+A Godot 4 vertical pachinko built like a Taiwan night-market **倍率台**: you stake 玉 (start 300) and the run is over when you reach **400 — that is the clear**;
+otherwise you lose when you cannot cover the 5-玉 minimum. Draw a payout multiplier,
+pull a spring-loaded lever and fire **one** ball
 into the peg field. The board bottom only has the payout pockets that match the
-multiplier you drew — ×2 gets four wide pockets, ×16 gets a single narrow one.
+multiplier you drew — ×2 gets five wide pockets, ×16 gets a single narrow one.
 The pockets are spread evenly across the row and never touch each other, so the
 gaps between them are real アウト lanes.
 
@@ -19,12 +20,14 @@ created at runtime. External assets: the LCD animation sprite sheet and the CJK 
    才會停。停在哪一格就是 **×2 / ×4 / ×6 / ×8 / ×16**，投注當下就從持玉扣掉。
 3. **入賞口**：倍率決定盤面底部出現幾格，**平均分散、彼此不相鄰**：
    ×2 = 5 格（藍）、×4 = 4 格（銅）、×6 = 3 格（銀）、×8 = 2 格（金）、×16 = **1 格（彩色炫光）**。
-   格與格之間沒有地板，掉進縫隙就是アウト。
+   格與格之間沒有地板，掉進縫隙就是アウト。左邊釘子林的最左一列已移除（球會卡在牆縫），
+   所以沿左牆掉下來的球是アウト，跟右牆一樣。
 4. **追加投注**（可選）：抽完還能再押，押越多中獎賠越多。
 5. **拉把發射**：右側軌道旁的大拉把，按住往下拉、放開彈回，彈回的位置就是力道。
    力道 < 35% 打不上上方圓弧軌道，等於空振り。軌道裡的橙柱＝集氣量，綠帶＝狙い目。
 6. **結算**：球落進入賞口 → `投注 × 倍率 × 連鎖加成` 的玉進持玉；沒進 → 押的玉吃掉。
-7. 持玉低於 5 玉就結束（按 R 重開）。
+7. **過關**：持玉到 **400 玉** 就過關（金色「過關！」畫面）；持玉低於 5 玉就 GAME OVER。
+   兩者都按 R 重開。畫面上方有一條進度條，白色細線就是開局的 300 玉位置。
 
 三位角色各帶一款專屬鋼珠（静謐玉／暴走玉／賭博玉），差異只在數值：
 小夜發射抖動 −55%、鐵雄發射速度快 10% 且每 4 投有 1 投免費、阿蓮抽選偏向高倍率。
@@ -48,7 +51,8 @@ godot --headless --path . --export-release "Web" docs/index.html
 
 ```
 select ──pick character──▶ bet ──抽選スタート──▶ draw ──停止！+0.55s──▶ add ──拉把──▶ live ──ball resolved──▶ resolve ──1.10s──▶ bet
-                                                                    └─[＋追加]─┘                                        └─held<5─▶ over
+                                                                    └─[＋追加]─┘                                        ├─held≥400─▶ clear
+                                                                                                                        └─held<5──▶ over
 ```
 
 - `bet` — stake is **not** deducted yet; 鐵雄's free round is decided here.
@@ -58,6 +62,9 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 - `add` — the only state where the lever works (or where you can add +5 to the stake).
 - `live` — exactly one ball in play. No auto-fire.
 - `resolve` — payout card for 1.10s, then back to `bet`.
+- `clear` / `over` — `_next_round()` checks the goal first: 持玉 ≥ `GOAL_TRAY` (400) sets
+  `clear` (gold 過關 panel with the same stats), otherwise a 持玉 under the 5-玉 minimum
+  sets `over`. R restarts either way. `goal_tray` is a `var` so the sim can raise it.
 
 ## Numbers (`scripts/run_state.gd`)
 
@@ -67,7 +74,7 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 | Bet | min 5, step 5, default 10 |
 | Multipliers | ×2 ×4 ×6 ×8 ×16 |
 | Draw weights | 44 / 28 / 16 / 9 / 3 |
-| Pockets | 4 / 3 / 2 / 2 / 1 |
+| Pockets | 5 / 4 / 3 / 2 / 1 |
 | Pocket width (px) | 93 / 51 / 44 / 47 / 54 |
 | Pocket row | span 560 centered at x=330, top y=905, height 81 |
 | Combo bonus | `1 + 0.02 × min(chain, 50)` → cap ×2.0 |
@@ -90,7 +97,7 @@ is the final backstop: any ball still alive is collected as an アウト.
 - Board glass `Rect2(55, 75, 610, 1119)`, launch chute on the right at `(699, 1139)`.
 - Arc rail: center `(636, 218)`, **70°**, radii 40/72, chute length 46 — the ball
   leaves horizontally at y≈164 and flies across the top before dropping.
-- Peg field: 12 columns from x=70, gap 50; **15 rows from y=240**, row limit 850.
+- Peg field: 12 columns from x=70 but **the leftmost column is skipped** (`PEG_COL_SKIP=1`, balls got trapped in the 9.5 px wall gap); gap 50; **15 rows from y=240**, row limit 850.
   (Rows used to start at y=165 — the ball would skid along the top peg heads.)
 - 4 windmills at (215/505, 300/470), 中央役物 LCD `Rect2(265, 352, 190, 143)`.
 - Dead zone: Area2D 600×40 centered `(360, 1000)`, x 60–660 — it does **not**
@@ -128,18 +135,27 @@ godot --headless --fixed-fps 120 --path . "res://tests/sim.tscn" -- "char=0" "po
 # flags: noslot (landing only) / trace (first 3 balls) / add=N (add stake every N rounds)
 ```
 
-Reference run (`limit=1200 rich`, 持玉 topped back to 300 so samples accumulate —
-**n=114 balls**): overall return **93.5%** (1,066 paid on 1,140 staked), longest chain 15.
-Per-multiplier hit rate: ×2 50% (22/44), ×4 18% (7/40), ×6 19% (3/16), ×8 0/10, ×16 0/4
-(the 2-pocket and 1-pocket rows are rare draws, so those samples are thin).
+Reference run (`limit=900 rich nogoal`, 持玉 held at 300 and the clear disabled so a long
+arc can be sampled — **n=104 balls**): overall return **97.7%** (1,016 paid on 1,040 staked),
+longest chain 15. Per-multiplier hit rate: ×2 72% (36/50), ×4 14% (4/28), ×6 0/16, ×8 0/9,
+×16 0/1 (the 2- and 1-pocket rows are rare draws, so those samples are thin).
 
-Why the pocket count went 5/4/3/2/1 → **4/3/2/2/1** when the mouths grew: with the
-1.5× mouths and 5 pockets, ×2 hit **68%** and the machine returned **136%** per throw —
-money never runs out. Dropping one pocket from the top three multipliers brings it back
-to 93.5%. The mouths themselves are unchanged at 1.5× (93/51/44/47/54 px, 81 px tall).
+The machine is deliberately near break-even: the goal is +100 玉 (300 → 400), so the run is
+a grind you can lose. Two アウト hoses feed that: the right wall lane (x≈610–665, ~34% of
+balls) and, since the left peg column was removed, a left wall lane (x≈55–78).
+
+History of the balance knobs, so nobody re-learns it the hard way:
+
+- Removing the left peg column (ball trapped in the 9.5 px wall gap) fixed every stall —
+  forced recycles went 7/123 → 0/104 and max flight time 22 s → 9.7 s — but it also turned
+  the left wall into a hose, and return fell 93.5% → 58% at 4/3/2/2/1.
+- Making the leftmost pocket flush with the wall to catch that hose overshot badly
+  (**213%**, ×2 82%). The wall lane is meant to be an アウト lane, like the real thing, so
+  the row stays evenly spaced and the counts went back up to **5/4/3/2/1** instead → 97.7%.
+- The mouths are still the 1.5× ones (93/51/44/47/54 px, 81 px tall, span 560).
 
 `tests/shots.tscn` (needs a real window, no `--headless`) dumps
-`rl_select/rl_draw/rl_stop/rl_16/rl_play/rl_heat/rl_result/rl_over.png` at 1080×1920.
+`rl_select/rl_draw/rl_stop/rl_16/rl_play/rl_heat/rl_result/rl_over/rl_clear.png` at 1080×1920.
 
 ## Multiplier colours
 
