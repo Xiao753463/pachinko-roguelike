@@ -28,6 +28,9 @@ const LAUNCH_POS := Vector2(699, 755 + DROP)
 const LAUNCH_SPEED_MIN := 1130.0     # 弧まで届かない領域を作るため下限を下げた
 const LAUNCH_SPEED_MAX := 1860.0
 const ARC_CLEAR_POWER := 0.35        # これ以下は弧を越えられず空振り
+# 天レールを出て盤面へ入る瞬間に、速度をこの倍率へ落とす（発射威力 50% 減）。
+# レールを登る速度は落とさないので「弧を越えられるか」の判定は今までどおり。
+const ENTRY_SPEED_MUL := 0.5
 const AIM_LO := 0.58                 # 狙い目ゲージ（実測で入賞口に届く帯）
 const AIM_HI := 0.78
 
@@ -54,20 +57,22 @@ const WINDMILL_POS := [
 # 左右の外壁と釘の隙間はボール径 16px より狭くしてある。隙間を開けると球が
 # 壁沿いを滑り落ちて下段の左右に偏り、中央に落ちる球が激減する（実測で
 # 31 発中 17 発が壁沿いだった）。
-const PEG_LEFT := 70.0
+const PEG_LEFT := 55.0
 # 最左の列は作らない。外壁と釘の隙間が 9.5px しかなく、玉はそこへ入れない代わりに
 # 釘の頭と壁の間の V に乗って永久に震え続けた（実測で 22 秒回収に引っかかる個体が
 # 毎投のように出た）。左 1 列を空けると壁沿いに素直に落ちるので詰まらない。
-const PEG_COL_SKIP := 1
+const PEG_COL_SKIP := 0
 # 天レールを出た玉は y≒164 をほぼ水平（毎秒 500px 前後）で飛ぶ。1 段目の釘を
 # 165 に置くと玉が釘の頭を「水面を石のように」跳ねて 2 秒も盤面の上を滑る
 # （実測: x 665→300 まで跳ねてから落下）。70px 以上あけて落とす。
 const PEG_TOP := 240.0
-const PEG_COLS := 12
+const PEG_COLS := 11
 const PEG_ROWS := 15
 const PEG_ROW_LIMIT := 850.0
-const PEG_COL_GAP := 50.0
-const PEG_ROW_GAP := 42.0
+# 釘を広げる（横 50→58、縦 42→45）。間隔が狭いと玉が釘の間で詰まりやすく、
+# 広げると 1 回の落下で叩く釘が減って連鎖は伸びにくいが詰まりも減る。
+const PEG_COL_GAP := 58.0
+const PEG_ROW_GAP := 45.0
 # 0.72 だと 1 球が盤面で 8〜10 秒も跳ね続ける（1 投 1 球の今は、長すぎる）。
 # 0.52 まで落とすと 4〜5 秒で下段に届き、跳ね方の偏りも小さくなる。
 const PEG_BOUNCE := 0.60
@@ -110,6 +115,8 @@ const BALL_MAX_LIFE := 22.0       # 何があっても 1 球はこの秒数で�
 # ===== 状態 =====
 var game_state := "select"   # select / bet / draw / add / live / resolve / over
 var run: RunState = null
+var ammo: Array = []          # 弾倉（専用玉 2 + 普通玉 8 をシャッフル）
+var ammo_at := 0
 var held_balls := RunState.START_TRAY
 var goal_tray := RunState.GOAL_TRAY   # テストから引き上げられるように var にしてある
 var won_balls := 0
@@ -160,7 +167,11 @@ var fail_stuck := 0     # 3 秒動けず回収された球
 # 盤面
 var pegs: Array[Vector2] = []
 var windmills: Array[Vector2] = []
-var slot_rects: Array[Rect2] = []
+var slot_rects: Array[Rect2] = []   # 倍率マス（HUD の「N 格」用）
+var cells: Array = []               # 10 マス全部（mult / is_mult / rect）
+var hit_mult := 0.0                 # 実際に落ちたマスの倍率
+var resolve_at := Vector2(360, 950)
+var paid_now := 0                   # このラウンドで実際に払った籌碼（空振りの返金用）
 var slot_mult := 0
 var char_rects: Array[Rect2] = []
 var combo := 0
@@ -257,7 +268,7 @@ func _process(delta: float) -> void:
 					reel_pos = fposmod(reel_pos + REEL_SPIN_SPEED * delta, float(RunState.MULTS.size()))
 			elif draw_t >= DRAW_HOLD:
 				game_state = "add"
-				message = "拉把を引いて発射（追加投注も可）"
+				message = "拉把を引いて発射（跟注で賭け ×2 も可）"
 		"live":
 			# Fallback: the ball vanished (stuck-recycle / fell out of bounds).
 			if round_open and active_balls <= 0:
@@ -298,6 +309,10 @@ func _update_ball_layer(body: RigidBody2D) -> void:
 	else:
 		body.collision_layer = 1 << (LAYER_BOARD_BALL - 1)
 		body.collision_mask = (1 << (LAYER_WORLD - 1)) | (1 << (LAYER_BOARD_BALL - 1))
+		# 弧を出て盤面へ入るときに威力を半分に落とす（1 球につき 1 回だけ）。
+		if not body.has_meta("entry_done"):
+			body.set_meta("entry_done", true)
+			body.linear_velocity *= ENTRY_SPEED_MUL
 
 
 func _track_stuck_balls(delta: float) -> void:
@@ -310,6 +325,16 @@ func _track_stuck_balls(delta: float) -> void:
 		if body.has_meta("scored"):
 			continue
 		body.set_meta("air_t", float(body.get_meta("air_t", 0.0)) + delta)
+		# 空振り（力道不足）: 弧まで届かずレーンを滑り落ちてきた玉。玉も賭けも
+		# 消費せず、そのまま撃ち直せる。玉は下から列へ戻る。
+		if body.position.y < 1000.0 and body.position.x > 660.0:
+			body.set_meta("rose", true)
+		if bool(body.get_meta("rose", false)) and body.position.y > 1122.0 and body.linear_velocity.y > 0.0:
+			body.set_meta("scored", true)
+			var back := body.position
+			body.queue_free()
+			_sputter(back)
+			continue
 		# Hard cap: 玉が溝にはまって微振動し続けると `idle` が毎回リセットされ、
 		# 回収もアウトも起きずにラウンドが永久に終わらない。時間で必ず落とす。
 		if float(body.get_meta("air_t", 0.0)) > BALL_MAX_LIFE:
@@ -468,6 +493,8 @@ func _choose_char(idx: int) -> void:
 		return
 	run = RunState.new()
 	run.set_char(String(RunState.CHARS[idx]["id"]))
+	ammo = run.make_ammo()
+	ammo_at = 0
 	held_balls = run.start_balls()
 	won_balls = 0
 	bet = RunState.BET_DEFAULT
@@ -497,15 +524,16 @@ func _choose_char(idx: int) -> void:
 func _start_bet() -> void:
 	game_state = "bet"
 	stake = 0
+	paid_now = 0
 	drawn_mult = 0
 	_clear_slots()
 	last_result = ""
-	message = "投注を決めて「抽選スタート」"
+	message = "下注を決めて「抽選スタート」"
 	bet = clampi(bet, RunState.BET_MIN, maxi(RunState.BET_MIN, held_balls))
 	queue_redraw()
 
 
-# 投注を確定して抽選へ。鐵雄は 4 投に 1 投がタダ（投注が引かれない）。
+# 下注を確定して抽選へ。鐵雄は 4 投に 1 投がタダ（下注が引かれない）。
 func _press_draw() -> void:
 	if game_state != "bet":
 		return
@@ -516,9 +544,12 @@ func _press_draw() -> void:
 	var free_n := int(run.char_def()["free"])
 	free_round = free_n > 0 and (round_no + 1) % free_n == 0
 	stake = bet
+	run.pending_ball = cur_ball()      # 次に撃つ玉で抽選の重みが決まる
+	paid_now = 0
 	if not free_round:
 		held_balls -= stake
 		staked_total += stake
+		paid_now = stake
 	round_no += 1
 	drawn_mult = 0
 	draw_t = 0.0
@@ -556,16 +587,20 @@ func _stop_reel() -> void:
 	queue_redraw()
 
 
+# 跟注（コール）: 出目を見てから同じ額を上乗せする＝賭け金が 2 倍になる。
 func _press_add() -> void:
 	if game_state != "add":
 		return
-	var step := RunState.BET_STEP
-	if held_balls < step:
+	var add := stake
+	if add <= 0 or held_balls < add:
+		message = "跟注できる籌碼が足りない"
+		queue_redraw()
 		return
-	held_balls -= step
-	stake += step
-	staked_total += step
-	message = "追加投注  +%d  （投注 %d）" % [step, stake]
+	held_balls -= add
+	paid_now += add
+	stake += add
+	staked_total += add
+	message = "跟注  +%d  （下注 %d）" % [add, stake]
 	_add_fx(Vector2(300, 1168), Vector2(0, -60), 0.4, Color("#ffd166"), 3.0, "spark")
 	queue_redraw()
 
@@ -582,7 +617,7 @@ func _settle_draw() -> void:
 	reel_locking = false
 	flash = 0.6
 	lcd_glow = 1.2 if drawn_mult >= 8 else 0.0
-	message = "倍率 ×%d  入賞口 %d 格" % [drawn_mult, slot_rects.size()]
+	message = "倍率 ×%d  倍率マス %d/10" % [drawn_mult, slot_rects.size()]
 	_add_fx(Vector2(360, 450), Vector2.ZERO, 0.8, _mult_color(drawn_mult), 90.0, "ring")
 	# 粒は出目の文字を隠さないよう、入賞口の列のほうへ散らす。
 	_fx_burst(Vector2(360, 916), _mult_color(drawn_mult), 22, 1.2)
@@ -608,28 +643,71 @@ func _resolve_round(hit: bool, chain: int) -> void:
 	game_state = "resolve"
 	resolve_t = RESOLVE_HOLD
 	result_hit = hit
+	var m := hit_mult if hit else 0.0
 	if hit:
 		slot_hits += 1
 		mult_hits[drawn_mult] = int(mult_hits.get(drawn_mult, 0)) + 1
 		var cm := run.combo_mult(chain)
-		var pay := int(round(float(stake) * float(drawn_mult) * cm))
+		var pay := int(round(float(stake) * m * cm))
 		_award(pay)
 		total_paid += pay
 		best_pay = maxi(best_pay, pay)
-		last_result = "×%d 的中  +%d 玉" % [drawn_mult, pay]
-		message = last_result
-		flash = 0.8
-		lcd_glow = 1.6
-		_add_fx(Vector2(360, 470), Vector2.ZERO, 0.9, Color("#ffd166"), 160.0, "ring")
-		_fx_burst(Vector2(360, 470), Color("#ffe19a"), 34, 1.7)
-		_add_shake(SHAKE_ATTACK + 3.0 if drawn_mult >= 8 else SHAKE_POCKET)
+		if m < 1.0:
+			last_result = "×%s 部分返し  +%d 籌碼" % [_fmt_mult(m), pay]
+			message = last_result
+			flash = 0.4
+			_add_fx(resolve_at, Vector2.ZERO, 0.6, Color("#8fd4c0"), 70.0, "ring")
+			_add_shake(SHAKE_POCKET)
+		else:
+			last_result = "×%s 的中  +%d 籌碼" % [_fmt_mult(m), pay]
+			message = last_result
+			flash = 0.8
+			lcd_glow = 1.6
+			_add_fx(Vector2(360, 470), Vector2.ZERO, 0.9, Color("#ffd166"), 160.0, "ring")
+			_fx_burst(Vector2(360, 470), Color("#ffe19a"), 34, 1.7)
+			_add_shake(SHAKE_ATTACK + 3.0 if m >= 8.0 else SHAKE_POCKET)
 	else:
 		misses += 1
-		last_result = "アウト…  投注 %d を失った" % stake
+		last_result = "×0 アウト…  下注 %d を失った" % stake
 		message = "アウト…"
-		_add_fx(Vector2(360, 1000), Vector2.ZERO, 0.5, Color("#7d93a8"), 40.0, "ring")
+		_add_fx(resolve_at, Vector2.ZERO, 0.5, Color("#7d93a8"), 40.0, "ring")
 		_add_shake(SHAKE_PEG)
+	# 玉は下段からレーンへ転がって戻り、弾倉の最後尾に並び直す。
+	_return_ball(resolve_at)
+	ammo_at = (ammo_at + 1) % maxi(1, ammo.size())
 	queue_redraw()
+
+
+func _fmt_mult(m: float) -> String:
+	if is_equal_approx(m, round(m)):
+		return "%d" % int(round(m))
+	return "%.2f" % m
+
+
+# 力道不足で戻ってきた玉: 玉も賭けも消費せず、そのまま撃ち直せる。
+func _sputter(at: Vector2) -> void:
+	if game_state != "live" or not round_open:
+		return
+	round_open = false
+	held_balls += paid_now
+	staked_total = maxi(0, staked_total - paid_now)
+	paid_now = 0
+	game_state = "add"
+	last_result = "力道不足…  玉が戻ってきた（擊ち直し）"
+	message = "力道不足  賭けは戻った（再発射）"
+	_add_fx(at, Vector2.ZERO, 0.4, Color("#7fd4ff"), 22.0, "ring")
+	_add_fx(at, Vector2.ZERO, 0.3, Color(0.5, 0.83, 1.0, 0.6), 40.0, "pop")
+	_add_shake(1.2)
+	queue_redraw()
+
+
+# 下段からレーン下まで転がって戻る演出（弾倉に並び直るのが見える）。
+func _return_ball(from: Vector2) -> void:
+	var r := ReturnShot.new()
+	r.color = RunState.BALLS.get(cur_ball(), RunState.BALLS["standard"])["color"]
+	r.from = from
+	r.to = Vector2(699, 1150)
+	add_child(r)
 
 
 func _next_round() -> void:
@@ -646,7 +724,7 @@ func _next_round() -> void:
 	if held_balls < RunState.BET_MIN:
 		game_state = "over"
 		best_held = maxi(best_held, held_balls)
-		message = "持玉が尽きた"
+		message = "籌碼が尽きた"
 		queue_redraw()
 		return
 	_start_bet()
@@ -680,10 +758,13 @@ func _spawn_ball(speed: float) -> void:
 	ball.name = "Ball%d" % balls_spawned
 	ball.add_to_group("balls")
 	ball.set_meta("counted", true)
-	var jit := run.jitter_mul()
+	var bid := cur_ball()
+	var bdef: Dictionary = RunState.BALLS.get(bid, RunState.BALLS["standard"])
+	var jit := run.ball_jitter(bid)
 	ball.position = LAUNCH_POS + Vector2(randf_range(-LAUNCH_JITTER_X, LAUNCH_JITTER_X) * jit,
 			randf_range(-LAUNCH_JITTER_Y, LAUNCH_JITTER_Y) * jit)
 	ball.set_meta("in_guide", true)
+	ball.set_meta("ball_id", bid)
 	ball.collision_layer = 1 << (LAYER_GUIDE_BALL - 1)
 	ball.collision_mask = 1 << (LAYER_WORLD - 1)
 	ball.gravity_scale = 1.0
@@ -700,8 +781,7 @@ func _spawn_ball(speed: float) -> void:
 	ball.add_child(shape_node)
 	var visual := BallVisual.new()
 	visual.radius = BALL_SCENE_RADIUS
-	var ball_def: Dictionary = run.ball_def()
-	visual.color = ball_def["color"]
+	visual.color = bdef["color"]
 	visual.glow = true
 	ball.add_child(visual)
 	ball.tree_exiting.connect(_on_ball_removed.bind(ball))
@@ -721,6 +801,21 @@ func _is_ball(body: Node) -> bool:
 	if body == null:
 		return false
 	return body.is_in_group("balls")
+
+
+# 弾倉の先頭（次に撃つ玉）
+func cur_ball() -> String:
+	if ammo.is_empty():
+		return "standard"
+	return String(ammo[ammo_at % ammo.size()])
+
+
+# 玉ごとの定義（専用玉だけ特殊効果を持つ）
+func _ball_def(ball: Node) -> Dictionary:
+	var bid := "standard"
+	if ball != null:
+		bid = String(ball.get_meta("ball_id", "standard"))
+	return RunState.BALLS.get(bid, RunState.BALLS["standard"])
 
 
 # ===== パーティクル =====
@@ -901,7 +996,7 @@ func _on_ball_hit(other: Node, ball: RigidBody2D) -> void:
 func _combo_hit(ball: RigidBody2D, pos: Vector2) -> void:
 	var prev := int(ball.get_meta("chain", 0))
 	# 暴走玉 counts one nail as two links.
-	var step := maxi(1, int(run.ball_def().get("chain_step", 1)))
+	var step := maxi(1, int(_ball_def(ball).get("chain_step", 1)))
 	var chain := prev + step
 	ball.set_meta("chain", chain)
 	if chain > combo_best:
@@ -928,7 +1023,7 @@ func _combo_hit(ball: RigidBody2D, pos: Vector2) -> void:
 
 # 専用玉の特性（データ駆動: RunState.BALLS を見るだけ）。
 func _try_ball_trait(ball: RigidBody2D, pos: Vector2) -> void:
-	var bd := run.ball_def()
+	var bd := _ball_def(ball)
 	var pc := float(bd.get("peg_yield", 0.0))
 	if pc > 0.0 and randf() < pc:
 		var now := Time.get_ticks_msec()
@@ -973,7 +1068,7 @@ func _build_board() -> void:
 		for col in range(PEG_COL_SKIP, PEG_COLS):
 			var x := PEG_LEFT + col * PEG_COL_GAP + offset
 			var p := Vector2(x, y)
-			if x < 630.0 and _peg_slot_free(p):
+			if x < 656.0 and _peg_slot_free(p):
 				candidates.append(p)
 	for p in candidates:
 		pegs.append(p)
@@ -1161,59 +1256,81 @@ func _add_circle_obstacle(pos: Vector2, radius: float) -> void:
 
 
 # ===== 入賞口（ラウンドごとに作り直す） =====
+# 下段は 10 等分の固定マス。すべて同じ大きさで、抽選した倍率マス以外は
+# ×1 / ×0.75 / ×0.5 / ×0 のどれか（×0 はアウト）。
+const CELL_LEFT := 55.0
+const CELL_RIGHT := 665.0
+
+
 func _clear_slots() -> void:
 	for child in get_children():
 		if child.is_in_group("slot"):
 			child.queue_free()
 	slot_rects.clear()
+	cells.clear()
 	slot_mult = 0
 
 
-# 入賞口の x 中心。描画・当たり判定・sim の見積りが同じ式を通るように 1 か所に置く。
-func slot_centers(k: int, w: float = 62.0) -> Array:
-	var out: Array = []
-	var n := clampi(k, 1, 5)
-	var pitch := SLOT_SPAN / float(n)
-	var x0 := RunState.SLOT_CENTER_X - SLOT_SPAN * 0.5
-	for i in n:
-		var cx: float = x0 + pitch * (float(i) + 0.5)
-		if n == 1:
-			# 1 格だけのとき（×16）は中央 330 が実測の「谷」でほぼ当たらないので、
-			# 少し右（＝玉が流れてくる帯）へずらす。それでも 1 割前後の難関。
-			cx += JACKPOT_OFFSET
-		out.append(cx)
-	# 左の列を空けた（PEG_COL_SKIP）ので、壁沿いに落ちる玉が増えた。この帯は
-	# 入賞口より左の「アウト口」に流したい（実機の左アウトと同じ）。口を壁へ
-	# 寄せるとその帯が丸ごと当たりになって回収率が 213% まで跳ねたので、
-	# 寄せずに等間隔のまま置く。w は将来の調整用に受け取っている。
-	return out
+func cell_width() -> float:
+	return (CELL_RIGHT - CELL_LEFT) / float(RunState.CELLS)
+
+
+func _cell_rect(i: int) -> Rect2:
+	var w := cell_width()
+	return Rect2(CELL_LEFT + float(i) * w + 2.0, SLOT_ROW_Y + 2.0, w - 4.0, SLOT_H - 4.0)
+
+
+func _small_mult() -> float:
+	var total := 0.0
+	for w in RunState.SMALL_WEIGHTS:
+		total += float(w)
+	var roll := randf() * total
+	for i in RunState.SMALL_WEIGHTS.size():
+		roll -= float(RunState.SMALL_WEIGHTS[i])
+		if roll <= 0.0:
+			return float(RunState.SMALL_MULTS[i])
+	return float(RunState.SMALL_MULTS[0])
 
 
 func _build_slots(k: int, mult: int) -> void:
 	_clear_slots()
 	slot_mult = mult
-	k = clampi(k, 1, 5)
-	var w := run.slot_width(mult)
-	var centers := slot_centers(k, w)
-	# 等間隔に「独立した箱」を並べる。箱と箱の間は床が無いので、そこに落ちた球は
-	# そのままアウトへ抜ける（＝隙間は当たりではない、が一目で分かる）。
-	for i in k:
-		var cx: float = centers[i]
-		var xl := cx - w * 0.5
-		var xr := cx + w * 0.5
-		var rect := Rect2(xl + 3, SLOT_ROW_Y + 2, w - 6, SLOT_H - 5)
-		slot_rects.append(rect)
+	k = clampi(k, 1, RunState.CELLS)
+	var w := cell_width()
+	# 倍率マスは盤面に等間隔で分散させる（隣り合わせない）。
+	# 1 枚だけのときは中央寄りのどこかに置く（両端は玉が集まるので除く）。
+	var mult_at: Array = []
+	if k == 1:
+		mult_at.append(randi_range(2, RunState.CELLS - 3))
+	else:
+		for i in k:
+			var pos := int(floor((float(i) + 0.5) * float(RunState.CELLS) / float(k)))
+			pos = clampi(pos, 0, RunState.CELLS - 1)
+			while mult_at.has(pos):
+				pos = (pos + 1) % RunState.CELLS
+			mult_at.append(pos)
+	for i in RunState.CELLS:
+		var is_m := mult_at.has(i)
+		var m: float = float(mult) if is_m else _small_mult()
+		var rect := _cell_rect(i)
+		cells.append({"i": i, "mult": m, "is_mult": is_m, "rect": rect})
+		if is_m:
+			slot_rects.append(rect)
+		var xl := CELL_LEFT + float(i) * w
+		var xr := xl + w
 		# 床
-		_add_static_segment(Vector2(xl - 2, SLOT_ROW_Y + SLOT_H), Vector2(xr + 2, SLOT_ROW_Y + SLOT_H), 9, "slot")
-		# 左右の壁（ボールが隣の穴へ転がり込まないよう、箱として閉じる）
-		_add_static_segment(Vector2(xl, SLOT_ROW_Y - 4), Vector2(xl, SLOT_ROW_Y + SLOT_H), 7, "slot")
-		_add_static_segment(Vector2(xr, SLOT_ROW_Y - 4), Vector2(xr, SLOT_ROW_Y + SLOT_H), 7, "slot")
+		_add_static_segment(Vector2(xl, SLOT_ROW_Y + SLOT_H), Vector2(xr, SLOT_ROW_Y + SLOT_H), 9, "slot")
+		# 仕切り（両端の壁は盤面の壁が兼ねる）
+		if i == 0:
+			_add_static_segment(Vector2(xl + 2, SLOT_ROW_Y - 4), Vector2(xl + 2, SLOT_ROW_Y + SLOT_H), 7, "slot")
+		_add_static_segment(Vector2(xr - 2, SLOT_ROW_Y - 4), Vector2(xr - 2, SLOT_ROW_Y + SLOT_H), 7, "slot")
+		# 仕切りの頭は尖らせる（玉が仕切りの上で座り込むのを防ぐ）
+		var apex := Vector2(xr - 2, SLOT_ROW_Y - 18.0)
+		_add_static_segment(apex, Vector2(xr - 2 - 9.0, SLOT_ROW_Y - 2.0), 5, "slot")
+		_add_static_segment(apex, Vector2(xr - 2 + 9.0, SLOT_ROW_Y - 2.0), 5, "slot")
 		var area := Area2D.new()
-		# Overlap, not containment: a ball triggers as soon as its edge touches, so
-		# the sensor must be the ball-diameter narrower than the visual mouth or a
-		# ball visibly outside the hole still scores.
 		var sense := maxf(w - 2.0 * BALL_SCENE_RADIUS - 2.0, 6.0)
-		area.position = Vector2(cx, SLOT_ROW_Y + SLOT_H * 0.5)
+		area.position = Vector2(xl + w * 0.5, SLOT_ROW_Y + SLOT_H * 0.5)
 		area.add_to_group("slot")
 		area.collision_mask = _ball_layers()
 		var collision := CollisionShape2D.new()
@@ -1223,20 +1340,10 @@ func _build_slots(k: int, mult: int) -> void:
 		area.add_child(collision)
 		area.body_entered.connect(_on_slot_entered.bind(i))
 		add_child(area)
-	# 口どうしがほぼ接する狭い隙間は、上に「Λ」の屋根を載せる。平らな仕切りだと
-	# 玉がその上で座り込んで動かなくなる（実機の仕切りも尖っている）。
-	for i in range(1, centers.size()):
-		var xr: float = float(centers[i - 1]) + w * 0.5
-		var xl2: float = float(centers[i]) - w * 0.5
-		if xl2 - xr >= 30.0:
-			continue
-		var apex := Vector2((xr + xl2) * 0.5, SLOT_ROW_Y - 16.0)
-		_add_static_segment(apex, Vector2(xr, SLOT_ROW_Y + 2.0), 5, "slot")
-		_add_static_segment(apex, Vector2(xl2, SLOT_ROW_Y + 2.0), 5, "slot")
 	queue_redraw()
 
 
-func _on_slot_entered(body: Node2D, _idx: int) -> void:
+func _on_slot_entered(body: Node2D, idx: int) -> void:
 	if not _is_ball(body):
 		return
 	if body.has_meta("scored"):
@@ -1246,10 +1353,19 @@ func _on_slot_entered(body: Node2D, _idx: int) -> void:
 	body.set_meta("scored", true)
 	var chain := int(body.get_meta("chain", 0))
 	var at := body.position
+	var m := 0.0
+	if idx >= 0 and idx < cells.size():
+		m = float(cells[idx]["mult"])
 	land_x = at.x
 	flight_t = float(body.get_meta("air_t", 0.0))
+	resolve_at = at
+	hit_mult = m
 	body.queue_free()
-	_fx_burst(at, Color("#ffd166"), 24, 1.4)
+	if m <= 0.0:
+		_add_fx(at, Vector2.ZERO, 0.35, Color("#5d738a"), 18.0, "pop")
+		_resolve_round(false, 0)
+		return
+	_fx_burst(at, _mult_color(int(round(maxf(m, 2.0)))), 22, 1.4)
 	_add_fx(at, Vector2.ZERO, 0.5, Color("#ffe19a"), 46.0, "ring")
 	_resolve_round(true, chain)
 
@@ -1263,6 +1379,8 @@ func _on_drain_entered(body: Node2D) -> void:
 	var at := body.position
 	land_x = at.x
 	flight_t = float(body.get_meta("air_t", 0.0))
+	resolve_at = at
+	hit_mult = 0.0
 	body.queue_free()
 	_add_fx(at, Vector2.ZERO, 0.35, Color("#5d738a"), 18.0, "pop")
 	_resolve_round(false, 0)
@@ -1394,79 +1512,68 @@ func _mult_color(m: int) -> Color:
 
 
 func _draw_slots(font: Font) -> void:
-	if slot_rects.is_empty():
-		# 抽選前: 床のレールだけ敷いて「ここに入賞口が並ぶ」と分からせる。
-		var px := 78.0
-		var pw := 504.0
-		draw_line(Vector2(px, SLOT_ROW_Y + SLOT_H), Vector2(px + pw, SLOT_ROW_Y + SLOT_H),
-			Color(0.35, 0.45, 0.58, 0.45), 3)
-		var dx := px + 10.0
-		while dx < px + pw:
-			draw_line(Vector2(dx, SLOT_ROW_Y + 16), Vector2(dx + 14, SLOT_ROW_Y + 16),
-				Color(0.5, 0.62, 0.75, 0.22), 2)
-			dx += 30.0
-		_ctext(font, SLOT_ROW_Y + 36, "抽選でここに入賞口が並ぶ", 12, Color("#43566c"))
+	if cells.is_empty():
+		# 抽選前: 10 等分のマス目の枠だけ敷いて「ここに 10 マス並ぶ」と分からせる。
+		var w := cell_width()
+		for i in RunState.CELLS:
+			var r := _cell_rect(i)
+			draw_rect(r, Color(1, 1, 1, 0.03), true)
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), Color(0.35, 0.45, 0.58, 0.30), true)
+		_ctext(font, SLOT_ROW_Y + SLOT_H + 20, "抽選で 10 マスに倍率が入る（空きマスは ×1／×0.75／×0.5／×0）",
+			11, Color("#43566c"))
 		return
-	var col := _mult_color(slot_mult)
 	var pulse := 0.7 + 0.3 * sin(Time.get_ticks_msec() / 150.0)
-	for r in slot_rects:
+	for c in cells:
+		var r: Rect2 = c["rect"]
+		var m := float(c["mult"])
+		var is_m := bool(c["is_mult"])
 		draw_rect(r, Color("#0a1220"), true)
-		draw_rect(r, Color("#050a12"), true)
-		if slot_mult >= 16:
-			# 虹色の口: 周囲に虹のハロー、枠は虹のセグメント。
-			var tsec := Time.get_ticks_msec() / 900.0
-			for g in 4:
-				var hc := Color.from_hsv(fposmod(tsec + float(g) * 0.12, 1.0), 0.80, 1.0)
-				draw_rect(r.grow(4.0 + float(g) * 5.0),
-					Color(hc.r, hc.g, hc.b, 0.15 - 0.025 * float(g)), false, 3)
-			var segs := 8
-			for s in segs:
-				var sc := Color.from_hsv(fposmod(tsec + float(s) * 0.10, 1.0), 0.80, 1.0)
-				var sa := r.position.x + r.size.x * float(s) / float(segs)
-				var sb := r.position.x + r.size.x * float(s + 1) / float(segs)
-				draw_rect(Rect2(sa, r.position.y, sb - sa + 1.0, 4), sc, true)
-				draw_rect(Rect2(sa, r.end.y - 3, sb - sa + 1.0, 3), sc, true)
-			draw_rect(Rect2(r.position.x, r.position.y, 3, r.size.y),
-				Color.from_hsv(fposmod(tsec + 0.3, 1.0), 0.8, 1.0), true)
-			draw_rect(Rect2(r.end.x - 3, r.position.y, 3, r.size.y),
-				Color.from_hsv(fposmod(tsec + 0.6, 1.0), 0.8, 1.0), true)
-		else:
-			draw_line(r.position, Vector2(r.end.x, r.position.y), Color(col.r, col.g, col.b, pulse), 3)
-			draw_rect(r, Color(col.r, col.g, col.b, 0.45), false, 1)
-		var size := clampi(int(minf(r.size.x * 0.46, r.size.y * 0.42)), 11, 30)
-		var has_pay := r.size.x >= 62.0
-		var ty: float
-		if has_pay:
-			ty = r.position.y + 10.0 + float(size) * 0.92
-		else:
-			ty = r.position.y + r.size.y * 0.5 + float(size) * 0.34
-		var tc := col if slot_mult < 16 else Color.from_hsv(fposmod(Time.get_ticks_msec() / 700.0, 1.0), 0.55, 1.0)
-		_ctext_at(font, r.get_center().x, ty, "×%d" % slot_mult, size, tc)
-		if has_pay:
-			_ctext_at(font, r.get_center().x, r.end.y - 12.0, "%d玉" % (stake * slot_mult), 11,
+		if is_m:
+			var col := _mult_color(int(round(maxf(m, 2.0))))
+			if m >= 16.0:
+				var tsec := Time.get_ticks_msec() / 900.0
+				for g in 3:
+					var hc := Color.from_hsv(fposmod(tsec + float(g) * 0.14, 1.0), 0.8, 1.0)
+					draw_rect(r.grow(3.0 + float(g) * 4.0), Color(hc.r, hc.g, hc.b, 0.14 - 0.03 * float(g)), false, 3)
+				var segs := 6
+				for s in segs:
+					var sc := Color.from_hsv(fposmod(tsec + float(s) * 0.12, 1.0), 0.8, 1.0)
+					var sa := r.position.x + r.size.x * float(s) / float(segs)
+					var sb := r.position.x + r.size.x * float(s + 1) / float(segs)
+					draw_rect(Rect2(sa, r.position.y, sb - sa + 1.0, 4), sc, true)
+				draw_rect(Rect2(r.position.x, r.position.y, 3, r.size.y),
+					Color.from_hsv(fposmod(tsec + 0.3, 1.0), 0.8, 1.0), true)
+				draw_rect(Rect2(r.end.x - 3, r.position.y, 3, r.size.y),
+					Color.from_hsv(fposmod(tsec + 0.6, 1.0), 0.8, 1.0), true)
+			else:
+				draw_line(r.position, Vector2(r.end.x, r.position.y), Color(col.r, col.g, col.b, pulse), 3)
+				draw_rect(r, Color(col.r, col.g, col.b, 0.40), false, 1)
+			var tc := col if m < 16.0 else Color.from_hsv(fposmod(Time.get_ticks_msec() / 700.0, 1.0), 0.55, 1.0)
+			_ctext_at(font, r.get_center().x, r.get_center().y + 10.0, "×%s" % _fmt_mult(m), 24, tc)
+			_ctext_at(font, r.get_center().x, r.end.y - 9.0, "%d" % int(round(float(stake) * m)), 10,
 				Color(col.r, col.g, col.b, 0.75))
-	# 口と口の間が実際に塞がっている（壁が重なる）ときだけ仕切りを描く。
-	# 広く空いている隙間は本物のアウト口なので、何も描かない。
-	for i in range(1, slot_rects.size()):
-		var prev: Rect2 = slot_rects[i - 1]
-		var cur: Rect2 = slot_rects[i]
-		var gw := cur.position.x - prev.end.x
-		if gw >= 30.0 or gw <= 0.0:
-			continue
-		var gx := (prev.end.x + cur.position.x) * 0.5
-		var rib := Rect2(gx - gw * 0.5, SLOT_ROW_Y - 2.0, gw, SLOT_H + 4.0)
-		draw_rect(rib, Color("#141d2a"), true)
-		draw_rect(rib, Color(0.32, 0.42, 0.54, 0.55), false, 1)
-		draw_line(Vector2(rib.position.x, SLOT_ROW_Y - 1.0), Vector2(rib.end.x, SLOT_ROW_Y - 1.0),
-			Color(0.45, 0.56, 0.68, 0.65), 2)
+		else:
+			# 空きマス: ×1 / ×0.75 / ×0.5 / ×0
+			var lc := Color("#8fa6bd")
+			var label := "×%s" % _fmt_mult(m)
+			if m <= 0.0:
+				lc = Color("#5a6d80")
+				label = "×0"
+			elif m < 1.0:
+				lc = Color("#7f9ec0")
+			else:
+				lc = Color("#9fb6cc")
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), Color(lc.r, lc.g, lc.b, 0.45), true)
+			draw_rect(r, Color(lc.r, lc.g, lc.b, 0.18), false, 1)
+			_ctext_at(font, r.get_center().x, r.get_center().y + 9.0, label, 18, lc)
 
 
 func _draw_hud(font: Font) -> void:
 	if game_state == "select" or game_state == "over" or game_state == "clear":
 		return
-	draw_string(font, Vector2(48, 27), "PACHINKO ROGUELIKE  /  v1.1 NIGHT-MARKET",
+	draw_string(font, Vector2(48, 27), "PACHINKO ROGUELIKE  /  v1.2 CHIP-MARKET",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#dce7f2"))
-	draw_string(font, Vector2(492, 27), "第 %d 投　目標 %d 玉" % [round_no, goal_tray],
+	draw_string(font, Vector2(492, 27), "第 %d 投　目標 %d" % [round_no, goal_tray],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#7d93a8"))
 	# 目標までの進捗バー（ここに届けばクリア）
 	var goal_f := clampf(float(held_balls) / float(goal_tray), 0.0, 1.0)
@@ -1480,8 +1587,8 @@ func _draw_hud(font: Font) -> void:
 		/ float(goal_tray), 0.0, 1.0)
 	draw_line(Vector2(start_x, gbar.position.y - 2.0), Vector2(start_x, gbar.end.y + 2.0),
 		Color(1, 1, 1, 0.45), 1.0)
-	draw_string(font, Vector2(50, 64), "持玉 %04d" % held_balls, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#ffffff"))
-	draw_string(font, Vector2(214, 64), "投注 %03d" % stake, HORIZONTAL_ALIGNMENT_LEFT, -1, 18,
+	draw_string(font, Vector2(50, 64), "籌碼 %04d" % held_balls, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#ffffff"))
+	draw_string(font, Vector2(214, 64), "下注 %03d" % stake, HORIZONTAL_ALIGNMENT_LEFT, -1, 18,
 		Color("#ffe19a") if stake > 0 else Color("#7d93a8"))
 	if drawn_mult > 0:
 		var mc := _mult_color(drawn_mult)
@@ -1514,6 +1621,22 @@ func _draw_chips(font: Font) -> void:
 		draw_rect(Rect2(x, 82, w, 16), Color(c.r, c.g, c.b, 0.52), false, 1)
 		draw_string(font, Vector2(x + 5, 94), label, HORIZONTAL_ALIGNMENT_LEFT, w - 8, 9, c.lightened(0.4))
 		x += w + 6.0
+	# 弾倉（10 個）: 左端が次に撃つ玉。専用玉は色付き、普通玉は灰色。
+	var n := ammo.size()
+	if n > 0:
+		var ax := 470.0
+		for i in n:
+			var bid := String(ammo[(ammo_at + i) % n])
+			var bc: Color = RunState.BALLS.get(bid, RunState.BALLS["standard"])["color"]
+			var special := bid != "standard"
+			var cx := ax + float(i) * 17.0
+			if i == 0:
+				draw_circle(Vector2(cx, 90.0), 11.0, Color(bc.r, bc.g, bc.b, 0.18))
+				draw_circle(Vector2(cx, 90.0), 7.5, Color(bc.r, bc.g, bc.b, 0.98))
+			else:
+				draw_circle(Vector2(cx, 90.0), 6.0, Color(bc.r, bc.g, bc.b, 0.55 if special else 0.30))
+		draw_string(font, Vector2(ax - 6.0, 108.0), "弾倉 %d 個（専用玉 %d）" % [n, RunState.SPECIAL_COUNT],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.6, 0.72, 0.85, 0.75))
 
 
 func _draw_deck(font: Font) -> void:
@@ -1524,12 +1647,12 @@ func _draw_deck(font: Font) -> void:
 	draw_rect(Rect2(26, 1140, 628, 128), Color("#151d29"), true)
 	draw_rect(Rect2(26, 1140, 628, 128), Color("#2f4256"), false, 1)
 	# --- row A: 投注 / 抽選・停止・発射 ---
-	draw_string(font, Vector2(46, 1174), "投注", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#9fb6cc"))
-	draw_string(font, Vector2(92, 1178), "%d 玉" % bet, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#ffffff"))
+	draw_string(font, Vector2(46, 1174), "下注", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#9fb6cc"))
+	draw_string(font, Vector2(92, 1178), "%d" % bet, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#ffffff"))
 	if free_round and stake > 0:
 		draw_string(font, Vector2(150, 1174), "無料投", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#8ee6c8"))
 	_button(font, BTN_MINUS, "−", game_state == "bet")
-	_button(font, BTN_PLUS, "+", game_state == "bet" or (game_state == "add" and held_balls >= RunState.BET_STEP))
+	_button(font, BTN_PLUS, "跟" if game_state == "add" else "+", game_state == "bet" or (game_state == "add" and held_balls >= maxi(1, stake)))
 	var main_label := "抽選スタート"
 	var main_on := game_state == "bet"
 	if game_state == "add":
@@ -1561,12 +1684,11 @@ func _draw_deck(font: Font) -> void:
 	draw_line(Vector2(GAUGE_BAR.position.x + GAUGE_BAR.size.x * need, GAUGE_BAR.position.y - 3),
 		Vector2(GAUGE_BAR.position.x + GAUGE_BAR.size.x * need, GAUGE_BAR.end.y + 3),
 		Color("#ff8a5c"), 2)
-	draw_string(font, Vector2(46, 1248), "緑の帯＝狙い目／橙の線＝これ以下は空振り",
+	draw_string(font, Vector2(46, 1250), "緑の帯＝狙い目／これより弱いと玉が戻る（賭けも戻る・弾は減らない）",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7ee29a"))
-	draw_string(font, Vector2(268, 1266), "拉把を引いて離す＝発射", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#63798f"))
 	draw_string(font, Vector2(432, 1206), "格 %d  /  倍率 ×%d" % [slot_rects.size(), drawn_mult],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, _mult_color(drawn_mult))
-	draw_string(font, Vector2(432, 1230), "最高 %d 玉" % best_pay, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ffd166"))
+	draw_string(font, Vector2(432, 1230), "最高 %d" % best_pay, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ffd166"))
 	draw_string(font, Vector2(432, 1254), "的中 %d  /  アウト %d" % [slot_hits, misses],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#7d93a8"))
 
@@ -1692,7 +1814,7 @@ func _draw_reel(font: Font) -> void:
 		Color(frame_col.r, frame_col.g, frame_col.b, 0.30), 1)
 	if drawn_mult != 0:
 		var col := _mult_color(drawn_mult)
-		_ctext(font, box.end.y - 12, "入賞口 %d 格" % run.slot_count(drawn_mult), 13, col)
+		_ctext(font, box.end.y - 12, "倍率マス %d/10（残りは ×1・×0.75・×0.5・×0）" % run.slot_count(drawn_mult), 13, col)
 	elif not reel_locking:
 		_ctext(font, box.end.y - 12, "押して止める", 12,
 			Color(1, 0.88, 0.6, 0.55 + 0.45 * sin(Time.get_ticks_msec() / 220.0)))
@@ -1706,7 +1828,7 @@ func _draw_result(font: Font) -> void:
 	draw_rect(box, col, false, 2)
 	_ctext(font, box.position.y + 56, last_result, 26 if result_hit else 20, col)
 	if result_hit:
-		_ctext(font, box.position.y + 88, "持玉 %d   （投注 %d × 倍率 %d）" % [held_balls, stake, drawn_mult],
+		_ctext(font, box.position.y + 88, "籌碼 %d   （下注 %d × 命中マス）" % [held_balls, stake],
 			12, Color("#c3d2e0"))
 
 
@@ -1717,7 +1839,7 @@ func _draw_select(font: Font) -> void:
 	draw_line(Vector2(150, 246), Vector2(570, 246), Color(0.5, 0.62, 0.75, 0.35), 1)
 	
 	_ctext(font, 318, "PACHINKO ROGUELIKE", 30, Color("#ffe19a"))
-	_ctext(font, 350, "夜市の打ち方  —  投注 → 抽選倍率 → 拉把で 1 球", 13, Color("#9fb6cc"))
+	_ctext(font, 350, "夜市の打ち方  —  下注 → 抽選 → 跟注 → 拉把で 1 球（弾は戻る）", 13, Color("#9fb6cc"))
 	_ctext(font, 386, "キャラクターを選択  （クリック / 1・2・3）", 13, Color("#dce7f2"))
 	char_rects.clear()
 	var w := 196.0
@@ -1740,7 +1862,7 @@ func _draw_select(font: Font) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, 44, 10, col.lightened(0.3))
 		draw_multiline_string(font, Vector2(r.position.x + 14, r.position.y + 92), String(c["desc"]),
 			HORIZONTAL_ALIGNMENT_LEFT, w - 24, 10, 4, Color("#c3d2e0"))
-		draw_string(font, Vector2(r.position.x + 14, r.position.y + 172), "持玉 %d ／ 目標 %d" % [RunState.START_TRAY, goal_tray],
+		draw_string(font, Vector2(r.position.x + 14, r.position.y + 172), "籌碼 %d ／ 目標 %d" % [RunState.START_TRAY, goal_tray],
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 13, Color("#ffe19a"))
 		var info := ""
 		var free_n := int(c["free"])
@@ -1756,12 +1878,12 @@ func _draw_select(font: Font) -> void:
 		var bdef: Dictionary = RunState.BALLS[String(c.get("ball", "standard"))]
 		draw_string(font, Vector2(r.position.x + 14, r.position.y + 220), "専用玉 %s" % String(bdef["name"]),
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 11, Color("#8ee6c8"))
-	_ctext(font, 692, "倍率ごとに入賞口の数が変わる：×2 は 4 格、×16 は 1 格だけ", 12, Color("#63798f"))
+	_ctext(font, 692, "倍率マスの数：×2 は 2 格、×16 は 1 格（残りは ×1／×0.75／×0.5／×0 を抽選）", 12, Color("#63798f"))
 	# --- 遊び方（3 ステップ）---
 	var steps := [
-		["①", "投注を決める", "5 玉きざみ（−／＋）"],
+		["①", "下注を決める", "5 きざみ（−／＋）"],
 		["②", "抽選で倍率", "×2 / ×4 / ×6 / ×8 / ×16"],
-		["③", "拉把を引いて発射", "穴に入れば 投注 × 倍率"],
+		["③", "拉把で発射", "10 マスの倍率 × 下注"],
 	]
 	var sy := 742.0
 	for i in steps.size():
@@ -1773,8 +1895,8 @@ func _draw_select(font: Font) -> void:
 			Color("#e8f0f8"))
 		draw_string(font, Vector2(300, sy + i * 54.0 + 30), String(s[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
 			Color("#9fb6cc"))
-	_ctext(font, 946, "持玉 400 玉に届いたら過關（5 玉を切ったら終了）", 12, Color("#8899aa"))
-	_ctext(font, 976, "追加投注は抽選のあとでもできる（掛け金が増える）", 12, Color("#63798f"))
+	_ctext(font, 946, "籌碼 400 に届いたら過關（5 を切ったら終了）", 12, Color("#8899aa"))
+	_ctext(font, 976, "跟注は抽選のあとでもできる（賭けが 2 倍になる）／弾は 10 個で戻ってくる", 12, Color("#63798f"))
 
 
 func _draw_over(font: Font, cleared: bool) -> void:
@@ -1784,11 +1906,11 @@ func _draw_over(font: Font, cleared: bool) -> void:
 	if cleared:
 		var pulse := 0.72 + 0.28 * sin(Time.get_ticks_msec() / 160.0)
 		_ctext(font, 490, "過 關 ！", 40, Color(1.0, 0.92, 1.0, pulse).lerp(Color("#ffd166"), 0.4))
-		_ctext(font, 524, "持玉 %d ／ 目標 %d 玉 達成" % [held_balls, goal_tray], 16,
+		_ctext(font, 524, "籌碼 %d ／ 目標 %d 達成" % [held_balls, goal_tray], 16,
 			Color("#ffe19a"))
 	else:
-		_ctext(font, 492, "持玉が尽きた", 28, Color("#a8b8c8"))
-		_ctext(font, 524, "目標 %d 玉に %d 玉 足りなかった" % [goal_tray,
+		_ctext(font, 492, "籌碼が尽きた", 28, Color("#a8b8c8"))
+		_ctext(font, 524, "目標 %d に %d 足りなかった" % [goal_tray,
 			maxi(0, goal_tray - held_balls)], 14, Color("#9fb6cc"))
 	_ctext(font, 556, "%s ／ %s" % [String(run.char_def()["name"]), String(run.ball_def()["name"])], 14,
 		Color("#c3d2e0"))
@@ -1797,9 +1919,9 @@ func _draw_over(font: Font, cleared: bool) -> void:
 		rate = 100.0 * float(total_paid) / float(staked_total)
 	_ctext(font, 592, "投 %d 回　的中 %d　アウト %d" % [rounds_played, slot_hits, misses], 15,
 		Color("#dce7f2"))
-	_ctext(font, 620, "総出玉 %d　回収率 %d%%　最高単発 %d 玉" % [won_balls, int(round(rate)), best_pay], 15,
+	_ctext(font, 620, "総獲得 %d　回収率 %d%%　最高単発 %d" % [won_balls, int(round(rate)), best_pay], 15,
 		Color("#ffd166"))
-	_ctext(font, 648, "最大倍率 ×%d　最高持玉 %d　最高連鎖 %d" % [best_mult, best_held, combo_best], 13,
+	_ctext(font, 648, "最大倍率 ×%d　最高籌碼 %d　最高連鎖 %d" % [best_mult, best_held, combo_best], 13,
 		Color("#9fb6cc"))
 	_ctext(font, 690, "R でリスタート（R: new run）", 16, Color.WHITE)
 
@@ -1858,6 +1980,32 @@ class BallVisual extends Node2D:
 					Color(1.0, 0.42 + 0.18 * float(i), 0.08, 0.55 - 0.10 * float(i)))
 			draw_circle(Vector2.ZERO, radius * 1.5, Color(1.0, 0.45, 0.10, 0.22))
 			draw_circle(Vector2.ZERO, radius * 0.62, Color(1.0, 0.95, 0.72, 0.95))
+
+
+class ReturnShot extends Node2D:
+	# 下段からレーンへ転がって戻る玉（弾倉に並び直る演出）
+	const DUR := 0.85
+	var from := Vector2.ZERO
+	var to := Vector2.ZERO
+	var color := Color.WHITE
+	var t := 0.0
+
+	func _ready() -> void:
+		position = from
+
+	func _process(delta: float) -> void:
+		t += delta / DUR
+		if t >= 1.0:
+			queue_free()
+			return
+		var p := from.lerp(to, t)
+		p.y -= sin(t * PI) * 120.0
+		position = p
+		queue_redraw()
+
+	func _draw() -> void:
+		draw_circle(Vector2.ZERO, 7.0, Color(color.r, color.g, color.b, 0.95))
+		draw_circle(Vector2(-2.2, -2.2), 2.4, Color(1, 1, 1, 0.85))
 
 
 class Windmill extends Node2D:

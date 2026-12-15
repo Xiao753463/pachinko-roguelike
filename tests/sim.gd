@@ -12,6 +12,7 @@ var t := 0.0
 var last_report := -999.0
 var char_idx := 0
 var power := 0.62
+var randpow := false       # 毎投でパワーを変える（実プレイに近い着地分布を測る）
 var limit := 240.0
 var bet := 10
 var free_every := 0     # >0: add bet to the stake before firing (追加投注 test)
@@ -31,6 +32,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("char="):
 			char_idx = int(a.substr(5))
+		elif a == "randpow":
+			randpow = true
 		elif a.begins_with("power="):
 			power = float(a.substr(6))
 		elif a.begins_with("limit="):
@@ -76,7 +79,7 @@ func _run() -> void:
 					main._press_add()
 				if noslot:
 					main._clear_slots()
-				main.power = power
+				main.power = randf_range(0.45, 0.95) if randpow else power
 				main._fire_now()
 				live_start = t
 			"resolve":
@@ -84,8 +87,8 @@ func _run() -> void:
 					logged_round = main.round_no
 					landings.append(main.land_x)
 					flights.append(main.flight_t)
-					print("  #%d 倍率×%-2d 投=%d x=%6.1f %s t=%.1fs 持玉=%d" %
-						[main.round_no, main.drawn_mult, main.stake, main.land_x,
+					print("  #%d 倍率×%-2d 投=%d x=%6.1f マス×%.2f %s t=%.1fs 持玉=%d" %
+						[main.round_no, main.drawn_mult, main.stake, main.land_x, main.hit_mult,
 						"HIT " if main.result_hit else "miss", main.flight_t, main.held_balls])
 			"live":
 				if live_start >= 0.0:
@@ -168,21 +171,19 @@ func _report_end() -> void:
 					c += 1
 			print("  中央 5格×%.0fpx (%.0f..%.0f) → %.0f%%" % [wr, lo, hi,
 				100.0 * float(c) / float(main.cross_x.size())])
-		# 各倍率の行に入る割合（等間隔に並べた実際の幾何で見積る）
+		# 下段は 10 等分なので、着地点がどこでも必ずどこかのマスに入る。
+		# 倍率マスの数と、その回の期待倍率（マス平均）を出す。
 		for m in [2, 4, 6, 8, 16]:
 			var k := int(main.run.slot_count(m))
-			var sw := float(main.run.slot_width(m))
-			var centers: Array = main.slot_centers(k, sw)
-			var c2 := 0
-			for x in main.cross_x:
-				for cx in centers:
-					if x >= float(cx) - sw * 0.5 and x <= float(cx) + sw * 0.5:
-						c2 += 1
-						break
-			print("  ×%-2d %d格×%.0fpx (%s) → 想定 %.0f%%（掛け金比 %.2f）" % [m, k, sw,
-				str(centers.map(func(c): return int(c))),
-				100.0 * float(c2) / float(main.cross_x.size()),
-				float(c2) / float(main.cross_x.size()) * float(m)])
+			var rest := float(RunState.CELLS - k)
+			var avg_small := 0.0
+			var wsum := 0.0
+			for i in RunState.SMALL_MULTS.size():
+				avg_small += float(RunState.SMALL_MULTS[i]) * float(RunState.SMALL_WEIGHTS[i])
+				wsum += float(RunState.SMALL_WEIGHTS[i])
+			avg_small /= wsum
+			var avg := (float(k) * float(m) + rest * avg_small) / float(RunState.CELLS)
+			print("  ×%-2d 倍率マス %d/10・残り平均 %.2f → マス平均 %.2f×" % [m, k, avg_small, avg])
 	_finish()
 
 

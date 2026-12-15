@@ -7,18 +7,29 @@ class_name RunState
 # v1.0 変更点: ステージ／ドラフト／道具／機台改造を廃止し、1 投ごとの
 # 「投注 × 倍率」に置き換えた。残っているのは角色・専用玉・連鎖倍率だけ。
 
-const START_TRAY := 300          # 貸玉（開局持玉）
-const GOAL_TRAY := 400           # 過關条件：持玉がここに届いたらクリア
-const BET_MIN := 5               # 最低投注
+const START_TRAY := 300          # 開局籌碼
+const GOAL_TRAY := 400           # 過關条件：籌碼がここに届いたらクリア
+const BET_MIN := 5               # 最低下注
 const BET_STEP := 5
 const BET_DEFAULT := 10
+
+# 玉の手持ち（弾倉）。発射した玉は下から転がって列の最後尾に戻るので、
+# 常に 10 個。うち 2 個がその角色の専用玉（＝10 投に 2 投だけ特殊効果）。
+const BALL_COUNT := 10
+const SPECIAL_COUNT := 2
+
+# 下段は 10 等分の固定マス。抽選した倍率マスの「以外」はランダムで
+# ×1 / ×0.75 / ×0.5 / ×0 が入る（×0 はアウト、×1 は引き分け）。
+const CELLS := 10
+const SMALL_MULTS := [1.0, 0.75, 0.5, 0.0]
+const SMALL_WEIGHTS := [26.0, 20.0, 30.0, 24.0]
 
 # 抽選倍率. The reel cycles these; `luck()` bends the weights toward the top end.
 const MULTS := [2, 4, 6, 8, 16]
 const MULT_BASE := [44.0, 28.0, 16.0, 9.0, 3.0]
 # 倍率ごとの入賞口の数（×2 は 5 格、×16 は 1 格だけ）。格の幅は固定なので、
 # 高倍率ほど的にする面積が小さくなる = 当てるのが難しい。
-const SLOT_COUNTS := [5, 4, 3, 2, 1]
+const SLOT_COUNTS := [2, 2, 1, 1, 1]
 # 1 格の幅。倍率が上がるほど口を狭くしてある。こうしないと「×4 は 4 格」が
 # 「×2 は 5 格」とほぼ同じ面積になり、掛け金 × 倍率の期待値が 1.2 倍を
 # 超えて破綻する（実測で確認済み）。値は sim の着地点分布で調整したもの。
@@ -79,6 +90,7 @@ const BALLS := {
 
 var char_id := "sayo"
 var ball_id := "shizuka"
+var pending_ball := ""     # これから撃つ玉（抽選の重みに効く）
 
 
 func set_char(id: String) -> void:
@@ -102,6 +114,24 @@ func ball_def() -> Dictionary:
 	return BALLS.get(ball_id, BALLS["standard"])
 
 
+# 弾倉の中身（専用玉 2 + 普通玉 8）。順番は毎回シャッフルする。
+func make_ammo() -> Array:
+	var out: Array = []
+	for i in BALL_COUNT:
+		out.append(ball_id if i < SPECIAL_COUNT else "standard")
+	out.shuffle()
+	return out
+
+
+func def_of(ball: String) -> Dictionary:
+	return BALLS.get(ball, BALLS["standard"])
+
+
+# 玉ごとの発射ばらつき（専用玉はキャラの jitter に玉側の係数を掛ける）
+func ball_jitter(ball: String) -> float:
+	return float(char_def()["jitter"]) * float(def_of(ball).get("jitter", 1.0))
+
+
 func start_balls() -> int:
 	return START_TRAY
 
@@ -116,7 +146,7 @@ func speed_mul() -> float:
 
 # 抽選の偏り. 阿蓮 (luck 1.7) と賭博玉 (luck 1.25) はここに効く。
 func luck() -> float:
-	return sqrt(float(char_def()["luck"])) * float(ball_def().get("luck", 1.0))
+	return sqrt(float(char_def()["luck"])) * float(def_of(pending_ball).get("luck", 1.0))
 
 
 func mult_weights() -> Array:
