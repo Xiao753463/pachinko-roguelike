@@ -127,7 +127,7 @@ var message := ""
 var run: RunState = null
 var stage := 1
 var stage_won := 0
-var stage_time_left := 0.0
+var stage_elapsed := 0.0   # informative only: there is no stage clock any more
 var combo := 0
 var combo_timer := 0.0
 var combo_best := 0
@@ -254,12 +254,12 @@ func _process(delta: float) -> void:
 	combo = live_chain
 	if game_state == "playing":
 		_update_jackpot(delta)
-		stage_time_left = maxf(0.0, stage_time_left - delta)
+		# No stage clock (v0.9.1): a stage ends only when its 出玉 target is met.
+		# The only way to lose is running out of 持玉, so the run is gated by the
+		# ball economy instead of by a countdown.
+		stage_elapsed += delta
 		if stage_won >= run.stage_target():
 			_open_draft()
-		elif stage_time_left <= 0.0:
-			game_state = "lost"
-			message = "時間切れ — STAGE %d で力尽きた" % stage
 		elif held_balls <= 0 and active_balls <= 0 and jackpot_round == 0:
 			game_state = "lost"
 			message = "持玉が尽きた"
@@ -1291,7 +1291,7 @@ func _start_stage(n: int) -> void:
 	jackpot_open = false
 	jackpot_hits = 0
 	_clear_balls()
-	stage_time_left = run.stage_time()
+	stage_elapsed = 0.0
 	# 玉貸し pays at every stage start (the card is "stege entry +45 玉").
 	var grant := 45 * run.count("free_ball")
 	if grant > 0:
@@ -1494,15 +1494,10 @@ func _draw_hud(font: Font) -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#dce7f2"))
 	draw_string(font, Vector2(500, 27), "STAGE %d / %d" % [stage, RunState.STAGE_COUNT],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffd166"))
-	# Countdown: the actual pressure in a run. Turns red and pulses under 10 s.
-	var tl := stage_time_left
-	var tc := Color("#9fb6cc")
-	if tl <= 10.0:
-		var pulse := 0.55 + 0.45 * sin(Time.get_ticks_msec() / 70.0)
-		tc = Color(1.0, 0.42, 0.36, pulse)
-	elif tl <= 20.0:
-		tc = Color("#ffcf5c")
-	draw_string(font, Vector2(620, 27), "%04.1fs" % tl, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, tc)
+	# 経過タイマー. There is no countdown any more: it only tells you how long the
+	# stage is taking, so it stays neutral grey instead of turning red.
+	draw_string(font, Vector2(612, 27), "経過 %04.1fs" % stage_elapsed, HORIZONTAL_ALIGNMENT_LEFT, -1, 14,
+		Color("#7d93a8"))
 	draw_string(font, Vector2(50, 62), "持玉 %04d" % held_balls, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#ffffff"))
 	draw_string(font, Vector2(180, 62), "出玉 %05d" % won_balls, HORIZONTAL_ALIGNMENT_LEFT, -1, 19,
 		Color("#ffe19a") if flash > 0.0 else Color("#f3c36b"))

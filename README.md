@@ -90,13 +90,13 @@ godot --headless --path . --export-release "Web" docs/index.html
 - ヘソ entry triggers a lottery at **1/25**. A win starts a 大当たり:
   **4 rounds**, each open for 12 s or until 10 balls are caught, with a 1.2 s
   pause between rounds.
-- The run is **6 stages**. Each stage has its own 出玉 target and a countdown
-  (42 s → 64 s). Hit the target before the clock runs out.
-- Running out of time, or running out of 持玉 with no ball in play and no round
-  running, ends the run (`GAME OVER`).
+- The run is **6 stages**. Each stage has its own 出玉 target and **no clock**
+  (v0.9.1 removed the countdown): the stage ends the moment the target is met.
+- The run ends only when you run out of 持玉 with no ball in play and no round
+  running (`GAME OVER`, 持玉が尽きた).
 - The HUD shows 持玉, 出玉, the stage target, 場上 (balls in play), the live 連鎖
-  and its multiplier, 大当り count, and ベース (the share of fired balls returned
-  by 一般入賞口 + ヘソ).
+  and its multiplier, 大当り count, ベース (the share of fired balls returned
+  by 一般入賞口 + ヘソ) and a neutral 経過 elapsed-time readout.
 
 ## Roguelike run (four axes)
 Content and numbers live in **`scripts/run_state.gd`**; `main.gd` keeps owning the
@@ -137,27 +137,32 @@ instead of each one grinding its own.
 Physically it is deliberately cheap: a chain counter in `set_meta`, a distance
 check in `body_entered`, and the existing fx array for the ring.
 
-### Stage curve (current)
+### Stage curve (current, no clock)
 | Stage | 1 | 2 | 3 | 4 | 5 | 6 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 出玉 target | 40 | 75 | 120 | 175 | 235 | 305 |
-| Seconds | 42 | 46 | 50 | 54 | 58 | 64 |
 
-The targets were halved for the 9:16 board (see *Display scale*): a taller field
-means longer ball hang time, so 出玉/sec is ~2.3× lower than on the 720×900
-machine while the per-shot return went up. Clearing a stage pays `STAGE_BONUS`
-45 玉 and one draft. Headless auto-play (fixed power 0.55, always picking card 1)
-dies on **stage 4** after ~130-165 s with ~300-490 出玉. `STAGE_TARGETS` /
-`STAGE_TIMES` in `run_state.gd` are the only knobs.
+v0.9.1 removed the per-stage countdown (`STAGE_TIMES` / `stage_time()` are gone).
+A stage now ends the moment its target is met, and the **only** way to lose is
+running out of 持玉. `STAGE_TARGETS` in `run_state.gd` and the pocket payouts
+(`PAY_GENERAL` / `PAY_START` / `PAY_ATTACK`) are the difficulty knobs.
 
-Measured on the 9:16 board (char0, power 0.55): 229 shots in 133 s = 1.7 shots/s,
-i.e. ~5.7 s per ball, with ベース ~100 %. ベース that high is why the two extra
-lower 一般入賞口 were dropped - they turned 持玉 into an infinite resource, and
-the machine should be rationed by the clock, not by bankruptcy.
+**This made the run winnable by default, and that is a measured fact, not a
+guess**: with no clock, headless auto-play (power 0.55, always card 1) cleared
+all six stages in **146.7 s with 持玉 1358** - it started at 279 and *gained*
+balls the whole way, because ベース runs 96-135 % on this board (more 玉 comes
+back than goes in). Nothing can ever bankrupt that run, so GAME OVER has become
+a formality. If you want losing runs back, the honest lever is the payout:
+`PAY_GENERAL`/`PAY_START` 3 → 2 drops ベース to roughly 65-90 %, which restores
+the 持玉 squeeze without touching the physics or the clock.
 
 Balance history worth keeping, because each step was measured:
-- No timers at all, targets `[80…620]`: cleared all six in 98 s with 2170 玉. The
-  global combo multiplier was doing all the work.
+- Original 720×900 board, timers live: auto-play died on stage 4-5, ベース 35-40 %.
+- Targets halved for the 9:16 board (see *Display scale*): died on stage 4 after
+  ~130-165 s, ベース ~100 %.
+- Timers removed (v0.9.1): cleared all six in 147 s, ベース 96-135 %, 持玉 279→1358.
+- No timers at all + old `[80…620]` targets: cleared all six in 98 s with 2170 玉.
+  The global combo multiplier was doing all the work.
 - `[120,200,300,420,560,750]` + timers `[40…70]`: died on stage 6 with 219/750.
   The ramp was steeper than the draft could keep up with.
 - Timers alone were not enough: 弾性玉 at bounce 0.96 left ten balls orbiting

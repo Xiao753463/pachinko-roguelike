@@ -1,6 +1,6 @@
 import os, sys, subprocess, tempfile
 
-PROJ = r"C:\Users\User\Downloads\pachinko_prototype"
+PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(os.environ["TEMP"], "NotoSansCJKtc-Regular.otf")
 OUT = os.path.join(PROJ, "assets", "ui_font.otf")
 

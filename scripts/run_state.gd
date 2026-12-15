@@ -14,7 +14,9 @@ extends RefCounted
 # =====================================================================
 
 const STAGE_TARGETS := [40, 75, 120, 175, 235, 305]
-const STAGE_TIMES := [42.0, 46.0, 50.0, 54.0, 58.0, 64.0]
+# Stage clocks were removed in v0.9.1. The old per-stage seconds lived here
+# (`STAGE_TIMES` + `stage_time()`); stages are now only gated by their 出玉
+# target and by the 持玉 ball economy.
 const STAGE_BONUS := 45          # 玉 awarded when a stage is cleared
 const STAGE_COUNT := 6
 
@@ -168,11 +170,6 @@ func has_cabinet(id: String) -> bool:
 func stage_target() -> int:
 	var i := clampi(stage - 1, 0, STAGE_TARGETS.size() - 1)
 	return int(STAGE_TARGETS[i])
-
-
-func stage_time() -> float:
-	var i := clampi(stage - 1, 0, STAGE_TIMES.size() - 1)
-	return float(STAGE_TIMES[i])
 
 
 # ---------- aggregated numbers ----------
