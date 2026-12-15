@@ -20,6 +20,8 @@ var live_max := 0.0
 var logged_round := -1
 var trace := false
 var trace_t := 0.0
+var stop_delay := 0.9   # リールを止めるまでの秒数（手動停止の代用）
+var rich := false       # 持玉を切らさない（分布測定用に投数を稼ぐ）
 var landings: Array[float] = []
 var flights: Array[float] = []
 
@@ -40,6 +42,8 @@ func _ready() -> void:
 			noslot = true
 		elif a.begins_with("trace"):
 			trace = true
+		elif a.begins_with("rich"):
+			rich = true
 	main = load("res://Main.tscn").instantiate()
 	add_child(main)
 	await get_tree().process_frame
@@ -51,11 +55,17 @@ func _ready() -> void:
 
 func _run() -> void:
 	var live_start := -1.0
+	var stop_at := 0.0
 	while t < limit:
 		match main.game_state:
 			"bet":
 				main.bet = mini(bet, maxi(RunState.BET_MIN, main.held_balls))
 				main._press_draw()
+				stop_at = t + stop_delay
+			"draw":
+				# 手動停止の代わり: 一定時間まわしてから止める。
+				if t >= stop_at and not main.reel_locking:
+					main._stop_reel()
 			"add":
 				if free_every > 0 and main.round_no % free_every == 0:
 					main._press_add()
@@ -89,6 +99,8 @@ func _run() -> void:
 				return
 		await get_tree().physics_frame
 		t += DT
+		if rich:
+			main.held_balls = maxi(main.held_balls, 300)
 		if t - last_report >= 30.0:
 			last_report = t
 			print("t=%3.0f 持玉=%4d 投=%2d 倍率=×%-2d 格=%d 第%d投 中=%d アウト=%d 連鎖best=%d 回収=%.0f%%" %
@@ -151,18 +163,19 @@ func _report_end() -> void:
 					c += 1
 			print("  中央 5格×%.0fpx (%.0f..%.0f) → %.0f%%" % [wr, lo, hi,
 				100.0 * float(c) / float(main.cross_x.size())])
-		# 各倍率の行に入る割合（幾何だけの見積り）
+		# 各倍率の行に入る割合（等間隔に並べた実際の幾何で見積る）
 		for m in [2, 4, 6, 8, 16]:
 			var k := int(main.run.slot_count(m))
 			var sw := float(main.run.slot_width(m))
-			var tot := float(k) * sw + 6.0 * float(k - 1)
-			var lo2 := float(RunState.SLOT_CENTER_X) - tot * 0.5
-			var hi2 := lo2 + tot
+			var centers: Array = main.slot_centers(k)
 			var c2 := 0
 			for x in main.cross_x:
-				if x >= lo2 and x <= hi2:
-					c2 += 1
-			print("  ×%-2d %d格×%.0fpx (%.0f..%.0f) → 想定 %.0f%%（掛け金比 %.2f）" % [m, k, sw, lo2, hi2,
+				for cx in centers:
+					if x >= float(cx) - sw * 0.5 and x <= float(cx) + sw * 0.5:
+						c2 += 1
+						break
+			print("  ×%-2d %d格×%.0fpx (%s) → 想定 %.0f%%（掛け金比 %.2f）" % [m, k, sw,
+				str(centers.map(func(c): return int(c))),
 				100.0 * float(c2) / float(main.cross_x.size()),
 				float(c2) / float(main.cross_x.size()) * float(m)])
 	_finish()

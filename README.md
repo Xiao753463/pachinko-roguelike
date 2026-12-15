@@ -1,9 +1,11 @@
-# Pachinko Roguelike — v1.0 NIGHT-MARKET
+# Pachinko Roguelike — v1.1 NIGHT-MARKET
 
 A Godot 4 vertical pachinko built like a Taiwan night-market **倍率台**: you stake
 玉, draw a payout multiplier, then pull a spring-loaded lever and fire **one** ball
 into the peg field. The board bottom only has the payout pockets that match the
 multiplier you drew — ×2 gets five wide pockets, ×16 gets a single narrow one.
+The pockets are spread evenly across the row and never touch each other, so the
+gaps between them are real アウト lanes.
 
 Everything on screen is drawn procedurally with `_draw()`; physics bodies are
 created at runtime. External assets: the LCD animation sprite sheet and the CJK font.
@@ -13,14 +15,16 @@ created at runtime. External assets: the LCD animation sprite sheet and the CJK 
 夜市打彈珠的流程，加一點角色差異：
 
 1. **投注**：`[−] [＋]` 以 5 玉為單位決定這一投押多少（初始持玉 300）。
-2. **抽選倍率**：按下「抽選スタート」→ 滾輪抽出 **×2 / ×4 / ×6 / ×8 / ×16**，
-   投注當下就從持玉扣掉。倍率決定盤面底部會出現幾個入賞口：
-   ×2 = 5 格（很寬、很好中）、×4 = 4 格、×6 = 3 格、×8 = 2 格、×16 = **1 格**。
-3. **追加投注**（可選）：抽完還能再押，押越多中獎賠越多。
-4. **拉把發射**：按住左下角拉把往下拉、放開彈回，彈回的位置就是力道。
-   力道 < 35% 打不上上方圓弧軌道，等於空振り。放開後 **1 顆球** 從軌道推出。
-5. **結算**：球落進入賞口 → `投注 × 倍率 × 連鎖加成` 的玉進持玉；沒進 → 押的玉吃掉。
-6. 持玉低於 5 玉就結束（按 R 重開）。
+2. **抽選倍率**：按下「抽選スタート」→ 滾輪開始轉，**你自己按「停止！」（或點畫面任一處／空白鍵）**
+   才會停。停在哪一格就是 **×2 / ×4 / ×6 / ×8 / ×16**，投注當下就從持玉扣掉。
+3. **入賞口**：倍率決定盤面底部出現幾格，**平均分散、彼此不相鄰**：
+   ×2 = 5 格（藍）、×4 = 4 格（銅）、×6 = 3 格（銀）、×8 = 2 格（金）、×16 = **1 格（彩色炫光）**。
+   格與格之間沒有地板，掉進縫隙就是アウト。
+4. **追加投注**（可選）：抽完還能再押，押越多中獎賠越多。
+5. **拉把發射**：右側軌道旁的大拉把，按住往下拉、放開彈回，彈回的位置就是力道。
+   力道 < 35% 打不上上方圓弧軌道，等於空振り。軌道裡的橙柱＝集氣量，綠帶＝狙い目。
+6. **結算**：球落進入賞口 → `投注 × 倍率 × 連鎖加成` 的玉進持玉；沒進 → 押的玉吃掉。
+7. 持玉低於 5 玉就結束（按 R 重開）。
 
 三位角色各帶一款專屬鋼珠（静謐玉／暴走玉／賭博玉），差異只在數值：
 小夜發射抖動 −55%、鐵雄發射速度快 10% 且每 4 投有 1 投免費、阿蓮抽選偏向高倍率。
@@ -43,12 +47,14 @@ godot --headless --path . --export-release "Web" docs/index.html
 ## Flow (state machine)
 
 ```
-select ──pick character──▶ bet ──抽選スタート──▶ draw ──1.10s──▶ add ──拉把──▶ live ──ball resolved──▶ resolve ──1.10s──▶ bet
-                                                                   └─[＋追加]─┘                                        └─held<5─▶ over
+select ──pick character──▶ bet ──抽選スタート──▶ draw ──停止！+0.55s──▶ add ──拉把──▶ live ──ball resolved──▶ resolve ──1.10s──▶ bet
+                                                                    └─[＋追加]─┘                                        └─held<5─▶ over
 ```
 
 - `bet` — stake is **not** deducted yet; 鐵雄's free round is decided here.
-- `draw` — reel spins, multiplier is decided by weighted draw, then the pocket row is built.
+- `draw` — the reel spins until the player stops it (`reel_pos` keeps scrolling, clicking
+  anywhere / Space / 停止！ starts a 0.55 s ease-out into the decided result), then the
+  pocket row is built.
 - `add` — the only state where the lever works (or where you can add +5 to the stake).
 - `live` — exactly one ball in play. No auto-fire.
 - `resolve` — payout card for 1.10s, then back to `bet`.
@@ -62,14 +68,19 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 | Multipliers | ×2 ×4 ×6 ×8 ×16 |
 | Draw weights | 44 / 28 / 16 / 9 / 3 |
 | Pockets | 5 / 4 / 3 / 2 / 1 |
-| Pocket width (px) | 52 / 28 / 24 / 26 / 30 |
-| Pocket row | centered at x=330, y=905, height 46 |
+| Pocket width (px) | 62 / 34 / 29 / 31 / 36 |
+| Pocket row | span 520 centered at x=330, top y=905, height 54 |
 | Combo bonus | `1 + 0.02 × min(chain, 50)` → cap ×2.0 |
 
 Payout = `round(stake × multiplier × combo bonus)`. The row is centered at **330**
 rather than 360 on purpose: balls launched off the arc land in a double-peaked
 distribution (≈110–480 and ≈600–660), so a visually centered row would make
-×6/×8/×16 almost unreachable.
+×6/×8/×16 almost unreachable. A single ×16 pocket additionally shifts +48 px
+(`JACKPOT_OFFSET`) because x=330 is a measured trough (≈6% hit rate at 378 vs ~2%).
+
+Pockets are **independent boxes** (their own floor + two walls each, `SLOT_SPAN=520`
+split evenly), not one shared tray: anything that lands between two pockets falls
+straight through into the アウト lane.
 
 ## Machine layout (720×1280)
 
@@ -81,8 +92,9 @@ distribution (≈110–480 and ≈600–660), so a visually centered row would m
 - 4 windmills at (215/505, 300/470), 中央役物 LCD `Rect2(265, 352, 190, 143)`.
 - Dead zone: Area2D 600×40 centered `(360, 1000)`, x 60–660 — it does **not**
   cover the launch lane, so a ball that falls back down the lane is not a アウト.
-- Lever: x=78, rest y=1208, travel 46, power range 0.24–1.0.
-- Console panel `Rect2(26, 1140, 640, 128)`: bet −/＋, main button, power gauge.
+- Lever: **right of the chute**, `LEVER_X=690`, track top 1102, rest y=1146,
+  travel 74, knob r=23, hit zone `Rect2(658, 1084, 62, 196)`.
+- Console panel `Rect2(26, 1140, 628, 128)`: bet −/＋, main button, power gauge.
 
 ## Physics tuning
 
@@ -113,12 +125,23 @@ godot --headless --fixed-fps 120 --path . "res://tests/sim.tscn" -- "char=0" "po
 # flags: noslot (landing only) / trace (first 3 balls) / add=N (add stake every N rounds)
 ```
 
-Reference run (char=0, power 0.68, 300s): 34 throws, 10 hits / 23 アウト,
-return 154.4%, longest chain 14, mean flight 6.37s. Per-multiplier hit rate:
-×2 31%, ×4 22%, ×6 33%, ×8 40%, ×16 0/1 (sample too small).
+Reference run (`limit=1500 noslot rich`, i.e. 持玉 topped back to 300 so samples accumulate —
+**n=154 balls**): landing bins across the board `[8,16,11,13,16,15,8,15,5,47]`
+(the last bin, x≈604–665 against the right wall, takes 30% of all balls). Expected hit
+rate per multiplier with the new spread pockets: ×2 41%, ×4 16%, ×6 18%, ×8 8%, ×16 6%;
+weighted return ≈0.80 before the combo bonus, ≈0.95–1.0 after (matches the 93–101%
+actually observed over ~30 throws). Pocket widths (62/34/29/31/36) were widened from
+52/28/24/26/30 to win back the coverage lost to spreading the pockets apart.
 
 `tests/shots.tscn` (needs a real window, no `--headless`) dumps
-`rl_select/rl_draw/rl_play/rl_heat/rl_result/rl_over.png` at 1080×1920.
+`rl_select/rl_draw/rl_stop/rl_16/rl_play/rl_heat/rl_result/rl_over.png` at 1080×1920.
+
+## Multiplier colours
+
+`_mult_color()` is the single source: ×2 keeps the original `#7fd4ff`, ×4 copper
+`#c8814a`, ×6 silver `#c9d6e2`, ×8 gold `#ffd166`, ×16 a hue that cycles with time
+(rainbow). The ×16 pocket also draws an 8-segment rainbow frame plus a 4-ring halo.
+The HUD `×N`, the deck readout, the payout card, and the reel frame all read from it.
 
 ## Asset note
 

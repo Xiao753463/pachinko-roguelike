@@ -70,24 +70,28 @@ const PEG_BOUNCE := 0.60
 
 # ===== 夜市ラウンド =====
 const SLOT_ROW_Y := 905.0        # 入賞口の口（上端）
-const SLOT_H := 46.0
-const SLOT_DIV := 6.0            # 格と格の仕切り
+const SLOT_H := 54.0
+const SLOT_SPAN := 520.0         # 入賞口を並べる横幅（この中に等間隔で置く）
+const JACKPOT_OFFSET := 48.0     # ×16（1 格）だけ中央の谷を避けて右へずらす量
 const DEAD_Y := 980.0            # アウト（下段の外）を拾うライン
-const DRAW_SPIN := 1.10          # 抽選リールが回る時間
-const DRAW_HOLD := 0.40          # 出目が止まってから操作可能になるまで
+const DRAW_HOLD := 0.45          # 出目が止まってから操作可能になるまで
 const RESOLVE_HOLD := 1.10       # 結果カードを見せる時間
-# 拉把（レバー）。引いた量がそのまま発射の強さになる。
-const LEVER_X := 78.0
-const LEVER_TRACK_TOP := 1196.0
-const LEVER_REST_Y := 1208.0
-const LEVER_TRAVEL := 46.0
-const LEVER_ZONE := Rect2(44, 1186, 70, 82)
+# リール: 回り続けて、押して止めた位置がそのまま出目になる（抽選は内部で重み付き）
+const REEL_SPIN_SPEED := 15.0    # 目盛り/秒
+const REEL_LOCK_TIME := 0.55     # 停止アニメの長さ
+# 拉把（レバー）。右の玉レーン脇に縦置き。引いた量がそのまま発射の強さになる。
+const LEVER_X := 690.0
+const LEVER_TRACK_TOP := 1102.0
+const LEVER_REST_Y := 1146.0
+const LEVER_TRAVEL := 74.0
+const LEVER_KNOB_R := 23.0
+const LEVER_ZONE := Rect2(658, 1084, 62, 196)
 const POWER_LO := 0.24           # 引きが浅すぎると弧まで届かない（=空振り）
 const POWER_HI := 1.0
-const BTN_MINUS := Rect2(236, 1150, 42, 32)
-const BTN_PLUS := Rect2(286, 1150, 42, 32)
-const BTN_MAIN := Rect2(424, 1150, 232, 32)
-const GAUGE_BAR := Rect2(160, 1218, 250, 14)
+const BTN_MINUS := Rect2(180, 1150, 44, 32)
+const BTN_PLUS := Rect2(232, 1150, 44, 32)
+const BTN_MAIN := Rect2(296, 1150, 350, 32)
+const GAUGE_BAR := Rect2(46, 1214, 366, 16)
 
 # A ball that cannot move for this long is treated as drained. Before that it gets
 # nudged: a ball resting on a peg head is a physics artefact, not a game state, and
@@ -117,6 +121,12 @@ var lever_pull := 0.0
 var lever_vis := 0.0
 var lever_vel := 0.0
 var dragging := false
+# 抽選リール
+var reel_pos := 0.0        # 何番目の目盛りか（端数あり）
+var reel_locking := false
+var reel_lock_t := 0.0
+var reel_from := 0.0
+var reel_to := 0.0
 var active_balls := 0
 var balls_spawned := 0
 var flash := 0.0
@@ -225,9 +235,19 @@ func _process(delta: float) -> void:
 	match game_state:
 		"draw":
 			draw_t += delta
-			if drawn_mult == 0 and draw_t >= DRAW_SPIN:
-				_settle_draw()
-			elif drawn_mult != 0 and draw_t >= DRAW_SPIN + DRAW_HOLD:
+			if drawn_mult == 0:
+				if reel_locking:
+					# 押してから止まるまで: 減速しながら目標の目盛りへ吸い込まれる。
+					reel_lock_t += delta
+					var p := clampf(reel_lock_t / REEL_LOCK_TIME, 0.0, 1.0)
+					var e := 1.0 - pow(1.0 - p, 3.0)
+					reel_pos = lerpf(reel_from, reel_to, e)
+					if p >= 1.0:
+						reel_pos = fposmod(reel_to, float(RunState.MULTS.size()))
+						_settle_draw()
+				else:
+					reel_pos = fposmod(reel_pos + REEL_SPIN_SPEED * delta, float(RunState.MULTS.size()))
+			elif draw_t >= DRAW_HOLD:
 				game_state = "add"
 				message = "拉把を引いて発射（追加投注も可）"
 		"live":
@@ -351,6 +371,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					power = minf(POWER_HI, power + 0.06)
 				elif event.keycode == KEY_DOWN or event.keycode == KEY_S:
 					power = maxf(POWER_LO, power - 0.06)
+			"draw":
+				if event.keycode == KEY_SPACE:
+					_stop_reel()
 			"over":
 				if event.keycode == KEY_R:
 					_restart()
@@ -374,6 +397,10 @@ func _handle_click(pos: Vector2) -> bool:
 			_press_draw()
 			return true
 		return false
+	if game_state == "draw":
+		# どこを押しても止まる（停止ボタンも盤面も同じ）。
+		_stop_reel()
+		return true
 	if game_state == "add":
 		if BTN_MINUS.has_point(pos) or BTN_PLUS.has_point(pos):
 			_press_add()
@@ -477,10 +504,36 @@ func _press_draw() -> void:
 	round_no += 1
 	drawn_mult = 0
 	draw_t = 0.0
+	reel_pos = 0.0
+	reel_locking = false
+	reel_lock_t = 0.0
 	_clear_slots()
 	game_state = "draw"
-	message = "抽選中…"
+	message = "回転中…  押して止める"
 	_add_shake(1.0)
+	queue_redraw()
+
+
+# リール停止。出目は内部で重み付き抽選済みで、そこへ減速しながら吸い込む。
+func _stop_reel() -> void:
+	if game_state != "draw" or drawn_mult != 0 or reel_locking:
+		return
+	var m := run.draw_mult()
+	var idx := RunState.MULTS.find(m)
+	if idx < 0:
+		idx = 0
+	var n := float(RunState.MULTS.size())
+	var cur := fposmod(reel_pos, n)
+	# 見た目は最低 1 周は回してから止める（回転している実感を残す）。
+	var target := idx
+	while target <= cur + 1.2:
+		target += n
+	reel_from = cur
+	reel_to = target
+	reel_lock_t = 0.0
+	reel_locking = true
+	message = "停止！"
+	_add_shake(1.2)
 	queue_redraw()
 
 
@@ -503,11 +556,13 @@ func _settle_draw() -> void:
 	best_mult = maxi(best_mult, drawn_mult)
 	mult_draws[drawn_mult] = int(mult_draws.get(drawn_mult, 0)) + 1
 	_build_slots(run.slot_count(drawn_mult), drawn_mult)
+	draw_t = 0.0            # ここから DRAW_HOLD 秒だけ見せて操作可能にする
+	reel_locking = false
 	flash = 0.6
 	lcd_glow = 1.2 if drawn_mult >= 8 else 0.0
 	message = "倍率 ×%d  入賞口 %d 格" % [drawn_mult, slot_rects.size()]
-	_add_fx(Vector2(360, 450), Vector2.ZERO, 0.8, Color("#ffd166"), 90.0, "ring")
-	_fx_burst(Vector2(360, 450), Color("#ffe19a"), 26, 1.2)
+	_add_fx(Vector2(360, 450), Vector2.ZERO, 0.8, _mult_color(drawn_mult), 90.0, "ring")
+	_fx_burst(Vector2(360, 450), _mult_color(drawn_mult), 26, 1.2)
 	_add_shake(SHAKE_POCKET + (2.4 if drawn_mult >= 8 else 0.0))
 
 
@@ -1081,31 +1136,47 @@ func _clear_slots() -> void:
 	slot_mult = 0
 
 
+# 入賞口の x 中心。描画・当たり判定・sim の見積りが同じ式を通るように 1 か所に置く。
+func slot_centers(k: int) -> Array:
+	var out: Array = []
+	var n := clampi(k, 1, 5)
+	var pitch := SLOT_SPAN / float(n)
+	var x0 := RunState.SLOT_CENTER_X - SLOT_SPAN * 0.5
+	for i in n:
+		var cx: float = x0 + pitch * (float(i) + 0.5)
+		if n == 1:
+			# 1 格だけのとき（×16）は中央 330 が実測の「谷」でほぼ当たらないので、
+			# 少し右（＝玉が流れてくる帯）へずらす。それでも 1 割前後の難関。
+			cx += JACKPOT_OFFSET
+		out.append(cx)
+	return out
+
+
 func _build_slots(k: int, mult: int) -> void:
 	_clear_slots()
 	slot_mult = mult
 	k = clampi(k, 1, 5)
 	var w := run.slot_width(mult)
-	var total := float(k) * w + float(k - 1) * SLOT_DIV
-	var x0 := RunState.SLOT_CENTER_X - total * 0.5
-	# Floor + dividers: a real box per slot, so a ball cannot roll along the row
-	# and drop into the neighbouring hole. No funnels above the row on purpose —
-	# guides that catch balls from the far edges nearly double the hit rate.
-	_add_static_segment(Vector2(x0 - SLOT_DIV, SLOT_ROW_Y + SLOT_H),
-		Vector2(x0 + total + SLOT_DIV, SLOT_ROW_Y + SLOT_H), 8, "slot")
-	for i in k + 1:
-		var x := x0 + float(i) * (w + SLOT_DIV) - SLOT_DIV * 0.5
-		_add_static_segment(Vector2(x, SLOT_ROW_Y - 2), Vector2(x, SLOT_ROW_Y + SLOT_H), 6, "slot")
+	var centers := slot_centers(k)
+	# 等間隔に「独立した箱」を並べる。箱と箱の間は床が無いので、そこに落ちた球は
+	# そのままアウトへ抜ける（＝隙間は当たりではない、が一目で分かる）。
 	for i in k:
-		var xl := x0 + float(i) * (w + SLOT_DIV)
-		var rect := Rect2(xl + 4, SLOT_ROW_Y + 2, w - 8, SLOT_H - 6)
+		var cx: float = centers[i]
+		var xl := cx - w * 0.5
+		var xr := cx + w * 0.5
+		var rect := Rect2(xl + 3, SLOT_ROW_Y + 2, w - 6, SLOT_H - 5)
 		slot_rects.append(rect)
+		# 床
+		_add_static_segment(Vector2(xl - 2, SLOT_ROW_Y + SLOT_H), Vector2(xr + 2, SLOT_ROW_Y + SLOT_H), 9, "slot")
+		# 左右の壁（ボールが隣の穴へ転がり込まないよう、箱として閉じる）
+		_add_static_segment(Vector2(xl, SLOT_ROW_Y - 4), Vector2(xl, SLOT_ROW_Y + SLOT_H), 7, "slot")
+		_add_static_segment(Vector2(xr, SLOT_ROW_Y - 4), Vector2(xr, SLOT_ROW_Y + SLOT_H), 7, "slot")
 		var area := Area2D.new()
 		# Overlap, not containment: a ball triggers as soon as its edge touches, so
 		# the sensor must be the ball-diameter narrower than the visual mouth or a
 		# ball visibly outside the hole still scores.
 		var sense := maxf(w - 2.0 * BALL_SCENE_RADIUS - 2.0, 6.0)
-		area.position = Vector2(xl + w * 0.5, SLOT_ROW_Y + SLOT_H * 0.5)
+		area.position = Vector2(cx, SLOT_ROW_Y + SLOT_H * 0.5)
 		area.add_to_group("slot")
 		area.collision_mask = _ball_layers()
 		var collision := CollisionShape2D.new()
@@ -1197,6 +1268,14 @@ func _draw() -> void:
 	# アウト area below the slot row.
 	draw_rect(Rect2(55, SLOT_ROW_Y + SLOT_H, 610, 1132 - SLOT_ROW_Y - SLOT_H),
 		Color(0.035, 0.055, 0.085, 0.85), true)
+	# アウトへ流れる戻りレール（飾り）
+	for i in 3:
+		var yy := SLOT_ROW_Y + SLOT_H + 30.0 + float(i) * 34.0
+		var xx := 90.0
+		while xx < 620.0:
+			draw_line(Vector2(xx, yy), Vector2(xx + 26.0, yy + 12.0), Color(0.35, 0.45, 0.58, 0.10), 2)
+			draw_line(Vector2(xx + 26.0, yy + 12.0), Vector2(xx + 52.0, yy), Color(0.35, 0.45, 0.58, 0.10), 2)
+			xx += 52.0
 	draw_line(Vector2(55, SLOT_ROW_Y + SLOT_H), Vector2(665, SLOT_ROW_Y + SLOT_H),
 		Color(0.35, 0.45, 0.58, 0.5), 2)
 	_ctext_at(_get_ui_font(), 360.0, 1082.0, "ア ウ ト", 15, Color(0.55, 0.68, 0.8, 0.32))
@@ -1252,51 +1331,85 @@ func _draw_center_unit(font: Font) -> void:
 		draw_rect(screen, Color("#2a3a4e"), false, 1.5)
 
 
+func _mult_color(m: int) -> Color:
+	# ×2 は従来のまま、×4 銅、×6 銀、×8 金、×16 は虹色（時間で色相が回る）。
+	match m:
+		4:
+			return Color("#c8814a")
+		6:
+			return Color("#c9d6e2")
+		8:
+			return Color("#ffd166")
+		16:
+			return Color.from_hsv(fposmod(Time.get_ticks_msec() / 900.0, 1.0), 0.70, 1.0)
+		_:
+			return Color("#7fd4ff")
+
+
 func _draw_slots(font: Font) -> void:
+	var x0 := RunState.SLOT_CENTER_X - SLOT_SPAN * 0.5
 	if slot_rects.is_empty():
-		# 抽選前: 空のレールだけ見せて「ここに入賞口が並ぶ」と分からせる。
-		draw_rect(Rect2(RunState.SLOT_CENTER_X - 210, SLOT_ROW_Y, 420, SLOT_H), Color(0.05, 0.07, 0.10, 0.8), true)
-		draw_rect(Rect2(RunState.SLOT_CENTER_X - 210, SLOT_ROW_Y, 420, SLOT_H), Color("#2f4256"), false, 1)
-		_ctext(font, SLOT_ROW_Y + 28, "抽選で入賞口が決まる", 13, Color("#43566c"))
+		# 抽選前: 床のレールだけ敷いて「ここに入賞口が並ぶ」と分からせる。
+		draw_line(Vector2(x0, SLOT_ROW_Y + SLOT_H), Vector2(x0 + SLOT_SPAN, SLOT_ROW_Y + SLOT_H),
+			Color(0.35, 0.45, 0.58, 0.45), 3)
+		var dx := x0 + 10.0
+		while dx < x0 + SLOT_SPAN:
+			draw_line(Vector2(dx, SLOT_ROW_Y + 16), Vector2(dx + 14, SLOT_ROW_Y + 16),
+				Color(0.5, 0.62, 0.75, 0.22), 2)
+			dx += 30.0
+		_ctext(font, SLOT_ROW_Y + 36, "抽選でここに入賞口が並ぶ", 12, Color("#43566c"))
 		return
-	var col := Color("#7fd4ff")
-	if slot_mult >= 16:
-		col = Color("#ff8a5c")
-	elif slot_mult >= 8:
-		col = Color("#ffd166")
-	elif slot_mult >= 4:
-		col = Color("#9fe8ff")
-	var pulse := 0.72 + 0.28 * sin(Time.get_ticks_msec() / 150.0)
+	var col := _mult_color(slot_mult)
+	var pulse := 0.7 + 0.3 * sin(Time.get_ticks_msec() / 150.0)
 	for r in slot_rects:
 		draw_rect(r, Color("#0a1220"), true)
 		draw_rect(r, Color("#050a12"), true)
-		draw_line(r.position, Vector2(r.end.x, r.position.y), Color(col.r, col.g, col.b, pulse), 3)
-		draw_rect(r, Color(col.r, col.g, col.b, 0.5), false, 1)
-		var size := clampi(int(r.size.x * 0.44), 11, 26)
-		var ty := r.position.y + r.size.y * 0.5 + float(size) * 0.36
-		_ctext_at(font, r.get_center().x, ty, "×%d" % slot_mult, size, col)
-		if r.size.x >= 46.0:
-			_ctext_at(font, r.get_center().x, r.end.y - 8, "%d玉" % (stake * slot_mult), 10,
+		if slot_mult >= 16:
+			# 虹色の口: 周囲に虹のハロー、枠は虹のセグメント。
+			var tsec := Time.get_ticks_msec() / 900.0
+			for g in 4:
+				var hc := Color.from_hsv(fposmod(tsec + float(g) * 0.12, 1.0), 0.80, 1.0)
+				draw_rect(r.grow(4.0 + float(g) * 5.0),
+					Color(hc.r, hc.g, hc.b, 0.15 - 0.025 * float(g)), false, 3)
+			var segs := 8
+			for s in segs:
+				var sc := Color.from_hsv(fposmod(tsec + float(s) * 0.10, 1.0), 0.80, 1.0)
+				var sa := r.position.x + r.size.x * float(s) / float(segs)
+				var sb := r.position.x + r.size.x * float(s + 1) / float(segs)
+				draw_rect(Rect2(sa, r.position.y, sb - sa + 1.0, 4), sc, true)
+				draw_rect(Rect2(sa, r.end.y - 3, sb - sa + 1.0, 3), sc, true)
+			draw_rect(Rect2(r.position.x, r.position.y, 3, r.size.y),
+				Color.from_hsv(fposmod(tsec + 0.3, 1.0), 0.8, 1.0), true)
+			draw_rect(Rect2(r.end.x - 3, r.position.y, 3, r.size.y),
+				Color.from_hsv(fposmod(tsec + 0.6, 1.0), 0.8, 1.0), true)
+		else:
+			draw_line(r.position, Vector2(r.end.x, r.position.y), Color(col.r, col.g, col.b, pulse), 3)
+			draw_rect(r, Color(col.r, col.g, col.b, 0.45), false, 1)
+		var size := clampi(int(minf(r.size.x * 0.44, r.size.y * 0.52)), 11, 26)
+		var has_pay := r.size.x >= 56.0
+		var ty: float
+		if has_pay:
+			ty = r.position.y + 8.0 + float(size) * 0.92
+		else:
+			ty = r.position.y + r.size.y * 0.5 + float(size) * 0.34
+		var tc := col if slot_mult < 16 else Color.from_hsv(fposmod(Time.get_ticks_msec() / 700.0, 1.0), 0.55, 1.0)
+		_ctext_at(font, r.get_center().x, ty, "×%d" % slot_mult, size, tc)
+		if has_pay:
+			_ctext_at(font, r.get_center().x, r.end.y - 9.0, "%d玉" % (stake * slot_mult), 10,
 				Color(col.r, col.g, col.b, 0.75))
-	# 格の仕切り（見た目）。
-	for i in range(slot_rects.size() - 1):
-		var a := slot_rects[i]
-		var b := slot_rects[i + 1]
-		var x := (a.end.x + b.position.x) * 0.5
-		draw_rect(Rect2(x - 3, SLOT_ROW_Y - 2, 6, SLOT_H), Color("#9fb6cc"), true)
 
 
 func _draw_hud(font: Font) -> void:
 	if game_state == "select" or game_state == "over":
 		return
-	draw_string(font, Vector2(48, 27), "PACHINKO ROGUELIKE  /  v1.0 NIGHT-MARKET",
+	draw_string(font, Vector2(48, 27), "PACHINKO ROGUELIKE  /  v1.1 NIGHT-MARKET",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#dce7f2"))
 	draw_string(font, Vector2(556, 27), "第 %d 投" % round_no, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#7d93a8"))
 	draw_string(font, Vector2(50, 64), "持玉 %04d" % held_balls, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#ffffff"))
 	draw_string(font, Vector2(214, 64), "投注 %03d" % stake, HORIZONTAL_ALIGNMENT_LEFT, -1, 18,
 		Color("#ffe19a") if stake > 0 else Color("#7d93a8"))
 	if drawn_mult > 0:
-		var mc := Color("#ff8a5c") if drawn_mult >= 16 else (Color("#ffd166") if drawn_mult >= 8 else Color("#9fe8ff"))
+		var mc := _mult_color(drawn_mult)
 		draw_string(font, Vector2(330, 66), "×%d" % drawn_mult, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, mc)
 		draw_string(font, Vector2(390, 64), "%d 格" % slot_rects.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#9fb6cc"))
 	if combo >= 3:
@@ -1331,11 +1444,15 @@ func _draw_chips(font: Font) -> void:
 func _draw_deck(font: Font) -> void:
 	if game_state == "select" or game_state == "over":
 		return
-	draw_rect(Rect2(26, 1140, 640, 128), Color("#151d29"), true)
-	draw_rect(Rect2(26, 1140, 640, 128), Color("#2f4256"), false, 1)
-	# --- row A: 投注 / 抽選・発射 ---
+	# 右の玉レーン脇に拉把（レバー）を縦置き。デッキはその分だけ左に縮める。
+	_draw_lever(font)
+	draw_rect(Rect2(26, 1140, 628, 128), Color("#151d29"), true)
+	draw_rect(Rect2(26, 1140, 628, 128), Color("#2f4256"), false, 1)
+	# --- row A: 投注 / 抽選・停止・発射 ---
 	draw_string(font, Vector2(46, 1174), "投注", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#9fb6cc"))
 	draw_string(font, Vector2(92, 1178), "%d 玉" % bet, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#ffffff"))
+	if free_round and stake > 0:
+		draw_string(font, Vector2(150, 1174), "無料投", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#8ee6c8"))
 	_button(font, BTN_MINUS, "−", game_state == "bet")
 	_button(font, BTN_PLUS, "+", game_state == "bet" or (game_state == "add" and held_balls >= RunState.BET_STEP))
 	var main_label := "抽選スタート"
@@ -1343,15 +1460,16 @@ func _draw_deck(font: Font) -> void:
 	if game_state == "add":
 		main_label = "発射  (%d%%)" % int(round(power * 100.0))
 		main_on = true
-	elif game_state == "draw" or game_state == "live" or game_state == "resolve":
+	elif game_state == "draw":
+		main_label = "停止！" if not reel_locking else "…"
+		main_on = not reel_locking
+	elif game_state == "live" or game_state == "resolve":
 		main_label = "…"
 		main_on = false
 	_button_wide(font, BTN_MAIN, main_label, main_on)
-	if free_round and stake > 0:
-		draw_string(font, Vector2(338, 1172), "無料投", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#8ee6c8"))
-	# --- row B: 拉把 + ゲージ + 状態 ---
-	_draw_lever(font)
-	draw_string(font, Vector2(150, 1206), "拉把  PULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#9fb6cc"))
+	# --- row B: 力道ゲージ + 状態 ---
+	draw_string(font, Vector2(46, 1206), "力道 %d%%" % int(round(power * 100.0)),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#c3d2e0"))
 	draw_rect(GAUGE_BAR, Color("#39485b"), true)
 	var gp := clampf((power - POWER_LO) / (POWER_HI - POWER_LO), 0.0, 1.0)
 	draw_rect(Rect2(GAUGE_BAR.position, Vector2(GAUGE_BAR.size.x * gp, GAUGE_BAR.size.y)),
@@ -1368,39 +1486,61 @@ func _draw_deck(font: Font) -> void:
 	draw_line(Vector2(GAUGE_BAR.position.x + GAUGE_BAR.size.x * need, GAUGE_BAR.position.y - 3),
 		Vector2(GAUGE_BAR.position.x + GAUGE_BAR.size.x * need, GAUGE_BAR.end.y + 3),
 		Color("#ff8a5c"), 2)
-	draw_string(font, Vector2(150, 1248),
-		"力道 %d%%" % int(round(power * 100.0)),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#c3d2e0"))
-	draw_string(font, Vector2(150, 1262), "緑の帯＝狙い目", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7ee29a"))
+	draw_string(font, Vector2(46, 1248), "緑の帯＝狙い目／橙の線＝これ以下は空振り",
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7ee29a"))
+	draw_string(font, Vector2(268, 1266), "拉把を引いて離す＝発射", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#63798f"))
 	draw_string(font, Vector2(432, 1206), "格 %d  /  倍率 ×%d" % [slot_rects.size(), drawn_mult],
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#9fe8ff"))
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, _mult_color(drawn_mult))
 	draw_string(font, Vector2(432, 1230), "最高 %d 玉" % best_pay, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ffd166"))
 	draw_string(font, Vector2(432, 1254), "的中 %d  /  アウト %d" % [slot_hits, misses],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#7d93a8"))
 
 
+# 右レーン脇の縦拉把。引いた量＝チャージ量をトラックの塗りで見せる。
 func _draw_lever(font: Font) -> void:
 	var ky := LEVER_REST_Y + lever_vis * LEVER_TRAVEL
-	# track
-	draw_rect(Rect2(LEVER_X - 6, LEVER_TRACK_TOP, 12, LEVER_TRAVEL + 18), Color("#2b3749"), true)
-	draw_rect(Rect2(LEVER_X - 6, LEVER_TRACK_TOP, 12, LEVER_TRAVEL + 18), Color("#43566c"), false, 1)
-	# spring: zigzag between the track top and the knob
-	var top := LEVER_TRACK_TOP + 2.0
-	var segs := 6
-	var prev := Vector2(LEVER_X, top)
+	var top := LEVER_TRACK_TOP
+	var bot := LEVER_REST_Y + LEVER_TRAVEL + 28.0
+	_ctext_at(font, LEVER_X, top - 10.0, "拉把", 12, Color("#9fb6cc"))
+	# 台座
+	draw_rect(Rect2(LEVER_X - 17, top - 2, 34, bot - top + 6), Color("#101925"), true)
+	draw_rect(Rect2(LEVER_X - 17, top - 2, 34, bot - top + 6), Color("#31445a"), false, 1)
+	# レール
+	draw_rect(Rect2(LEVER_X - 9, top, 18, bot - top), Color("#1b2430"), true)
+	draw_rect(Rect2(LEVER_X - 9, top, 18, bot - top), Color("#3b4d63"), false, 1)
+	# パワー帯（ゲージと同じ狙い目を縦にも表示）
+	var span := bot - top
+	var ya := top + span * (1.0 - clampf((AIM_HI - POWER_LO) / (POWER_HI - POWER_LO), 0.0, 1.0))
+	var yb := top + span * (1.0 - clampf((AIM_LO - POWER_LO) / (POWER_HI - POWER_LO), 0.0, 1.0))
+	draw_rect(Rect2(LEVER_X - 9, ya, 18, yb - ya), Color(0.55, 0.9, 0.6, 0.30), true)
+	draw_line(Vector2(LEVER_X - 9, ya), Vector2(LEVER_X + 9, ya), Color(0.49, 0.89, 0.60, 0.7), 1)
+	draw_line(Vector2(LEVER_X - 9, yb), Vector2(LEVER_X + 9, yb), Color(0.49, 0.89, 0.60, 0.7), 1)
+	# チャージ（下から引いた分だけ伸びる）
+	var ch := clampf(lever_vis, 0.0, 1.0)
+	if ch > 0.002:
+		var h := (bot - top) * ch
+		draw_rect(Rect2(LEVER_X - 7, bot - h, 14, h), Color("#e6a83d"), true)
+	# スプリング（ノブとトラック上端をつなぐ）
+	var prev := Vector2(LEVER_X, top + 4.0)
+	var segs := 8
 	for i in range(1, segs + 1):
-		var ty := lerpf(top, ky - 16.0, float(i) / float(segs))
-		var px := LEVER_X + (7.0 if i % 2 == 0 else -7.0)
+		var ty := lerpf(top + 4.0, ky - LEVER_KNOB_R - 2.0, float(i) / float(segs))
+		var px := LEVER_X + (6.5 if i % 2 == 0 else -6.5)
 		var pt := Vector2(px, ty)
 		draw_line(prev, pt, Color("#8fb4d8"), 2)
 		prev = pt
-	draw_line(prev, Vector2(LEVER_X, ky - 15.0), Color("#8fb4d8"), 2)
-	# knob
-	draw_circle(Vector2(LEVER_X, ky), 16, Color("#0e1620"))
-	draw_circle(Vector2(LEVER_X, ky), 14, Color("#cfdae4"))
-	draw_circle(Vector2(LEVER_X - 4, ky - 4), 5, Color(1, 1, 1, 0.85))
-	if dragging:
-		draw_arc(Vector2(LEVER_X, ky), 22, 0, TAU, 24, Color(1.0, 0.85, 0.35, 0.5), 2)
+	draw_line(prev, Vector2(LEVER_X, ky - LEVER_KNOB_R + 2.0), Color("#8fb4d8"), 2)
+	# ノブ（大きめ）
+	draw_circle(Vector2(LEVER_X, ky), LEVER_KNOB_R + 3.0, Color("#0b121b"))
+	draw_circle(Vector2(LEVER_X, ky), LEVER_KNOB_R, Color("#cfdae4"))
+	draw_circle(Vector2(LEVER_X, ky), LEVER_KNOB_R - 3.0, Color("#e8f1f8"))
+	draw_circle(Vector2(LEVER_X - 7, ky - 7), 6, Color(1, 1, 1, 0.9))
+	draw_arc(Vector2(LEVER_X, ky), LEVER_KNOB_R + 7.0, 0, TAU, 28,
+		Color(1.0, 0.85, 0.35, 0.30 + 0.45 * ch), 2)
+	# 縦書きの「引いて離す」（右端で切れないよう回転して描く）
+	draw_set_transform(Vector2(LEVER_X - 16.0, 1244.0), -PI * 0.5, Vector2.ONE)
+	_ctext_at(font, 0.0, 0.0, "引いて離す", 9, Color("#63798f"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _button(font: Font, r: Rect2, label: String, enabled: bool) -> void:
@@ -1420,26 +1560,59 @@ func _button_wide(font: Font, r: Rect2, label: String, enabled: bool) -> void:
 
 
 func _draw_reel(font: Font) -> void:
-	var box := Rect2(190, 366, 340, 158)
+	var box := Rect2(190, 356, 340, 204)
 	draw_rect(box.grow(12), Color(0.02, 0.03, 0.06, 0.72), true)
 	draw_rect(box, Color("#141c28"), true)
-	draw_rect(box, Color("#ffd166"), false, 2)
-	_ctext(font, box.position.y + 26, "抽　選", 15, Color("#9fb6cc"))
-	var val := drawn_mult
-	if val == 0:
-		var idx := int(draw_t / 0.085) % RunState.MULTS.size()
-		val = int(RunState.MULTS[idx])
-	var col := Color("#ffe19a")
-	if val >= 16:
-		col = Color("#ff8a5c")
-	elif val >= 8:
-		col = Color("#ffd166")
-	var pulse := 1.0
+	var frame_col := Color("#ffd166") if drawn_mult == 0 else _mult_color(drawn_mult)
+	draw_rect(box, frame_col, false, 2)
+	_ctext(font, box.position.y + 24, "抽　選", 14, Color("#9fb6cc"))
+	# 3 段のリール。端数ぶんを縦にずらして「回っている」ことを見せる。
+	var row_h := 44.0
+	var win_top := box.position.y + 40.0
+	var win_h := 112.0
+	var cy := win_top + win_h * 0.5
+	var n := RunState.MULTS.size()
+	var base := int(floor(reel_pos))
+	var frac: float = reel_pos - floor(reel_pos)
+	for k in range(-1, 2):
+		var idx := posmod(base + k, n)
+		var m := int(RunState.MULTS[idx])
+		var y: float = cy + (float(k) - frac) * row_h
+		var dist: float = absf(float(k) - frac)
+		if drawn_mult != 0:
+			if m != drawn_mult:
+				continue
+			else:
+				dist = 0.0
+		var a := clampf(1.1 - dist * 0.9, 0.10, 1.0)
+		var c := _mult_color(m)
+		if m >= 16:
+			c = Color.from_hsv(fposmod(Time.get_ticks_msec() / 700.0, 1.0), 0.62, 1.0)
+		var sz := 40 if dist < 0.5 else 21
+		if drawn_mult != 0:
+			a = 0.85 + 0.15 * sin(Time.get_ticks_msec() / 70.0)
+			sz = 46
+		_ctext_at(font, box.get_center().x, y + float(sz) * 0.36, "×%d" % m, sz, Color(c.r, c.g, c.b, a))
+	# 上下のフェード（リール窓の縁をぼかす）
+	var fade_n := 5
+	for i in fade_n:
+		var fa := 0.55 * (1.0 - float(i) / float(fade_n))
+		var hh := 5.0
+		draw_rect(Rect2(box.position.x + 4, win_top + float(i) * hh, box.size.x - 8, hh),
+			Color(0.08, 0.11, 0.16, fa), true)
+		draw_rect(Rect2(box.position.x + 4, win_top + win_h - float(i + 1) * hh, box.size.x - 8, hh),
+			Color(0.08, 0.11, 0.16, fa), true)
+	# 中央の指針
+	draw_line(Vector2(box.position.x + 12, cy + row_h * 0.5), Vector2(box.end.x - 12, cy + row_h * 0.5),
+		Color(frame_col.r, frame_col.g, frame_col.b, 0.30), 1)
+	draw_line(Vector2(box.position.x + 12, cy - row_h * 0.5), Vector2(box.end.x - 12, cy - row_h * 0.5),
+		Color(frame_col.r, frame_col.g, frame_col.b, 0.30), 1)
 	if drawn_mult != 0:
-		pulse = 0.78 + 0.22 * sin(Time.get_ticks_msec() / 70.0)
-	_ctext(font, box.get_center().y + 34, "×%d" % val, 56, Color(col.r, col.g, col.b, pulse))
-	if drawn_mult != 0:
-		_ctext(font, box.end.y - 12, "入賞口 %d 格" % run.slot_count(drawn_mult), 13, Color("#9fe8ff"))
+		var col := _mult_color(drawn_mult)
+		_ctext(font, box.end.y - 12, "入賞口 %d 格" % run.slot_count(drawn_mult), 13, col)
+	elif not reel_locking:
+		_ctext(font, box.end.y - 12, "押して止める", 12,
+			Color(1, 0.88, 0.6, 0.55 + 0.45 * sin(Time.get_ticks_msec() / 220.0)))
 
 
 func _draw_result(font: Font) -> void:

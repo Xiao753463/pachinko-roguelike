@@ -27,13 +27,28 @@ func _ready() -> void:
 		await get_tree().process_frame
 	await _save("rl_select")
 
-	# 開局 → 投注 → 抽選 → スロット設置 → 1 球発射、という流れをそのまま踏む。
+	# 開局 → 投注 → 抽選（回転中） → 停止 → スロット設置 → 1 球発射。
 	main._choose_char(1)
 	main.bet = 10
 	main._press_draw()
+	for i in 20:
+		await get_tree().process_frame
+	await _save("rl_draw")        # 回転中（押して止める前）
+	main._stop_reel()
 	while main.game_state == "draw":
 		await get_tree().process_frame
-	await _save("rl_draw")
+	for i in 4:
+		await get_tree().process_frame
+	await _save("rl_stop")        # 停止直後（入賞口が出たところ）
+
+	# ×16（1 格・虹色）の見え方も 1 枚。
+	main._clear_slots()
+	main._build_slots(1, 16)
+	await get_tree().process_frame
+	await _save("rl_16")
+	main._clear_slots()
+	main._build_slots(main.run.slot_count(main.drawn_mult), main.drawn_mult)
+	await get_tree().process_frame
 
 	main.power = 0.72
 	main._fire_now()
