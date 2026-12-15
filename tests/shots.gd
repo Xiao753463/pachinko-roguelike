@@ -18,40 +18,48 @@ func _ready() -> void:
 	add_child(vp)
 	main = load("res://Main.tscn").instantiate()
 	vp.add_child(main)
-	# The game ship with an enabled Camera2D (that is what 画面揺れ drives), so the
-	# 1.766x render has to come from the camera's zoom instead of canvas_transform:
+	# The game ships with an enabled Camera2D (that is what 画面揺れ drives), so the
+	# 1.5x render has to come from the camera's zoom instead of canvas_transform:
 	# canvas_transform is overwritten by any enabled camera in the same viewport.
 	if main.cam != null:
 		main.cam.zoom = Vector2(1080.0 / 720.0, 1920.0 / 1280.0)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
+	for i in 3:
+		await get_tree().process_frame
 	await _save("rl_select")
 
+	# 開局 → 投注 → 抽選 → スロット設置 → 1 球発射、という流れをそのまま踏む。
 	main._choose_char(1)
-	main.power = 0.62
-	for i in 900:
-		main._fire_ball()
+	main.bet = 10
+	main._press_draw()
+	while main.game_state == "draw":
+		await get_tree().process_frame
+	await _save("rl_draw")
+
+	main.power = 0.72
+	main._fire_now()
+	for i in 240:
 		await get_tree().physics_frame
 	await _save("rl_play")
 
-	# Heat ramp demo: 3 / 6 / 10 / 10 chain on the live balls, one frame later the
-	# visual has recoloured and the 10s are burning.
-	var heat := [3, 6, 10, 10, 7]
-	var idx := 0
+	# 連鎖 heat の見え方（3 / 6 / 10 = 燃焼）。
 	for child in main.get_children():
 		if main._is_ball(child):
-			child.set_meta("chain", heat[idx % heat.size()])
-			idx += 1
+			child.set_meta("chain", 12)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await _save("rl_heat")
 
-	# Force the draft overlay: the stage target met, one frame to switch state.
-	main.stage_won = main.run.stage_target()
+	# 結算カード。
+	if main.game_state == "live":
+		main._resolve_round(true, 12)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await _save("rl_result")
+
+	main.game_state = "over"
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await _save("rl_draft")
+	await _save("rl_over")
 
 	get_tree().quit()
 

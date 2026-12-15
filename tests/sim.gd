@@ -1,9 +1,9 @@
 extends Node2D
 
-# Headless autoplay harness.
-# Runs the real Main scene, always takes card #1 at the draft, and fires at a
-# fixed power. Used to check for runtime errors, stuck balls and run pacing.
-#   godot --headless --fixed-fps 120 --path <proj> res://tests/sim.tscn
+# Headless autoplay harness for the v1.0 night-market loop.
+#   godot --headless --fixed-fps 120 --path <proj> res://tests/sim.tscn -- char=0 power=0.62 limit=240 bet=10
+# Every round: bet the fixed amount, let the reel settle, then pull the lever at
+# the same strength and record whether the ball lands in a slot.
 
 const DT := 1.0 / 120.0
 
@@ -11,10 +11,17 @@ var main: Node2D
 var t := 0.0
 var last_report := -999.0
 var char_idx := 0
-var power := 0.55
-var limit := 300.0
-var max_shake := 0.0
-var shake_frames := 0
+var power := 0.62
+var limit := 240.0
+var bet := 10
+var free_every := 0     # >0: add bet to the stake before firing (追加投注 test)
+var noslot := false     # measure the landing-x distribution: drop the slot row
+var live_max := 0.0
+var logged_round := -1
+var trace := false
+var trace_t := 0.0
+var landings: Array[float] = []
+var flights: Array[float] = []
 
 
 func _ready() -> void:
@@ -25,45 +32,139 @@ func _ready() -> void:
 			power = float(a.substr(6))
 		elif a.begins_with("limit="):
 			limit = float(a.substr(6))
+		elif a.begins_with("bet="):
+			bet = int(a.substr(4))
+		elif a.begins_with("add="):
+			free_every = int(a.substr(4))
+		elif a.begins_with("noslot"):
+			noslot = true
+		elif a.begins_with("trace"):
+			trace = true
 	main = load("res://Main.tscn").instantiate()
 	add_child(main)
 	await get_tree().process_frame
 	main._choose_char(char_idx)
-	main.power = power
-	print("=== char=%d power=%.2f ===" % [char_idx, power])
+	main.bet = bet
+	print("=== char=%d power=%.2f bet=%d add=%d ===" % [char_idx, power, bet, free_every])
 	_run()
 
 
 func _run() -> void:
+	var live_start := -1.0
 	while t < limit:
-		if main.game_state == "draft":
-			var before: int = main.stage
-			main._apply_pick(0)
-			print("  DRAFT picked -> t=%.1f cleared_stage=%d 出玉=%d 持玉=%d best_combo=%d ball=%s relics=%s" %
-				[t, before, main.won_balls, main.held_balls, main.combo_best, main.run.ball_id, str(main.run.relics)])
-		elif main.game_state == "won" or main.game_state == "lost":
-			print("END state=%s t=%.1f stage=%d 出玉=%d 持玉=%d best_combo=%d" %
-				[main.game_state, t, main.stage, main.won_balls, main.held_balls, main.combo_best])
-			print("shots=%d general=%d start=%d attack=%d jackpots=%d recycled=%d" %
-				[main.shots_fired, main.general_hits, main.start_hits, main.attack_hits, main.jackpot_count, main.recycled_balls])
-			print("shake max=%.2fpx active=%.1f%% of frames" % [max_shake, 100.0 * float(shake_frames) / maxf(1.0, t * 120.0)])
-			_finish()
-			return
-		main._fire_ball()
+		match main.game_state:
+			"bet":
+				main.bet = mini(bet, maxi(RunState.BET_MIN, main.held_balls))
+				main._press_draw()
+			"add":
+				if free_every > 0 and main.round_no % free_every == 0:
+					main._press_add()
+				if noslot:
+					main._clear_slots()
+				main.power = power
+				main._fire_now()
+				live_start = t
+			"resolve":
+				if logged_round != main.round_no:
+					logged_round = main.round_no
+					landings.append(main.land_x)
+					flights.append(main.flight_t)
+					print("  #%d 倍率×%-2d 投=%d x=%6.1f %s t=%.1fs 持玉=%d" %
+						[main.round_no, main.drawn_mult, main.stake, main.land_x,
+						"HIT " if main.result_hit else "miss", main.flight_t, main.held_balls])
+			"live":
+				if live_start >= 0.0:
+					live_max = maxf(live_max, t - live_start)
+				if trace and main.round_no <= 3:
+					trace_t += DT
+					if trace_t >= 0.15:
+						trace_t = 0.0
+						for b in main.get_children():
+							if main._is_ball(b):
+								print("    t=%.2f p=(%.0f,%.0f) v=(%.0f,%.0f)" %
+									[t - live_start, b.position.x, b.position.y,
+									b.linear_velocity.x, b.linear_velocity.y])
+			"over":
+				_report_end()
+				return
 		await get_tree().physics_frame
 		t += DT
-		# Shake telemetry: proves the feedback actually fires and how hard.
-		var off: float = main.cam.offset.length() if main.cam != null else 0.0
-		if off > 0.01:
-			shake_frames += 1
-			max_shake = maxf(max_shake, off)
 		if t - last_report >= 30.0:
 			last_report = t
-			print("t=%3.0f st=%d tgt=%d sw=%d 出玉=%d 持玉=%d 場上=%d combo=%d best=%d stuck=%d jp=%d base=%.1f%%" %
-				[t, main.stage, main.run.stage_target(), main.stage_won, main.won_balls, main.held_balls,
-				main.active_balls, main.combo, main.combo_best, main.recycled_balls, main.jackpot_count,
-				(100.0 * float(main.general_hits * main.run.pay_general() + main.start_hits * main.run.pay_start()) / maxf(1.0, float(main.shots_fired)))])
-	print("TIMEOUT t=%.0f stage=%d 出玉=%d" % [t, main.stage, main.won_balls])
+			print("t=%3.0f 持玉=%4d 投=%2d 倍率=×%-2d 格=%d 第%d投 中=%d アウト=%d 連鎖best=%d 回収=%.0f%%" %
+				[t, main.held_balls, main.stake, main.drawn_mult, main.slot_rects.size(),
+				main.round_no, main.slot_hits, main.misses, main.combo_best,
+				100.0 * float(main.total_paid) / maxf(1.0, float(main.staked_total))])
+	print("TIMEOUT t=%.0f 持玉=%d 第%d投" % [t, main.held_balls, main.round_no])
+	_report_end()
+
+
+func _report_end() -> void:
+	print("END t=%.1f 持玉=%d 第%d投 中=%d アウト=%d 最高単発=%d 総出玉=%d 最高連鎖=%d" %
+		[t, main.held_balls, main.round_no, main.slot_hits, main.misses, main.best_pay,
+		main.won_balls, main.combo_best])
+	print("staked=%d paid=%d 回収率=%.1f%%" % [main.staked_total, main.total_paid,
+		100.0 * float(main.total_paid) / maxf(1.0, float(main.staked_total))])
+	var keys: Array = main.mult_draws.keys()
+	keys.sort()
+	var line := "倍率別: "
+	for k in keys:
+		var d := int(main.mult_draws[k])
+		var h := int(main.mult_hits.get(k, 0))
+		line += "×%d %d/%d(%.0f%%) " % [k, h, d, 100.0 * float(h) / maxf(1.0, float(d))]
+	print(line)
+	print("flight max=%.2fs" % live_max)
+	print("終わり方: 入賞 %d / アウト口 %d / レーン落下 %d / 3秒停止回収 %d" %
+		[main.slot_hits, main.misses - main.fail_lane - main.fail_stuck, main.fail_lane, main.fail_stuck])
+	if not main.cross_x.is_empty():
+		var bins := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+		var fsum := 0.0
+		for x in main.cross_x:
+			bins[clampi(int((x - 55.0) / 61.0), 0, 9)] += 1
+		for f in flights:
+			fsum += f
+		print("通過 x 分布 (55〜665 を 10 分割): %s  n=%d" % [str(bins), main.cross_x.size()])
+		var mn := 9999.0
+		var mx := -9999.0
+		var sum := 0.0
+		for x in main.cross_x:
+			mn = minf(mn, x)
+			mx = maxf(mx, x)
+			sum += x
+		print("  通過 x min=%.0f max=%.0f avg=%.0f" % [mn, mx, sum / float(main.cross_x.size())])
+		var near := 0
+		var pegs_right := 0
+		for p in main.pegs:
+			if p.x > 600.0:
+				pegs_right += 1
+		print("  釘 %d 本（x>600 は %d 本）" % [main.pegs.size(), pegs_right])
+		if not flights.is_empty():
+			print("平均飛行 %.2fs" % (fsum / float(flights.size())))
+		for w in [40.0, 56.0, 78.0]:
+			var wr := float(w)
+			var total := wr * 5.0 + 6.0 * 4.0
+			var lo := 360.0 - total * 0.5
+			var hi := lo + total
+			var c := 0
+			for x in main.cross_x:
+				if x >= lo and x <= hi:
+					c += 1
+			print("  中央 5格×%.0fpx (%.0f..%.0f) → %.0f%%" % [wr, lo, hi,
+				100.0 * float(c) / float(main.cross_x.size())])
+		# 各倍率の行に入る割合（幾何だけの見積り）
+		for m in [2, 4, 6, 8, 16]:
+			var k := int(main.run.slot_count(m))
+			var sw := float(main.run.slot_width(m))
+			var tot := float(k) * sw + 6.0 * float(k - 1)
+			var lo2 := float(RunState.SLOT_CENTER_X) - tot * 0.5
+			var hi2 := lo2 + tot
+			var c2 := 0
+			for x in main.cross_x:
+				if x >= lo2 and x <= hi2:
+					c2 += 1
+			print("  ×%-2d %d格×%.0fpx (%.0f..%.0f) → 想定 %.0f%%（掛け金比 %.2f）" % [m, k, sw, lo2, hi2,
+				100.0 * float(c2) / float(main.cross_x.size()),
+				float(c2) / float(main.cross_x.size()) * float(m)])
 	_finish()
 
 
