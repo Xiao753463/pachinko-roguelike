@@ -3,7 +3,7 @@
 A Godot 4 vertical pachinko built like a Taiwan night-market **倍率台**: you stake
 玉, draw a payout multiplier, then pull a spring-loaded lever and fire **one** ball
 into the peg field. The board bottom only has the payout pockets that match the
-multiplier you drew — ×2 gets five wide pockets, ×16 gets a single narrow one.
+multiplier you drew — ×2 gets four wide pockets, ×16 gets a single narrow one.
 The pockets are spread evenly across the row and never touch each other, so the
 gaps between them are real アウト lanes.
 
@@ -54,7 +54,7 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 - `bet` — stake is **not** deducted yet; 鐵雄's free round is decided here.
 - `draw` — the reel spins until the player stops it (`reel_pos` keeps scrolling, clicking
   anywhere / Space / 停止！ starts a 0.55 s ease-out into the decided result), then the
-  pocket row is built.
+  pocket row is built and the result holds on screen for `DRAW_HOLD = 0.75 s` before `add`.
 - `add` — the only state where the lever works (or where you can add +5 to the stake).
 - `live` — exactly one ball in play. No auto-fire.
 - `resolve` — payout card for 1.10s, then back to `bet`.
@@ -67,9 +67,9 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 | Bet | min 5, step 5, default 10 |
 | Multipliers | ×2 ×4 ×6 ×8 ×16 |
 | Draw weights | 44 / 28 / 16 / 9 / 3 |
-| Pockets | 5 / 4 / 3 / 2 / 1 |
-| Pocket width (px) | 62 / 34 / 29 / 31 / 36 |
-| Pocket row | span 520 centered at x=330, top y=905, height 54 |
+| Pockets | 4 / 3 / 2 / 2 / 1 |
+| Pocket width (px) | 93 / 51 / 44 / 47 / 54 |
+| Pocket row | span 560 centered at x=330, top y=905, height 81 |
 | Combo bonus | `1 + 0.02 × min(chain, 50)` → cap ×2.0 |
 
 Payout = `round(stake × multiplier × combo bonus)`. The row is centered at **330**
@@ -78,9 +78,12 @@ distribution (≈110–480 and ≈600–660), so a visually centered row would m
 ×6/×8/×16 almost unreachable. A single ×16 pocket additionally shifts +48 px
 (`JACKPOT_OFFSET`) because x=330 is a measured trough (≈6% hit rate at 378 vs ~2%).
 
-Pockets are **independent boxes** (their own floor + two walls each, `SLOT_SPAN=520`
+Pockets are **independent boxes** (their own floor + two walls each, `SLOT_SPAN=560`
 split evenly), not one shared tray: anything that lands between two pockets falls
-straight through into the アウト lane.
+straight through into the アウト lane. With the 1.5× mouths the ×2 row is the only
+case where the gap (19 px) is narrower than a ball, so those dividers get a pointed
+「Λ」 roof — a flat rib let balls sit on top and jam the round. `BALL_MAX_LIFE=22 s`
+is the final backstop: any ball still alive is collected as an アウト.
 
 ## Machine layout (720×1280)
 
@@ -125,13 +128,15 @@ godot --headless --fixed-fps 120 --path . "res://tests/sim.tscn" -- "char=0" "po
 # flags: noslot (landing only) / trace (first 3 balls) / add=N (add stake every N rounds)
 ```
 
-Reference run (`limit=1500 noslot rich`, i.e. 持玉 topped back to 300 so samples accumulate —
-**n=154 balls**): landing bins across the board `[8,16,11,13,16,15,8,15,5,47]`
-(the last bin, x≈604–665 against the right wall, takes 30% of all balls). Expected hit
-rate per multiplier with the new spread pockets: ×2 41%, ×4 16%, ×6 18%, ×8 8%, ×16 6%;
-weighted return ≈0.80 before the combo bonus, ≈0.95–1.0 after (matches the 93–101%
-actually observed over ~30 throws). Pocket widths (62/34/29/31/36) were widened from
-52/28/24/26/30 to win back the coverage lost to spreading the pockets apart.
+Reference run (`limit=1200 rich`, 持玉 topped back to 300 so samples accumulate —
+**n=114 balls**): overall return **93.5%** (1,066 paid on 1,140 staked), longest chain 15.
+Per-multiplier hit rate: ×2 50% (22/44), ×4 18% (7/40), ×6 19% (3/16), ×8 0/10, ×16 0/4
+(the 2-pocket and 1-pocket rows are rare draws, so those samples are thin).
+
+Why the pocket count went 5/4/3/2/1 → **4/3/2/2/1** when the mouths grew: with the
+1.5× mouths and 5 pockets, ×2 hit **68%** and the machine returned **136%** per throw —
+money never runs out. Dropping one pocket from the top three multipliers brings it back
+to 93.5%. The mouths themselves are unchanged at 1.5× (93/51/44/47/54 px, 81 px tall).
 
 `tests/shots.tscn` (needs a real window, no `--headless`) dumps
 `rl_select/rl_draw/rl_stop/rl_16/rl_play/rl_heat/rl_result/rl_over.png` at 1080×1920.

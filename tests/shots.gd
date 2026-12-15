@@ -35,6 +35,9 @@ func _ready() -> void:
 		await get_tree().process_frame
 	await _save("rl_draw")        # 回転中（押して止める前）
 	main._stop_reel()
+	while main.game_state == "draw" and (main.drawn_mult == 0 or main.draw_t < 0.15):
+		await get_tree().process_frame
+	await _save("rl_reveal")      # 停止して倍率が出た瞬間（DRAW_HOLD の途中）
 	while main.game_state == "draw":
 		await get_tree().process_frame
 	for i in 4:

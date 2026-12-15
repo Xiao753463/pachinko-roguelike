@@ -100,6 +100,7 @@ const STUCK_SPEED := 22.0
 const NUDGE_AFTER := 1.2
 const NUDGE_GAP := 0.45
 const STUCK_SECONDS := 5.0
+const BALL_MAX_LIFE := 22.0       # 何があっても 1 球はこの秒数で回収する（詰まり保険）
 
 # ===== 状態 =====
 var game_state := "select"   # select / bet / draw / add / live / resolve / over
@@ -127,6 +128,7 @@ var reel_locking := false
 var reel_lock_t := 0.0
 var reel_from := 0.0
 var reel_to := 0.0
+var pending_mult := 0      # 停止時に決めた出目（_settle_draw で使い回す）
 var active_balls := 0
 var balls_spawned := 0
 var flash := 0.0
@@ -302,6 +304,13 @@ func _track_stuck_balls(delta: float) -> void:
 		if body.has_meta("scored"):
 			continue
 		body.set_meta("air_t", float(body.get_meta("air_t", 0.0)) + delta)
+		# Hard cap: 玉が溝にはまって微振動し続けると `idle` が毎回リセットされ、
+		# 回収もアウトも起きずにラウンドが永久に終わらない。時間で必ず落とす。
+		if float(body.get_meta("air_t", 0.0)) > BALL_MAX_LIFE:
+			body.set_meta("scored", true)
+			fail_stuck += 1
+			body.queue_free()
+			continue
 		if not body.has_meta("crossed") and body.position.y >= SLOT_ROW_Y - 22.0 and body.position.x < 660.0 and body.linear_velocity.y > 0.0:
 			body.set_meta("crossed", true)
 			cross_x.append(body.position.x)
@@ -519,6 +528,7 @@ func _stop_reel() -> void:
 	if game_state != "draw" or drawn_mult != 0 or reel_locking:
 		return
 	var m := run.draw_mult()
+	pending_mult = m
 	var idx := RunState.MULTS.find(m)
 	if idx < 0:
 		idx = 0
@@ -552,7 +562,10 @@ func _press_add() -> void:
 
 
 func _settle_draw() -> void:
-	drawn_mult = run.draw_mult()
+	# 出目は「止めた瞬間」に決めた値をそのまま使う（ここで引き直すとリールの位置と
+	# 実際の倍率がズレる）。
+	drawn_mult = pending_mult if pending_mult != 0 else run.draw_mult()
+	pending_mult = 0
 	best_mult = maxi(best_mult, drawn_mult)
 	mult_draws[drawn_mult] = int(mult_draws.get(drawn_mult, 0)) + 1
 	_build_slots(run.slot_count(drawn_mult), drawn_mult)
@@ -562,7 +575,8 @@ func _settle_draw() -> void:
 	lcd_glow = 1.2 if drawn_mult >= 8 else 0.0
 	message = "倍率 ×%d  入賞口 %d 格" % [drawn_mult, slot_rects.size()]
 	_add_fx(Vector2(360, 450), Vector2.ZERO, 0.8, _mult_color(drawn_mult), 90.0, "ring")
-	_fx_burst(Vector2(360, 450), _mult_color(drawn_mult), 26, 1.2)
+	# 粒は出目の文字を隠さないよう、入賞口の列のほうへ散らす。
+	_fx_burst(Vector2(360, 916), _mult_color(drawn_mult), 22, 1.2)
 	_add_shake(SHAKE_POCKET + (2.4 if drawn_mult >= 8 else 0.0))
 
 
@@ -1186,6 +1200,16 @@ func _build_slots(k: int, mult: int) -> void:
 		area.add_child(collision)
 		area.body_entered.connect(_on_slot_entered.bind(i))
 		add_child(area)
+	# 口どうしがほぼ接する狭い隙間は、上に「Λ」の屋根を載せる。平らな仕切りだと
+	# 玉がその上で座り込んで動かなくなる（実機の仕切りも尖っている）。
+	for i in range(1, centers.size()):
+		var xr: float = float(centers[i - 1]) + w * 0.5
+		var xl2: float = float(centers[i]) - w * 0.5
+		if xl2 - xr >= 30.0:
+			continue
+		var apex := Vector2((xr + xl2) * 0.5, SLOT_ROW_Y - 16.0)
+		_add_static_segment(apex, Vector2(xr, SLOT_ROW_Y + 2.0), 5, "slot")
+		_add_static_segment(apex, Vector2(xl2, SLOT_ROW_Y + 2.0), 5, "slot")
 	queue_redraw()
 
 
@@ -1589,6 +1613,13 @@ func _draw_reel(font: Font) -> void:
 	var n := RunState.MULTS.size()
 	var base := int(floor(reel_pos))
 	var frac: float = reel_pos - floor(reel_pos)
+	# 止まった瞬間のフラッシュ。文字より先に描いて、出目を隠さないようにする。
+	if drawn_mult != 0:
+		var fk := clampf(1.0 - draw_t / 0.28, 0.0, 1.0)
+		if fk > 0.0:
+			var fcol := _mult_color(drawn_mult)
+			draw_rect(Rect2(box.position.x + 10, cy - 34, box.size.x - 20, 68),
+				Color(fcol.r, fcol.g, fcol.b, 0.30 * fk), true)
 	for k in range(-1, 2):
 		var idx := posmod(base + k, n)
 		var m := int(RunState.MULTS[idx])
@@ -1607,6 +1638,7 @@ func _draw_reel(font: Font) -> void:
 		if drawn_mult != 0:
 			a = 0.85 + 0.15 * sin(Time.get_ticks_msec() / 70.0)
 			sz = 46
+			c = c.lerp(Color.WHITE, 0.22)   # 止まった出目は少し明るく
 		_ctext_at(font, box.get_center().x, y + float(sz) * 0.36, "×%d" % m, sz, Color(c.r, c.g, c.b, a))
 	# 上下のフェード（リール窓の縁をぼかす）
 	var fade_n := 5
@@ -1624,12 +1656,6 @@ func _draw_reel(font: Font) -> void:
 		Color(frame_col.r, frame_col.g, frame_col.b, 0.30), 1)
 	if drawn_mult != 0:
 		var col := _mult_color(drawn_mult)
-		# 止まった瞬間のフラッシュ（DRAW_HOLD の間だけ、0.25 秒で消える）。
-		var fk := clampf(1.0 - draw_t / 0.25, 0.0, 1.0)
-		if fk > 0.0:
-			draw_rect(Rect2(box.position.x + 8, cy - 30, box.size.x - 16, 60),
-				Color(col.r, col.g, col.b, 0.34 * fk), true)
-			draw_rect(box.grow(6.0 + 10.0 * (1.0 - fk)), Color(col.r, col.g, col.b, 0.55 * fk), false, 2)
 		_ctext(font, box.end.y - 12, "入賞口 %d 格" % run.slot_count(drawn_mult), 13, col)
 	elif not reel_locking:
 		_ctext(font, box.end.y - 12, "押して止める", 12,
