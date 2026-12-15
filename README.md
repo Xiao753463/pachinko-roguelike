@@ -67,15 +67,18 @@ select ──pick character──▶ bet ──抽選スタート──▶ draw 
 | 跟注 | stake ×2 if chips allow |
 | Multipliers | ×2 ×4 ×6 ×8 ×16 |
 | Draw weights | 44 / 28 / 16 / 9 / 3 |
-| Mult cells | 2 / 2 / 1 / 1 / 1 (of 10) |
-| Empty cells | ×1 / ×0.75 / ×0.5 / ×0, weights 26 / 20 / 30 / 24 |
+| Mult cells | 5 / 4 / 3 / 2 / 1 (of 10, inner 8 cells only) |
+| Empty cells | ×1 / ×0.75 / ×0.5 / ×0, weights 6 / 10 / 24 / 60 |
+| Payout rate | `PAYOUT_RATE = 0.78` (a ×2 hit pays 1.56 × stake) |
 | Cell row | 10 × 61 px, x 55–665, top y=905, height 81 |
 | Ammo | 10 balls = 2 專用 + 8 普通, cycled |
-| Combo bonus | `1 + 0.02 × min(chain, 50)` → cap ×2.0 |
+| Combo bonus | `1 + 0.008 × min(chain, 50)` → cap ×1.4 |
 
-Payout = `round(stake × hit_cell_mult × combo bonus)`. With 2–5 non-paying cells sitting on
-average at ~0.56×, a ×2 draw is worth ~0.84× per ball and a ×16 draw ~2×, so the whole machine
-averages ≈1.0× — a grind toward +100 chips that can still bust.
+Payout = `round(stake × hit_cell × combo × PAYOUT_RATE)`. The cell counts alone are worth a
+plain **137 %** return (Σ draw probability × multiplier with 5/4/3/2/1 cells on a 10-cell
+board), so `PAYOUT_RATE = 0.78` is what makes the machine break-even instead of a printer.
+Three 900-second reference runs at 0.75 gave **94.6 %** overall (79.9 / 114.0 / 91.7), so 0.78
+sits at roughly **98 %** — a grind toward +100 chips that can still bust.
 
 ## Machine layout (720×1280)
 

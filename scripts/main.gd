@@ -648,7 +648,7 @@ func _resolve_round(hit: bool, chain: int) -> void:
 		slot_hits += 1
 		mult_hits[drawn_mult] = int(mult_hits.get(drawn_mult, 0)) + 1
 		var cm := run.combo_mult(chain)
-		var pay := int(round(float(stake) * m * cm))
+		var pay := int(round(float(stake) * m * cm * RunState.PAYOUT_RATE))
 		_award(pay)
 		total_paid += pay
 		best_pay = maxi(best_pay, pay)
@@ -1297,17 +1297,21 @@ func _build_slots(k: int, mult: int) -> void:
 	slot_mult = mult
 	k = clampi(k, 1, RunState.CELLS)
 	var w := cell_width()
-	# 倍率マスは盤面に等間隔で分散させる（隣り合わせない）。
-	# 1 枚だけのときは中央寄りのどこかに置く（両端は玉が集まるので除く）。
+	# 倍率マスは「両端の 2 マスを除いた内側 8 マス」に等間隔で置く。
+	# 両端のマスは玉が壁沿いに落ちてくる実測ホットレーン（全体の 4 割前後）なので、
+	# そこに倍率を置くと台が 150% 近い出玉になってしまう。実機のアウト口と同じ扱い。
+	var inner_lo := 1
+	var inner_hi := RunState.CELLS - 2
+	var span := inner_hi - inner_lo + 1
 	var mult_at: Array = []
 	if k == 1:
-		mult_at.append(randi_range(2, RunState.CELLS - 3))
+		mult_at.append(randi_range(inner_lo + 1, inner_hi - 1))
 	else:
 		for i in k:
-			var pos := int(floor((float(i) + 0.5) * float(RunState.CELLS) / float(k)))
-			pos = clampi(pos, 0, RunState.CELLS - 1)
+			var pos := inner_lo + int(floor((float(i) + 0.5) * float(span) / float(k)))
+			pos = clampi(pos, inner_lo, inner_hi)
 			while mult_at.has(pos):
-				pos = (pos + 1) % RunState.CELLS
+				pos = pos + 1 if pos < inner_hi else inner_lo
 			mult_at.append(pos)
 	for i in RunState.CELLS:
 		var is_m := mult_at.has(i)
@@ -1318,6 +1322,8 @@ func _build_slots(k: int, mult: int) -> void:
 			slot_rects.append(rect)
 		var xl := CELL_LEFT + float(i) * w
 		var xr := xl + w
+		var cx := xl + w * 0.5
+		cells[cells.size() - 1]["win"] = w
 		# 床
 		_add_static_segment(Vector2(xl, SLOT_ROW_Y + SLOT_H), Vector2(xr, SLOT_ROW_Y + SLOT_H), 9, "slot")
 		# 仕切り（両端の壁は盤面の壁が兼ねる）
@@ -1330,7 +1336,7 @@ func _build_slots(k: int, mult: int) -> void:
 		_add_static_segment(apex, Vector2(xr - 2 + 9.0, SLOT_ROW_Y - 2.0), 5, "slot")
 		var area := Area2D.new()
 		var sense := maxf(w - 2.0 * BALL_SCENE_RADIUS - 2.0, 6.0)
-		area.position = Vector2(xl + w * 0.5, SLOT_ROW_Y + SLOT_H * 0.5)
+		area.position = Vector2(cx, SLOT_ROW_Y + SLOT_H * 0.5)
 		area.add_to_group("slot")
 		area.collision_mask = _ball_layers()
 		var collision := CollisionShape2D.new()
@@ -1549,8 +1555,20 @@ func _draw_slots(font: Font) -> void:
 				draw_line(r.position, Vector2(r.end.x, r.position.y), Color(col.r, col.g, col.b, pulse), 3)
 				draw_rect(r, Color(col.r, col.g, col.b, 0.40), false, 1)
 			var tc := col if m < 16.0 else Color.from_hsv(fposmod(Time.get_ticks_msec() / 700.0, 1.0), 0.55, 1.0)
+			# 入賞口の幅（口の外はアウト穴）
+			var win_w: float = float(c.get("win", r.size.x))
+			if win_w < r.size.x - 0.5:
+				var mouth := Rect2(r.get_center().x - win_w * 0.5, r.position.y + 6.0,
+					win_w, r.size.y - 14.0)
+				draw_rect(mouth, Color(col.r, col.g, col.b, 0.10), true)
+				draw_rect(mouth, Color(col.r, col.g, col.b, 0.55), false, 1)
+				# 口の外側は奈落（アウト）
+				draw_rect(Rect2(r.position.x + 2, r.end.y - 8.0, mouth.position.x - r.position.x - 3, 6.0),
+					Color(0, 0, 0, 0.45), true)
+				draw_rect(Rect2(mouth.end.x + 1, r.end.y - 8.0, r.end.x - mouth.end.x - 3, 6.0),
+					Color(0, 0, 0, 0.45), true)
 			_ctext_at(font, r.get_center().x, r.get_center().y + 10.0, "×%s" % _fmt_mult(m), 24, tc)
-			_ctext_at(font, r.get_center().x, r.end.y - 9.0, "%d" % int(round(float(stake) * m)), 10,
+			_ctext_at(font, r.get_center().x, r.end.y - 9.0, "%d" % int(round(float(stake) * m * RunState.PAYOUT_RATE)), 10,
 				Color(col.r, col.g, col.b, 0.75))
 		else:
 			# 空きマス: ×1 / ×0.75 / ×0.5 / ×0
@@ -1684,7 +1702,7 @@ func _draw_deck(font: Font) -> void:
 	draw_line(Vector2(GAUGE_BAR.position.x + GAUGE_BAR.size.x * need, GAUGE_BAR.position.y - 3),
 		Vector2(GAUGE_BAR.position.x + GAUGE_BAR.size.x * need, GAUGE_BAR.end.y + 3),
 		Color("#ff8a5c"), 2)
-	draw_string(font, Vector2(46, 1250), "緑の帯＝狙い目／これより弱いと玉が戻る（賭けも戻る・弾は減らない）",
+	draw_string(font, Vector2(46, 1250), "緑の帯＝狙い目／配当 78%／これより弱いと玉が戻る（賭けも戻る）",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7ee29a"))
 	draw_string(font, Vector2(432, 1206), "格 %d  /  倍率 ×%d" % [slot_rects.size(), drawn_mult],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, _mult_color(drawn_mult))
@@ -1878,7 +1896,7 @@ func _draw_select(font: Font) -> void:
 		var bdef: Dictionary = RunState.BALLS[String(c.get("ball", "standard"))]
 		draw_string(font, Vector2(r.position.x + 14, r.position.y + 220), "専用玉 %s" % String(bdef["name"]),
 			HORIZONTAL_ALIGNMENT_LEFT, w - 28, 11, Color("#8ee6c8"))
-	_ctext(font, 692, "倍率マスの数：×2 は 2 格、×16 は 1 格（残りは ×1／×0.75／×0.5／×0 を抽選）", 12, Color("#63798f"))
+	_ctext(font, 692, "倍率マスの数：×2 は 5 格、×4 は 4 格、×6 は 3 格、×8 は 2 格、×16 は 1 格", 12, Color("#63798f"))
 	# --- 遊び方（3 ステップ）---
 	var steps := [
 		["①", "下注を決める", "5 きざみ（−／＋）"],

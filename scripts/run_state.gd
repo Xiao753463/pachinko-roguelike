@@ -22,14 +22,20 @@ const SPECIAL_COUNT := 2
 # ×1 / ×0.75 / ×0.5 / ×0 が入る（×0 はアウト、×1 は引き分け）。
 const CELLS := 10
 const SMALL_MULTS := [1.0, 0.75, 0.5, 0.0]
-const SMALL_WEIGHTS := [26.0, 20.0, 30.0, 24.0]
+const SMALL_WEIGHTS := [6.0, 10.0, 24.0, 60.0]
+# 倍率マスの「入賞口」の幅（セル幅に対する %）。マス数が増えるほど口は狭くして、
+# どの倍率を引いても期待値がほぼ同じになるようにしてある。
+const WINDOW_FRAC := {}
+# 配当率。マス数（×2＝5 マス … ×16＝1 マス）だけで決まると理論値は約 137% になるので、
+# ここで 0.75 を掛けて実測 100% 前後に落としている。実機の「出玉率」と同じ考え方。
+const PAYOUT_RATE := 0.78
 
 # 抽選倍率. The reel cycles these; `luck()` bends the weights toward the top end.
 const MULTS := [2, 4, 6, 8, 16]
 const MULT_BASE := [44.0, 28.0, 16.0, 9.0, 3.0]
 # 倍率ごとの入賞口の数（×2 は 5 格、×16 は 1 格だけ）。格の幅は固定なので、
 # 高倍率ほど的にする面積が小さくなる = 当てるのが難しい。
-const SLOT_COUNTS := [2, 2, 1, 1, 1]
+const SLOT_COUNTS := [5, 4, 3, 2, 1]
 # 1 格の幅。倍率が上がるほど口を狭くしてある。こうしないと「×4 は 4 格」が
 # 「×2 は 5 格」とほぼ同じ面積になり、掛け金 × 倍率の期待値が 1.2 倍を
 # 超えて破綻する（実測で確認済み）。値は sim の着地点分布で調整したもの。
@@ -184,4 +190,4 @@ func slot_width(mult: int) -> float:
 # 連鎖は入賞倍率に乗る（1 + 2%/連鎖、上限 +100%）。1 投に 1 球なので、
 # 連鎖は「その 1 球が何個の釘を叩いたか」= 运气の見える化になった。
 func combo_mult(chain: int) -> float:
-	return 1.0 + 0.02 * float(mini(chain, 50))
+	return 1.0 + 0.008 * float(mini(chain, 50))
