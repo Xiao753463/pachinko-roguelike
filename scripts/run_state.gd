@@ -8,10 +8,10 @@ class_name RunState
 # 「投注 × 倍率」に置き換えた。残っているのは角色・専用玉・連鎖倍率だけ。
 
 const START_TRAY := 300          # 開局籌碼
-const GOAL_TRAY := 500           # 過關条件：籌碼がここに届いたらクリア（v1.2c で 400→500）
-const BET_MIN := 5               # 最低下注
-const BET_STEP := 5
-const BET_DEFAULT := 10
+const GOAL_TRAY := 500           # 單關卡的預設目標（實際以 LEVELS 為準）
+const BET_MIN := 10              # 最低下注
+const BET_STEP := 10
+const BET_DEFAULT := 30
 
 # 玉の手持ち（弾倉）。発射した玉は下から転がって列の最後尾に戻るので、
 # 常に 10 個。うち 2 個がその角色の専用玉（＝10 投に 2 投だけ特殊効果）。
@@ -29,6 +29,35 @@ const WINDOW_FRAC := {}
 # 配当率。マス数（×2＝5 マス … ×16＝1 マス）だけで決まると理論値は約 137% になるので、
 # ここで 0.75 を掛けて実測 100% 前後に落としている。実機の「出玉率」と同じ考え方。
 const PAYOUT_RATE := 0.78
+
+# 關卡。每關有自己的起始籌碼與目標；過關後「結餘的 25%（上限 80）」帶進下一關，
+# 所以前一關打得好，下一關起步就寬一點（但不會滾成無限大）。
+# payout 是入賞倍率的配當係數：實測整台回収率 ≈ 1.96 × payout（×1.0 時約 196%）。
+# 0.52 → 約 102%（稍偏玩家），0.49 → 約 96%（稍偏庄）。目標值是用
+# tests/sim 的實戰球路 + 蒙地卡羅（bet=10、角色平均）反推的：
+#   第一關 81%、第二關 68%、第三關 60%、第四關 42%、最終關 27%
+const LEVELS := [
+	{
+		"name": "第一關　夜市攤位", "start": 300, "goal": 430, "payout": 0.52, "mills": 4,
+		"accent": Color("#e0a84f"), "goal_pct": 80,
+	},
+	{
+		"name": "第二關　霓虹橫丁", "start": 320, "goal": 450, "payout": 0.51, "mills": 4,
+		"accent": Color("#7fd4ff"), "goal_pct": 68,
+	},
+	{
+		"name": "第三關　地下賭窟", "start": 340, "goal": 480, "payout": 0.505, "mills": 4,
+		"accent": Color("#c3a0ff"), "goal_pct": 60,
+	},
+	{
+		"name": "第四關　雷電塔", "start": 360, "goal": 500, "payout": 0.495, "mills": 6,
+		"accent": Color("#ff9f6b"), "goal_pct": 42,
+	},
+	{
+		"name": "最終關　天井", "start": 380, "goal": 530, "payout": 0.49, "mills": 8,
+		"accent": Color("#ff6b9d"), "goal_pct": 27,
+	},
+]
 
 # 抽選倍率. The reel cycles these; `luck()` bends the weights toward the top end.
 const MULTS := [2, 4, 6, 8, 16]
@@ -48,22 +77,22 @@ const SLOT_CENTER_X := 330.0
 
 const CHARS := [
 	{
-		"id": "sayo", "name": "玉職人・小夜", "tag": "精密",
-		"desc": "発射ばらつき −55%。同じ引き方ならほぼ同じ所へ。専用玉「静謐玉」。",
+		"id": "sayo", "name": "鋼珠匠・小夜", "tag": "精準",
+		"desc": "發射誤差 −55%。同樣的拉法幾乎打在同一點。專用珠「靜謐珠」。",
 		"jitter": 0.45, "speed": 1.0, "luck": 1.0, "free": 0,
 		"ball": "shizuka",
 		"color": Color("#7fd4ff"),
 	},
 	{
 		"id": "tetsuo", "name": "暴走・鐵雄", "tag": "火力",
-		"desc": "発射速度 +10%、4 投に 1 投は投注がタダ。専用玉「暴走玉」。",
+		"desc": "發射速度 +10%，每 4 投有 1 投免下注。專用珠「暴走珠」。",
 		"jitter": 1.0, "speed": 1.10, "luck": 1.0, "free": 4,
 		"ball": "bousou",
 		"color": Color("#ff9f6b"),
 	},
 	{
 		"id": "ren", "name": "賭徒・阿蓮", "tag": "抽選",
-		"desc": "抽選の出目が大きい方へ寄る（×8 / ×16 が出やすい）。専用玉「賭博玉」。",
+		"desc": "抽選出目偏大（×8／×16 較常出現）。專用珠「賭博珠」。",
 		"jitter": 0.8, "speed": 1.0, "luck": 1.7, "free": 0,
 		"ball": "bakuchi",
 		"color": Color("#ffd166"),
@@ -72,31 +101,55 @@ const CHARS := [
 
 const BALLS := {
 	"standard": {
-		"name": "標準玉", "tag": "鋼珠",
-		"desc": "クセのない標準的な鋼球。",
+		"name": "標準珠", "tag": "鋼珠",
+		"desc": "沒有特殊習性的標準鋼珠。",
 		"color": Color("#e8edf2"),
 	},
-	# --- 角色専用玉（その角色で開始した時だけ手に入る）---
+	# --- 角色專用珠（用該角色開局才會拿到）---
 	"shizuka": {
-		"name": "静謐玉", "tag": "専用",
-		"desc": "小夜の専用玉。発射ばらつき −60%、釘に当たるたび 4% で +1 玉。",
+		"name": "靜謐珠", "tag": "專用",
+		"desc": "小夜的專用珠。發射誤差 −60%，每撞一釘有 4% 機率 +1 籌碼。",
 		"color": Color("#a8e6ff"), "jitter": 0.4, "peg_yield": 0.04,
 	},
 	"bousou": {
-		"name": "暴走玉", "tag": "専用",
-		"desc": "鐵雄の専用玉。釘に当たるたび連鎖が 2 進む（連鎖倍率が伸びやすい）。",
+		"name": "暴走珠", "tag": "專用",
+		"desc": "鐵雄的專用珠。每撞一釘連擊 +2（連擊倍率漲得快）。",
 		"color": Color("#ffb08a"), "chain_step": 2,
 	},
 	"bakuchi": {
-		"name": "賭博玉", "tag": "専用",
-		"desc": "阿蓮の専用玉。抽選の出目がさらに大きい方へ寄る。",
+		"name": "賭博珠", "tag": "專用",
+		"desc": "阿蓮的專用珠。抽選出目再往大的一邊偏。",
 		"color": Color("#ffe08a"), "luck": 1.25,
 	},
 }
 
 var char_id := "sayo"
 var ball_id := "shizuka"
-var pending_ball := ""     # これから撃つ玉（抽選の重みに効く）
+var pending_ball := ""     # 這顆要打出去的珠（影響抽選權重）
+var level := 0             # 目前關卡索引（0 起算）
+
+
+func level_def() -> Dictionary:
+	return LEVELS[clampi(level, 0, LEVELS.size() - 1)]
+
+
+func level_goal() -> int:
+	return int(level_def()["goal"])
+
+
+func level_start() -> int:
+	return int(level_def().get("start", START_TRAY))
+
+
+func payout() -> float:
+	return float(level_def()["payout"])
+
+
+func next_level() -> bool:
+	if level + 1 >= LEVELS.size():
+		return false
+	level += 1
+	return true
 
 
 func set_char(id: String) -> void:

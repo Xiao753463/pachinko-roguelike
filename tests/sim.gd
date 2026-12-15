@@ -20,6 +20,7 @@ var noslot := false     # measure the landing-x distribution: drop the slot row
 var live_max := 0.0
 var logged_round := -1
 var prev_paid := 0
+var logged_level := -1
 var trace := false
 var trace_t := 0.0
 var stop_delay := 0.9   # リールを止めるまでの秒数（手動停止の代用）
@@ -106,6 +107,15 @@ func _run() -> void:
 								print("    t=%.2f p=(%.0f,%.0f) v=(%.0f,%.0f)" %
 									[t - live_start, b.position.x, b.position.y,
 									b.linear_velocity.x, b.linear_velocity.y])
+			"levelup":
+				if logged_level != main.run.level:
+					logged_level = main.run.level
+					print("LEVELUP -> 第%d關 t=%.0f bets=%d chips=%d（帶進 +%d）" %
+						[main.run.level + 1, t, main.round_no, main.held_balls, main.carry_in])
+			"clear":
+				_report_end()
+				print("ALLCLEAR t=%.0f bets=%d" % [t, main.round_no])
+				return
 			"over":
 				_report_end()
 				return

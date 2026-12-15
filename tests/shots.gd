@@ -29,7 +29,7 @@ func _ready() -> void:
 
 	# 開局 → 投注 → 抽選（回転中） → 停止 → スロット設置 → 1 球発射。
 	main._choose_char(1)
-	main.bet = 10
+	main.bet = RunState.BET_DEFAULT
 	main._press_draw()
 	for i in 20:
 		await get_tree().process_frame
@@ -78,6 +78,15 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await _save("rl_over")
+
+	# 關卡達成（換關）画面
+	main.run.level = 1
+	main.goal_tray = main.run.level_goal()
+	main.game_state = "levelup"
+	main.resolve_t = 9.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _save("rl_levelup")
 
 	# 過關画面（持玉が目標に届いた場合）
 	main.held_balls = main.goal_tray + 12
