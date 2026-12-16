@@ -90,6 +90,9 @@ var debug := false
 var total_hits := 0
 var total_splits := 0
 var shot_paths: Array = []
+var show_path := true          # 是否顯示前幾次球路（P 鍵切換）
+var combo_lv := 0              # 目前連擊燃燒階級（10／20／30／50）
+var flame_tick := 0
 
 
 func _ready() -> void:
@@ -130,6 +133,7 @@ func start_run(school_id: String) -> void:
 func _start_level() -> void:
 	board.reset()
 	shot_paths.clear()
+	combo_lv = 0
 	_seed_base_pegs()
 	target = roundf(TARGET_BASE * pow(TARGET_GROW, float(level - 1)))
 	level_score = 0.0
@@ -167,6 +171,7 @@ func _begin_ball() -> void:
 		_recycle_hand()
 	_refill_hand()
 	score.begin_shot()
+	combo_lv = 0
 	state = "build"
 	state_t = 0.0
 	message = "第 %d 關　第 %d/%d 顆球　拖曳擺盤、滾輪／R 旋轉、右鍵丟棄" % [
@@ -385,7 +390,12 @@ func _update_fx(delta: float) -> void:
 		if float(q["t"]) >= float(q["life"]):
 			fx.remove_at(i)
 		else:
-			if String(q["k"]) != "ring":
+			var kind := String(q["k"])
+			if kind == "flame":
+				# 火焰往上飄一點，不受重力
+				q["p"] = (q["p"] as Vector2) + (q["v"] as Vector2) * delta
+				q["v"] = (q["v"] as Vector2) * (1.0 - 3.4 * delta)
+			elif kind != "ring":
 				q["p"] = (q["p"] as Vector2) + (q["v"] as Vector2) * delta
 				q["v"] = (q["v"] as Vector2) * (1.0 - 2.2 * delta) + Vector2(0, 210.0 * delta)
 		i -= 1
@@ -414,11 +424,104 @@ func _update_shake(delta: float) -> void:
 # =====================================================================
 # 彈珠回呼（由 ball_mgr 呼叫）
 # =====================================================================
+# =====================================================================
+# 球路預覽：把前幾顆球實際走過的路徑畫在盤面上（擺盤時用來預測走向）
+# =====================================================================
+func _draw_prev_paths(font: Font) -> void:
+	if not show_path or state == "select" or shot_paths.is_empty():
+		return
+	var n := shot_paths.size()
+	for k in range(0, mini(n, 3)):
+		var path: Array = shot_paths[n - 1 - k]
+		if path.size() < 3:
+			continue
+		var alpha: float = [0.52, 0.24, 0.12][k]
+		var col := Color(0.40, 0.86, 1.0, alpha)
+		if k == 0:
+			for i in range(1, path.size()):
+				draw_line(path[i - 1], path[i], col, 2.2)
+			# 沿路畫小箭頭，看得出流向
+			for i in range(6, path.size(), 6):
+				var a: Vector2 = path[i - 1]
+				var b: Vector2 = path[i]
+				var dir := (b - a).normalized()
+				if dir == Vector2.ZERO:
+					continue
+				var nrm := Vector2(-dir.y, dir.x) * 4.0
+				var tip := Color(0.72, 0.96, 1.0, alpha + 0.16)
+				draw_line(b, b - dir * 7.0 + nrm, tip, 1.5)
+				draw_line(b, b - dir * 7.0 - nrm, tip, 1.5)
+			draw_circle(path[0], 4.0, Color(0.5, 0.92, 1.0, alpha + 0.2))
+			draw_arc(path[path.size() - 1], 7.0, 0.0, TAU, 16, Color(0.5, 0.92, 1.0, alpha + 0.2), 1.6)
+		else:
+			for i in range(1, path.size()):
+				draw_line(path[i - 1], path[i], col, 1.2)
+	# 小標籤（只在有球路時出現）
+	var cap := "球路預覽：亮線＝上一顆　淡線＝更早前（P 開關）"
+	draw_string(font, Vector2(34, G.FY0 + 16.0), cap,
+		HORIZONTAL_ALIGNMENT_RIGHT, 618, 10, Color(0.62, 0.92, 1.0, 0.70))
+
+
+# =====================================================================
+# 連擊燃燒：10 連擊起球會著火，越連越旺
+# =====================================================================
+func combo_level() -> int:
+	var c: int = int(score.combo)
+	if c >= 50:
+		return 4
+	if c >= 30:
+		return 3
+	if c >= 20:
+		return 2
+	if c >= 10:
+		return 1
+	return 0
+
+
+func combo_fire_color(lv: int) -> Color:
+	match lv:
+		4:
+			return Color("#fff3b0")
+		3:
+			return Color("#ff3b30")
+		2:
+			return Color("#ff8a1f")
+		1:
+			return Color("#ffd166")
+	return Color("#7fd4ff")
+
+
+# 由 ball_mgr 每幾幀呼叫一次，在球身上噴火焰粒子
+func on_combo_flame(pos: Vector2, lv: int) -> void:
+	var col: Color = combo_fire_color(lv)
+	var off: Vector2 = Vector2(randf_range(-1.0, 1.0), randf_range(-0.3, 1.0)) * (G.BALL_R * 0.62)
+	_add_fx(pos + off, Vector2(randf_range(-38.0, 38.0), randf_range(-90.0, -34.0)),
+		0.26 + 0.06 * float(lv), col, 5.0 + 2.6 * float(lv), "flame")
+
+
+func _combo_milestone(pos: Vector2, lv: int) -> void:
+	var titles: Array = ["", "10 連擊・點火", "20 連擊・火舌", "30 連擊・烈焰", "50 連擊・火龍"]
+	var col: Color = combo_fire_color(lv)
+	_add_float(pos + Vector2(0, -34), titles[mini(lv, 4)], col, 17)
+	_add_fx(pos, Vector2.ZERO, 0.85, col, 86.0, "ring")
+	_add_fx(pos, Vector2.ZERO, 0.5, Color(1, 0.92, 0.66, 0.9), 46.0, "ring")
+	_add_shake(SHAKE_BIG * 1.25)
+
+
 func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -> void:
 	total_hits += 1
 	var col: Color = d["color"]
 	_add_fx(ball.position, ball.linear_velocity * 0.18, 0.26, col, 9.0, "pop")
+	# 火花：沿著球的反方向噴 3 顆，碰撞才看得出來
+	var back := -ball.linear_velocity.normalized()
+	for i in 3:
+		var jitter := Vector2(randf_range(-46.0, 46.0), randf_range(-58.0, 26.0))
+		_add_fx(ball.position, back * randf_range(34.0, 78.0) + jitter, 0.17, col, 3.2, "spark")
 	_add_float(ball.position, "+%d" % int(gain), col.lightened(0.25), 14)
+	var lv := combo_level()
+	if lv > combo_lv:
+		combo_lv = lv
+		_combo_milestone(ball.position, lv)
 	if gain >= 40.0:
 		_add_fx(ball.position, Vector2.ZERO, 0.42, C_WARM, 24.0, "ring")
 		_add_shake(SHAKE_BIG * 0.7)
@@ -487,6 +590,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_F1:
 				debug = not debug
+				return
+			KEY_P:
+				show_path = not show_path
+				message = "球路預覽：%s" % ("開" if show_path else "關")
+				message_t = 1.6
+				queue_redraw()
 				return
 			KEY_R:
 				if drag_idx >= 0 or move_idx >= 0:
@@ -814,6 +923,7 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), C_BG, true)
 	_draw_cabinet(font)
 	_draw_field()
+	_draw_prev_paths(font)
 	if state != "select":
 		_draw_parts(font)
 		_draw_landing(font)
@@ -1753,6 +1863,15 @@ class FxLayer extends Node2D:
 				"ring":
 					var grow := 1.0 - k
 					draw_arc(q["p"], float(q["s"]) * (0.22 + grow), 0.0, TAU, 30, col, 1.5 + 2.5 * k)
+				"spark":
+					var tail: Vector2 = (q["p"] as Vector2) - (q["v"] as Vector2) * 0.045
+					draw_line(q["p"], tail, Color(c.r, c.g, c.b, 0.75 * k), 1.6 + 1.4 * k)
+					draw_circle(q["p"], 2.0, Color(1, 1, 1, 0.8 * k))
+				"flame":
+					var rr := float(q["s"]) * (0.34 + 0.55 * k)
+					draw_circle(q["p"], rr * 1.7, Color(c.r, c.g, c.b, 0.18 * k))
+					draw_circle(q["p"], rr, Color(c.r, c.g, c.b, 0.55 * k))
+					draw_circle(q["p"], rr * 0.42, Color(1.0, 0.96, 0.78, 0.62 * k))
 				_:
 					draw_circle(q["p"], float(q["s"]) * (0.35 + 0.65 * k), Color(c.r, c.g, c.b, 0.5 * k))
 					draw_circle(q["p"], float(q["s"]) * 0.3, Color(1, 1, 1, 0.8 * k))

@@ -25,6 +25,7 @@ var host: Node2D = null
 var board = null
 var score = null
 var balls: Array = []
+var flame_tick := 0
 
 
 func setup(host_node: Node2D, board_node, score_mgr) -> void:
@@ -326,29 +327,84 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 
 
 # =====================================================================
-# 繪圖：拖尾
+# 繪圖：拖尾（連擊越高，拖尾越長越亮，還會著火）
 # =====================================================================
+func combo_tier() -> int:
+	var c: int = int(score.combo)
+	if c >= 50:
+		return 4
+	if c >= 30:
+		return 3
+	if c >= 20:
+		return 2
+	if c >= 10:
+		return 1
+	return 0
+
+
+func trail_color(tier: int) -> Color:
+	match tier:
+		4:
+			return Color("#fff3b0")
+		3:
+			return Color("#ff3b30")
+		2:
+			return Color("#ff8a1f")
+		1:
+			return Color("#ffd166")
+	return Color("#7fd4ff")
+
+
 func _draw() -> void:
+	var tier := combo_tier()
+	var col := trail_color(tier)
+	var now := Time.get_ticks_msec() / 1000.0
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
 		var trail: Array = b.get_meta("trail")
 		var n := trail.size()
-		for k in n:
-			var q: Vector2 = trail[k]
-			var f := float(k + 1) / float(n)
-			draw_circle(q, G.BALL_R * (0.35 + 0.5 * f), Color(0.55, 0.85, 1.0, 0.10 * f))
+		if n < 2:
+			continue
+		# 外層：寬而淡的拖尾光暈（連擊越高越粗）
+		for k in range(1, n):
+			var f := float(k) / float(n)
+			var wdt := G.BALL_R * (0.5 + 0.6 * f) * (1.0 + 0.45 * float(tier))
+			var a := (0.05 + 0.11 * f) * (1.0 + 0.30 * float(tier))
+			draw_line(trail[k - 1], trail[k], Color(col.r, col.g, col.b, a), wdt)
+		# 內層：細亮線
+		for k in range(1, n):
+			var f2 := float(k) / float(n)
+			draw_line(trail[k - 1], trail[k], Color(1, 1, 1, 0.08 + 0.16 * f2), 1.8 + 2.0 * f2)
+		# 著火：球身外一圈脈動光
+		if tier >= 1:
+			var pulse := 0.5 + 0.5 * sin(now * (5.0 + 2.6 * float(tier)))
+			draw_circle(b.position, G.BALL_R * (1.3 + 0.4 * pulse) * (1.0 + 0.3 * float(tier)),
+				Color(col.r, col.g, col.b, 0.10 + 0.12 * pulse))
+			draw_arc(b.position, G.BALL_R * (1.15 + 0.2 * pulse), 0.0, TAU, 20,
+				Color(col.r, col.g, col.b, 0.45 + 0.3 * pulse), 2.0)
 
 
 func _process(_delta: float) -> void:
+	var tier := combo_tier()
+	var max_len := 10 + tier * 9
+	flame_tick += 1
+	var spawn := tier >= 1 and flame_tick % maxi(1, 4 - mini(tier, 3)) == 0
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
 		var trail: Array = b.get_meta("trail")
 		trail.append(b.position)
-		if trail.size() > 10:
+		while trail.size() > max_len:
 			trail.remove_at(0)
 		b.set_meta("trail", trail)
+		if spawn and host != null and host.has_method("on_combo_flame"):
+			host.on_combo_flame(b.position, tier)
+			# 拖尾後段也冒火，讓整條尾跡燒起來
+			if trail.size() > 6:
+				host.on_combo_flame(Vector2(trail[trail.size() - 5]), tier)
+			if trail.size() > 14 and tier >= 2:
+				host.on_combo_flame(Vector2(trail[trail.size() - 13]), tier)
 	queue_redraw()
 
 

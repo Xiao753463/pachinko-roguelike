@@ -76,6 +76,21 @@ func _ready() -> void:
 	await _frames(4)
 	await _save("v4_6_settle")
 
+	# 球路預覽：打完一顆球後，盤面會留著它走過的路徑
+	game.show_path = true
+	game.auto_build(4)
+	await _frames(6)
+	await _save("v4_9_path")
+
+	# 高連擊燃燒：直接把 combo 拉到 32 再發一顆，展示火焰拖尾
+	game.score.combo = 32
+	game.combo_lv = 2
+	game.fire()
+	await _frames(6)
+	await _physics(95)
+	await _save("v4_10_combo")
+	await _physics(260)
+
 	game._open_reward()
 	await _frames(4)
 	await _save("v4_7_reward")
