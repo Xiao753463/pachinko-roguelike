@@ -104,14 +104,22 @@ func _ready() -> void:
 	await _frames(6)
 	await _save("v4_9_path")
 
-	# 高連擊燃燒：直接把 combo 拉到 32 再發一顆，展示火焰拖尾
+	# 高連擊燃燒：把 combo 拉到 32，直接放一顆球在盤面中段跑（純視覺展示火焰拖尾）
+	var guard := 0
+	while game.state != "build" and guard < 900:
+		await get_tree().physics_frame
+		guard += 1
+	game.auto_build(2)
 	game.score.combo = 32
 	game.combo_lv = 2
-	game.fire()
-	await _frames(6)
-	await _physics(95)
+	game.state = "flying"
+	game.state_t = 0.0
+	var demo_ball = game.balls.spawn(Vector2(300, 330), Vector2(-260, 90))
+	await _frames(2)
+	await _physics(22)
 	await _save("v4_10_combo")
-	await _physics(260)
+	if demo_ball != null and is_instance_valid(demo_ball):
+		demo_ball.queue_free()
 
 	game._open_reward()
 	await _frames(4)
