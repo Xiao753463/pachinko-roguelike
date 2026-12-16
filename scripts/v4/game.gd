@@ -430,36 +430,28 @@ func _update_shake(delta: float) -> void:
 func _draw_prev_paths(font: Font) -> void:
 	if not show_path or state == "select" or shot_paths.is_empty():
 		return
-	var n := shot_paths.size()
-	for k in range(0, mini(n, 3)):
-		var path: Array = shot_paths[n - 1 - k]
-		if path.size() < 3:
+	var path: Array = shot_paths[shot_paths.size() - 1]
+	if path.size() < 3:
+		return
+	var col := Color(0.40, 0.86, 1.0, 0.55)
+	for i in range(1, path.size()):
+		draw_line(path[i - 1], path[i], col, 2.4)
+	# 沿路畫小箭頭，看得出流向
+	for i in range(6, path.size(), 6):
+		var a: Vector2 = path[i - 1]
+		var b: Vector2 = path[i]
+		var dir := (b - a).normalized()
+		if dir == Vector2.ZERO:
 			continue
-		var alpha: float = [0.52, 0.24, 0.12][k]
-		var col := Color(0.40, 0.86, 1.0, alpha)
-		if k == 0:
-			for i in range(1, path.size()):
-				draw_line(path[i - 1], path[i], col, 2.2)
-			# 沿路畫小箭頭，看得出流向
-			for i in range(6, path.size(), 6):
-				var a: Vector2 = path[i - 1]
-				var b: Vector2 = path[i]
-				var dir := (b - a).normalized()
-				if dir == Vector2.ZERO:
-					continue
-				var nrm := Vector2(-dir.y, dir.x) * 4.0
-				var tip := Color(0.72, 0.96, 1.0, alpha + 0.16)
-				draw_line(b, b - dir * 7.0 + nrm, tip, 1.5)
-				draw_line(b, b - dir * 7.0 - nrm, tip, 1.5)
-			draw_circle(path[0], 4.0, Color(0.5, 0.92, 1.0, alpha + 0.2))
-			draw_arc(path[path.size() - 1], 7.0, 0.0, TAU, 16, Color(0.5, 0.92, 1.0, alpha + 0.2), 1.6)
-		else:
-			for i in range(1, path.size()):
-				draw_line(path[i - 1], path[i], col, 1.2)
+		var nrm := Vector2(-dir.y, dir.x) * 4.0
+		var tip := Color(0.72, 0.96, 1.0, 0.7)
+		draw_line(b, b - dir * 7.0 + nrm, tip, 1.5)
+		draw_line(b, b - dir * 7.0 - nrm, tip, 1.5)
+	draw_circle(path[0], 4.0, Color(0.5, 0.92, 1.0, 0.75))
+	draw_arc(path[path.size() - 1], 7.0, 0.0, TAU, 16, Color(0.5, 0.92, 1.0, 0.75), 1.6)
 	# 小標籤（只在有球路時出現）
-	var cap := "球路預覽：亮線＝上一顆　淡線＝更早前（P 開關）"
-	draw_string(font, Vector2(34, G.FY0 + 16.0), cap,
-		HORIZONTAL_ALIGNMENT_RIGHT, 618, 10, Color(0.62, 0.92, 1.0, 0.70))
+	draw_string(font, Vector2(34, G.FY0 + 16.0), "球路預覽：上一顆球的路徑（P 開關）",
+		HORIZONTAL_ALIGNMENT_RIGHT, 560, 10, Color(0.62, 0.92, 1.0, 0.70))
 
 
 # =====================================================================
@@ -846,9 +838,8 @@ func _reward_rect(i: int) -> Rect2:
 func on_ball_path(path: Array) -> void:
 	if path.size() < 4:
 		return
+	shot_paths.clear()
 	shot_paths.append(path.duplicate())
-	if shot_paths.size() > 4:
-		shot_paths.remove_at(0)
 
 
 # 測試用 AI：先沿著上一顆球實際走過的路線擺零件，沒有球路資料才用中央偏下的經驗位置
@@ -1286,9 +1277,9 @@ func _draw_rail(font: Font) -> void:
 	for i in range(seg, -1, -1):
 		var a2 := a0 + (0.0 - a0) * float(i) / float(seg)
 		band_pts.append(ctr + Vector2(cos(a2), sin(a2)) * (G.RAIL_R_OUT - 1.0))
-	draw_colored_polygon(band_pts, Color("#101d2a"))
+	draw_colored_polygon(band_pts, Color(0.055, 0.10, 0.15, 0.90))
 	draw_rect(Rect2(ctr.x + G.RAIL_R_IN, G.ARC_CY - 2.0, band, 904.0 - G.ARC_CY),
-		Color("#101d2a"), true)
+		Color(0.055, 0.10, 0.15, 0.90), true)
 	var steps_arc := 14
 	var prev_o := ctr + Vector2(cos(a0), sin(a0)) * (G.RAIL_R_OUT - 1.0)
 	var prev_i := ctr + Vector2(cos(a0), sin(a0)) * (G.RAIL_R_IN + 1.0)
@@ -1322,10 +1313,10 @@ func _draw_rail(font: Font) -> void:
 	var knob := Color("#9fb6cc")
 	if state == "aim":
 		knob = Color("#ffd166").lerp(Color("#ff5f5f"), clampf(pull, 0.0, 1.0))
-	draw_circle(Vector2(G.RAIL_CH_X, ky), 14.0, Color("#0b1220"))
-	draw_circle(Vector2(G.RAIL_CH_X, ky), 12.0, knob)
-	draw_circle(Vector2(G.RAIL_CH_X - 3.0, ky - 3.0), 4.0, Color(1, 1, 1, 0.55))
-	draw_arc(Vector2(G.RAIL_CH_X, ky), 15.0, 0.0, TAU, 20,
+	draw_circle(Vector2(G.RAIL_CH_X, ky), 21.0, Color("#0b1220"))
+	draw_circle(Vector2(G.RAIL_CH_X, ky), 18.0, knob)
+	draw_circle(Vector2(G.RAIL_CH_X - 5.0, ky - 5.0), 6.0, Color(1, 1, 1, 0.55))
+	draw_arc(Vector2(G.RAIL_CH_X, ky), 22.0, 0.0, TAU, 22,
 		Color(knob.r, knob.g, knob.b, 0.7 if state == "aim" else 0.25), 1.5)
 	# 力道錶（拉把旁邊）
 	if state == "aim":
@@ -1337,7 +1328,7 @@ func _draw_rail(font: Font) -> void:
 		draw_rect(Rect2(gx + 1.0, 860.0 - h, 5.0, h), pc, true)
 		_ctext(font, gx + 3.5, 758.0, "%d" % int(round(pull * 100.0)), 10, pc)
 	else:
-		draw_circle(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.55, Color("#dbe7f5"))
+		draw_circle(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, Color("#dbe7f5"))
 	_ctext(font, G.RAIL_CH_X, 946.0, "拉把", 9, C_DIMMER)
 
 

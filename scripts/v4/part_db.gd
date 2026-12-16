@@ -27,35 +27,35 @@ const PARTS := {
 	# ---------------- 中層：碰撞區 ----------------
 	"peg": {
 		"name": "釘子", "tag": "釘", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 11.5, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "", "p": 1.0,
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "", "p": 1.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#cfe0f2"),
 		"desc": "基本釘。撞一次 +5 分、連擊 +1。鋪得越密，彈珠撞得越多。",
 	},
 	"peg_big": {
 		"name": "大釘", "tag": "大", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.85, "pts": 11, "combo": 1, "eff": "", "p": 1.0,
+		"r": 27.0, "bounce": 0.85, "pts": 11, "combo": 1, "eff": "", "p": 1.0,
 		"rarity": "common", "cost": 60,
 		"color": Color("#b9cde3"),
 		"desc": "又粗又彈。+11 分，反彈強，球路容易亂跳。",
 	},
 	"spring": {
 		"name": "彈力桿", "tag": "彈", "layer": 1, "w": 2, "h": 1, "shape": "bar",
-		"bar_r": 17.0, "r": 0.0, "bounce": 1.35, "pts": 10, "combo": 1, "eff": "", "p": 1.0,
+		"bar_r": 19.0, "r": 0.0, "bounce": 1.35, "pts": 10, "combo": 1, "eff": "", "p": 1.0,
 		"rarity": "common", "cost": 70,
 		"color": Color("#ff9f6b"),
 		"desc": "2 格長的彈力桿。+10 分，撞到會被彈很遠，用來把球送進指定區域。",
 	},
 	"rotor": {
 		"name": "旋轉葉片", "tag": "旋", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
-		"bar_r": 14.0, "r": 0.0, "bounce": 0.52, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.52, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
 		"rarity": "rare", "cost": 160,
 		"color": Color("#7fd4ff"),
 		"desc": "3 格長的葉片會持續旋轉（可轉 90° 放直的）。撞到時連擊 +2，還會把球往切線方向甩出去。",
 	},
 	"mult_peg": {
 		"name": "倍率釘", "tag": "倍", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 39.0, "bounce": 0.55, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
+		"r": 40.0, "bounce": 0.55, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
 		"mult_step": 1.18,
 		"rarity": "rare", "cost": 180,
 		"color": Color("#ffd166"),
@@ -63,14 +63,14 @@ const PARTS := {
 	},
 	"gold_peg": {
 		"name": "黃金桿", "tag": "金", "layer": 1, "w": 2, "h": 1, "shape": "bar",
-		"bar_r": 16.0, "r": 0.0, "bounce": 0.62, "pts": 16, "combo": 1, "eff": "", "p": 1.0,
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.62, "pts": 16, "combo": 1, "eff": "", "p": 1.0,
 		"rarity": "epic", "cost": 220,
 		"color": Color("#ffe066"),
 		"desc": "一次 +16 分。橫著擺在球路交會處，一顆球可以撞好幾次。",
 	},
 	"combo_peg": {
 		"name": "連擊太陽", "tag": "連", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 37.0, "bounce": 0.7, "pts": 5, "combo": 3, "eff": "", "p": 1.0,
+		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 3, "eff": "", "p": 1.0,
 		"rarity": "rare", "cost": 150,
 		"color": Color("#ff8fb1"),
 		"desc": "2×2 的太陽徽章。一撞連擊 +3。連擊倍率是全局的，越早撞到越划算。",
@@ -127,7 +127,7 @@ const PARTS := {
 	# ---------------- 上層：輔助場 ----------------
 	"magnet": {
 		"name": "磁鐵", "tag": "磁", "layer": 2, "w": 3, "h": 3, "shape": "field",
-		"r": 112.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "magnet", "p": 1500.0,
+		"r": 118.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "magnet", "p": 1500.0,
 		"rarity": "rare", "cost": 200,
 		"color": Color("#ff6b9d"),
 		"desc": "3×3 的大引力場：附近彈珠會被持續吸過來，整條球路都會被拉彎。",
