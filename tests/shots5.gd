@@ -55,8 +55,9 @@ func _ready() -> void:
 	await _save("v4_7_reward")
 
 	game.level = 3
-	game.level_scores = [2410, 3120, 2680]
-	game.ball_scores = [820, 640, 310, 1010, 617]
+	game.target = 3342.0
+	game.level_scores = [2710, 3055, 3241]
+	game.ball_scores = [820, 640, 310, 1010, 461]
 	game.level_score = 3241
 	game.state = "over"
 	await _frames(4)

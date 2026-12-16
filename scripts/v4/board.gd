@@ -203,7 +203,8 @@ func _spawn_body(idx: int) -> void:
 	var p: Dictionary = parts[idx]
 	var d: Dictionary = DB.def(String(p["id"]))
 	var ctr := center_of(p)
-	if String(d["shape"]) == "rotor":
+	var shape := String(d["shape"])
+	if shape == "rotor":
 		var rb := AnimatableBody2D.new()
 		rb.position = ctr
 		rb.sync_to_physics = true
@@ -213,14 +214,13 @@ func _spawn_body(idx: int) -> void:
 		rb.physics_material_override = mat
 		rb.collision_layer = 2
 		rb.collision_mask = 0
-		for k in 3:
-			var cs := CollisionShape2D.new()
-			var cap := CapsuleShape2D.new()
-			cap.radius = 4.0
-			cap.height = 42.0
-			cs.shape = cap
-			cs.rotation = float(k) * PI / 3.0
-			rb.add_child(cs)
+		var csr := CollisionShape2D.new()
+		var capr := CapsuleShape2D.new()
+		capr.radius = float(d.get("bar_r", 9.0))
+		capr.height = _bar_len(p, capr.radius)
+		csr.shape = capr
+		csr.rotation = _bar_rot(p)
+		rb.add_child(csr)
 		rb.set_meta("pi", idx)
 		add_child(rb)
 		bodies[idx] = rb
@@ -233,15 +233,32 @@ func _spawn_body(idx: int) -> void:
 	mat2.friction = 0.04
 	sb.physics_material_override = mat2
 	var cs2 := CollisionShape2D.new()
-	var circle := CircleShape2D.new()
-	circle.radius = float(d["r"])
-	cs2.shape = circle
+	if shape == "bar":
+		var cap := CapsuleShape2D.new()
+		cap.radius = float(d.get("bar_r", 11.0))
+		cap.height = _bar_len(p, cap.radius)
+		cs2.shape = cap
+		cs2.rotation = _bar_rot(p)
+	else:
+		var circle := CircleShape2D.new()
+		circle.radius = float(d["r"])
+		cs2.shape = circle
 	sb.add_child(cs2)
 	sb.collision_layer = 2
 	sb.collision_mask = 0
 	sb.set_meta("pi", idx)
 	add_child(sb)
 	bodies[idx] = sb
+
+
+# 桿狀零件的碰撞長度（幾乎吃滿佔用的格子）與方向
+func _bar_len(p: Dictionary, radius: float) -> float:
+	var long := float(maxi(int(p["cw"]), int(p["ch"])) - 1) * G.CELL + G.CELL * 0.72
+	return maxf(2.0 * radius + 4.0, long)
+
+
+func _bar_rot(p: Dictionary) -> float:
+	return 0.0 if int(p["ch"]) >= int(p["cw"]) else PI * 0.5
 
 
 func _physics_process(delta: float) -> void:
@@ -320,6 +337,11 @@ func _build_frame() -> void:
 		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, 0.40)                                  # 左牆
 	_wall(Vector2(G.FX1 + 2.0, (380.0 + G.LAND_Y) * 0.5),
 		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, 0.40)                                  # 右牆（留在弧線出口以下）
+	# 右上角導流板：分段做出來，避免膠囊兩端過長伸進發射軌道
+	var gp := [Vector2(G.FX1 - 3.0, 418.0), Vector2(G.FX1 - 25.0, 470.0),
+		Vector2(G.FX1 - 53.0, 510.0), Vector2(G.FX1 - 69.0, 540.0)]
+	for i in gp.size() - 1:
+		_wall(gp[i], gp[i + 1], 4.0, 0.45)
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + 902.0) * 0.5),
 		Vector2(G.ARC_CX + G.RAIL_R_IN, 902.0), 3.5, 0.18)                          # 通道內牆
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + 906.0) * 0.5),

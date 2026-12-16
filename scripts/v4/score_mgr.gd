@@ -13,7 +13,7 @@ extends RefCounted
 
 const HIT_SCALE := 2.0
 const COMBO_STEP := 0.05
-const COMBO_CAP := 3.2
+const COMBO_CAP := 2.6
 const BALL_MULT_CAP := 5.0
 const MACHINE_CAP := 2.5
 
