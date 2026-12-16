@@ -1,0 +1,70 @@
+extends RefCounted
+
+# =====================================================================
+# ScoreManager：連擊、彈珠倍率、機台倍率、事件紀錄
+#
+# 計分公式（可調）：
+#   單次碰撞 = 零件點數 × 聚光燈加成 × 連擊倍率 × HIT_SCALE
+#   落地     = (這顆球的碰撞總和 + 24×(1+0.05×碰撞次數) + 洞口點數)
+#              × 彈珠倍率(倍率釘, ≤8) × 洞口倍率 × 機台倍率(≤2.5)
+#
+# 防止倍率爆炸：連擊倍率上限、倍率釘上限、同一零件對同一顆球只觸發一次。
+# =====================================================================
+
+const HIT_SCALE := 2.0
+const COMBO_STEP := 0.05
+const COMBO_CAP := 3.2
+const BALL_MULT_CAP := 5.0
+const MACHINE_CAP := 2.5
+
+# 每「投」（含所有分裂球）最多計算的碰撞次數，避免分裂流無限滾分
+const SHOT_HIT_CAP := 96
+
+var combo := 0
+var combo_best := 0
+var ball_mult := 1.0
+var machine_mult := 1.0
+var shot_total := 0.0
+var hits_total := 0
+var events: Array = []
+
+
+func begin_shot() -> void:
+	combo = 0
+	ball_mult = 1.0
+	shot_total = 0.0
+	hits_total = 0
+	events.clear()
+
+
+func combo_mul() -> float:
+	return minf(COMBO_CAP, 1.0 + COMBO_STEP * float(combo))
+
+
+func add_combo(n: int) -> void:
+	combo += n
+	combo_best = maxi(combo_best, combo)
+
+
+func hit(p: Dictionary, d: Dictionary) -> float:
+	var gain := roundf(float(d["pts"]) * float(p["boost"]) * combo_mul() * HIT_SCALE)
+	hits_total += 1
+	add_combo(int(d["combo"]))
+	if events.size() < 400:
+		events.append({"id": String(p["id"]), "gain": gain, "combo": combo})
+	return gain
+
+
+func reset_run() -> void:
+	combo = 0
+	combo_best = 0
+	ball_mult = 1.0
+	machine_mult = 1.0
+	shot_total = 0.0
+	hits_total = 0
+	events.clear()
+
+
+# 碰撞計分是否已達本投上限
+func hits_capped() -> bool:
+	return hits_total >= SHOT_HIT_CAP

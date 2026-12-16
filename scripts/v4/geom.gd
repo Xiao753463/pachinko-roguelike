@@ -1,0 +1,45 @@
+extends RefCounted
+
+# 機台幾何：所有模組共用一份，畫圖與物理才不會各算各的。
+# 盤面 15×19 格、格寬 610/15；發射器在機台最右側的獨立軌道，不佔建造區。
+
+const VIEW_W := 720.0
+const VIEW_H := 1280.0
+
+const FX0 := 55.0
+const FY0 := 150.0
+const COLS := 15
+const ROWS := 19
+const CELL := 610.0 / 15.0
+const FX1 := FX0 + COLS * CELL          # 665
+const FIELD_BOTTOM := FY0 + ROWS * CELL # 923.3
+
+const LAND_Y := 936.0
+const LAND_H := 38.0
+const LAND_CELLS := 10
+
+const BALL_R := 10.0
+const BALL_GRAVITY := 0.82
+
+# --- 發射軌道（右側，x 668..708） ---
+const RAIL_CH_X := 688.0
+const RAIL_R_IN := 10.0
+const RAIL_R_OUT := 50.0
+const ARC_CX := 658.0
+const ARC_CY := 330.0
+const ARC_DEG := 100.0
+const LAUNCH_Y := 888.0
+const LAUNCH_SPEED := 1600.0
+
+# 右上角被 100° 圓弧佔用的格子（不能蓋零件）
+const ARC_BLOCK_COLS := 1
+const ARC_BLOCK_ROWS := 6
+
+
+static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:
+	return Rect2(FX0 + float(cx) * CELL, FY0 + float(cy) * CELL,
+		float(w) * CELL, float(h) * CELL)
+
+
+static func cell_center(cx: float, cy: float, w: float, h: float) -> Vector2:
+	return Vector2(FX0 + (cx + w * 0.5) * CELL, FY0 + (cy + h * 0.5) * CELL)

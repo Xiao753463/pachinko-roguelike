@@ -1,0 +1,300 @@
+extends Node2D
+
+# =====================================================================
+# BallManager：彈珠生命週期、碰撞事件、上層場效果、停止判定、落地結算
+#
+# 一顆「發射的球」可以分裂成多顆分身，但全部算在同一顆球的分數裡，
+# 所以傷害/分數累積在 ball 的 meta（hits / raw / used）上，
+# 倍率與連擊則放在 ScoreManager（同一投共用）。
+# =====================================================================
+
+const DB = preload("res://scripts/v4/part_db.gd")
+const G = preload("res://scripts/v4/geom.gd")
+const SC = preload("res://scripts/v4/score_mgr.gd")
+
+const MAX_BALLS := 6
+const MAX_R := 17.0
+const LIFE := 10.0
+const HITS_CAP := 70
+const IDLE_LIMIT := 0.6
+const IDLE_SPEED := 14.0
+const MAX_NUDGE := 4
+const HIT_COOLDOWN_MS := 110
+
+var host: Node2D = null
+var board = null
+var score = null
+var balls: Array = []
+
+
+func setup(host_node: Node2D, board_node, score_mgr) -> void:
+	host = host_node
+	board = board_node
+	score = score_mgr
+
+
+# =====================================================================
+# 生成 / 清除
+# =====================================================================
+func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
+		splits: int = 0, used: Dictionary = {}) -> RigidBody2D:
+	if balls.size() >= MAX_BALLS:
+		return null
+	var ball := RigidBody2D.new()
+	ball.position = pos
+	ball.mass = 0.8
+	ball.linear_damp = 0.02
+	ball.angular_damp = 0.06
+	ball.gravity_scale = G.BALL_GRAVITY
+	ball.continuous_cd = RigidBody2D.CCD_MODE_CAST_SHAPE
+	ball.collision_layer = 1
+	ball.collision_mask = 2
+	ball.contact_monitor = true
+	ball.max_contacts_reported = 6
+	var cs := CollisionShape2D.new()
+	var c := CircleShape2D.new()
+	c.radius = G.BALL_R
+	cs.shape = c
+	ball.add_child(cs)
+	var vis := BallVisual.new()
+	vis.radius = G.BALL_R
+	vis.tint = tint
+	ball.add_child(vis)
+	ball.set_meta("hits", 0)
+	ball.set_meta("raw", 0.0)
+	ball.set_meta("splits", splits)
+	ball.set_meta("used", used)
+	ball.set_meta("field_used", {})
+	ball.set_meta("life", 0.0)
+	ball.set_meta("idle", 0.0)
+	ball.set_meta("nudge", 0)
+	ball.set_meta("last_hit", {})
+	ball.set_meta("trail", [])
+	ball.set_meta("settled", false)
+	ball.linear_velocity = vel
+	# 固定發射：首球不給隨機自旋，確保每次發射軌跡一致（可重現）
+	ball.angular_velocity = 0.0 if splits == 0 else randf_range(-3.5, 3.5)
+	ball.body_entered.connect(_on_body.bind(ball))
+	add_child(ball)
+	balls.append(ball)
+	return ball
+
+
+func clear_all() -> void:
+	for b in balls:
+		if is_instance_valid(b):
+			b.queue_free()
+	balls.clear()
+	queue_redraw()
+
+
+func alive_count() -> int:
+	var n := 0
+	for b in balls:
+		if is_instance_valid(b):
+			n += 1
+	return n
+
+
+# =====================================================================
+# 每物理幀：磁力、場效果、卡球救援、落地判定
+# =====================================================================
+func _physics_process(delta: float) -> void:
+	var fields: Array = board.fields()
+	var i := balls.size() - 1
+	while i >= 0:
+		var b = balls[i]
+		if not is_instance_valid(b):
+			balls.remove_at(i)
+			i -= 1
+			continue
+		_apply_fields(b, fields)
+		var t := float(b.get_meta("life")) + delta
+		b.set_meta("life", t)
+		if b.position.y >= G.LAND_Y - G.BALL_R:
+			_settle(b, "洞口")
+		elif t > LIFE or b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
+				or b.position.y > G.VIEW_H + 40.0:
+			_settle(b, "出界")
+		elif b.linear_velocity.length() < IDLE_SPEED:
+			var idle := float(b.get_meta("idle")) + delta
+			b.set_meta("idle", idle)
+			if idle > IDLE_LIMIT:
+				b.set_meta("idle", 0.0)
+				var n := int(b.get_meta("nudge")) + 1
+				b.set_meta("nudge", n)
+				if n > MAX_NUDGE:
+					_settle(b, "停止")
+				else:
+					b.linear_velocity += Vector2(randf_range(-210, 210), -230.0)
+					if host.has_method("on_ball_nudge"):
+						host.on_ball_nudge(b)
+		else:
+			b.set_meta("idle", 0.0)
+		i -= 1
+	queue_redraw()
+
+
+func _apply_fields(b: RigidBody2D, fields: Array) -> void:
+	for f in fields:
+		var d: Dictionary = DB.def(String(f["id"]))
+		var ctr: Vector2 = board.center_of(f)
+		var rad := float(d["r"])
+		var dist := b.position.distance_to(ctr)
+		var eff := String(d["eff"])
+		if eff == "magnet":
+			if dist < rad and dist > 8.0:
+				var pull := float(d["p"]) * (1.0 - dist / rad)
+				b.apply_central_force((ctr - b.position).normalized() * pull)
+			continue
+		if dist >= rad:
+			continue
+		var used: Dictionary = b.get_meta("field_used")
+		var fi := int(f["idx"])
+		if used.has(fi):
+			continue
+		used[fi] = true
+		b.set_meta("field_used", used)
+		if eff == "accel":
+			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0)
+			score.add_combo(2)
+		elif eff == "decel":
+			b.linear_velocity *= 0.62
+		if host.has_method("on_field_trigger"):
+			host.on_field_trigger(b, ctr, d)
+
+
+# =====================================================================
+# 碰撞
+# =====================================================================
+func _on_body(other: Node, ball: RigidBody2D) -> void:
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
+		return
+	if not other.has_meta("pi"):
+		return
+	var idx := int(other.get_meta("pi"))
+	if idx < 0 or idx >= board.parts.size():
+		return
+	var p: Dictionary = board.parts[idx]
+	if not board.alive(p) or int(p["layer"]) != DB.L_MID:
+		return
+	var now := Time.get_ticks_msec()
+	var last: Dictionary = ball.get_meta("last_hit")
+	if last.has(idx) and now - int(last[idx]) < HIT_COOLDOWN_MS:
+		return
+	last[idx] = now
+	ball.set_meta("last_hit", last)
+
+	if int(ball.get_meta("hits")) >= HITS_CAP:
+		return  # 防爆：同一顆球最多計算 70 次碰撞
+	if score.hits_capped():
+		return  # 防爆：本投（含分裂球）碰撞次數上限
+
+	var d: Dictionary = DB.def(String(p["id"]))
+	var gain: float = score.hit(p, d)
+	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
+	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
+	if host.has_method("on_ball_hit"):
+		host.on_ball_hit(ball, p, d, gain)
+
+	var used: Dictionary = ball.get_meta("used")
+	if used.has(idx):
+		return
+	used[idx] = true
+	ball.set_meta("used", used)
+	if String(d["eff"]) == "mult":
+		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.4)))
+		if host.has_method("on_ball_mult"):
+			host.on_ball_mult(ball, score.ball_mult)
+	elif String(d["eff"]) == "split":
+		if randf() < float(d["p"]) and int(ball.get_meta("splits")) < 2:
+			# 物理回呼中不能直接新增節點，延後到下一幀
+			call_deferred("_split_late", ball)
+	elif String(d["eff"]) == "rotor":
+		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
+		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
+		ball.linear_velocity += tangent * 210.0 * spin
+
+
+func _split_late(src: RigidBody2D) -> void:
+	if not is_instance_valid(src) or bool(src.get_meta("settled")):
+		return
+	_split(src)
+
+
+func _split(src: RigidBody2D) -> void:
+	var used2: Dictionary = (src.get_meta("used") as Dictionary).duplicate()
+	var child := spawn(src.position + Vector2(randf_range(-8, 8), -2),
+		src.linear_velocity * 0.72 + Vector2(randf_range(-160, 160), randf_range(-40, 90)),
+		Color("#8ee6c8"), int(src.get_meta("splits")) + 1, used2)
+	if child == null:
+		return
+	if host.has_method("on_ball_split"):
+		host.on_ball_split(src, child)
+
+
+# =====================================================================
+# 結算
+# =====================================================================
+func _settle(ball: RigidBody2D, _reason: String) -> void:
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
+		return
+	ball.set_meta("settled", true)
+	var x := clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0)
+	var hits := int(ball.get_meta("hits"))
+	var raw := float(ball.get_meta("raw"))
+	var base := 24.0 * (1.0 + 0.05 * float(hits))
+	var pocket: Dictionary = board.pocket_at(x)
+	var extra := 0.0
+	var pmul := 1.0
+	if not pocket.is_empty():
+		var pd: Dictionary = DB.def(String(pocket["id"]))
+		extra = float(pd["pts"])
+		pmul = float(pd.get("pocket_mult", 1.0))
+	var total: float = (raw + base + extra) * score.ball_mult * pmul * score.machine_mult
+	if host != null and host.get("debug") == true:
+		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
+			[x, hits, raw, total, String(pocket.get("id", "none"))])
+	score.shot_total += total
+	balls.erase(ball)
+	if host.has_method("on_ball_landed"):
+		host.on_ball_landed(ball.position, total, pocket, pmul)
+	ball.queue_free()
+
+
+# =====================================================================
+# 繪圖：拖尾
+# =====================================================================
+func _draw() -> void:
+	for b in balls:
+		if not is_instance_valid(b):
+			continue
+		var trail: Array = b.get_meta("trail")
+		var n := trail.size()
+		for k in n:
+			var q: Vector2 = trail[k]
+			var f := float(k + 1) / float(n)
+			draw_circle(q, G.BALL_R * (0.35 + 0.5 * f), Color(0.55, 0.85, 1.0, 0.10 * f))
+
+
+func _process(_delta: float) -> void:
+	for b in balls:
+		if not is_instance_valid(b):
+			continue
+		var trail: Array = b.get_meta("trail")
+		trail.append(b.position)
+		if trail.size() > 10:
+			trail.remove_at(0)
+		b.set_meta("trail", trail)
+	queue_redraw()
+
+
+class BallVisual extends Node2D:
+	var radius := 10.0
+	var tint := Color("#f2f7ff")
+
+	func _draw() -> void:
+		draw_circle(Vector2.ZERO, radius + 2.0, Color(tint.r, tint.g, tint.b, 0.12))
+		draw_circle(Vector2.ZERO, radius, tint)
+		draw_circle(Vector2(-radius * 0.3, -radius * 0.34), radius * 0.34, Color(1, 1, 1, 0.9))
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 24, Color(1, 1, 1, 0.35), 1.5)
