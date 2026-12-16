@@ -55,12 +55,11 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.collision_mask = 2
 	ball.contact_monitor = true
 	ball.max_contacts_reported = 6
-	# 大肥珠很悶：把物理材質的彈性吃掉（其餘球種用預設）
-	var bounce_override: float = float(bdef.get("bounce", 0.0))
-	if bounce_override < 0.0:
+	# 自訂物理彈性：大肥珠很悶、彈簧珠超彈
+	if bdef.has("mat_bounce"):
 		var pm := PhysicsMaterial.new()
-		pm.bounce = clampf(0.55 + bounce_override, 0.05, 0.95)
-		pm.friction = 0.25
+		pm.bounce = clampf(float(bdef["mat_bounce"]), 0.0, 1.05)
+		pm.friction = 0.12
 		ball.physics_material_override = pm
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
@@ -76,6 +75,8 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("btype", btype)
 	ball.set_meta("oil_last", Vector2(-999, -999))
 	ball.set_meta("web_used", false)
+	ball.set_meta("fuse_t", 0.0)
+	ball.set_meta("fuse_on", true)
 	ball.set_meta("hits", 0)
 	ball.set_meta("raw", 0.0)
 	ball.set_meta("splits", splits)
@@ -155,8 +156,11 @@ func _physics_process(delta: float) -> void:
 			continue
 		_apply_fields(b, fields)
 		_apply_oil(b)
+		_apply_ember(b)
+		_type_step(b, delta)
 		_track_path(b)
 		_drop_oil(b)
+		_drop_ember(b)
 		var br := float(b.get_meta("br"))
 		var t := float(b.get_meta("life")) + delta
 		b.set_meta("life", t)
@@ -291,6 +295,58 @@ func _apply_oil(b: RigidBody2D) -> void:
 		return
 
 
+# 火焰珠：沿路留火痕，別的球壓到 +2 連擊＋加速；火痕踩過就消失
+func _drop_ember(b: RigidBody2D) -> void:
+	if String(b.get_meta("btype")) != BDB.EMBER:
+		return
+	var last: Vector2 = b.get_meta("oil_last")
+	if b.position.distance_to(last) < 42.0:
+		return
+	b.set_meta("oil_last", b.position)
+	if host.has_method("add_ember"):
+		host.add_ember(b.position)
+
+
+func _apply_ember(b: RigidBody2D) -> void:
+	if String(b.get_meta("btype")) == BDB.EMBER:
+		return
+	var raw = host.get("ember_marks")
+	if not (raw is Array):
+		return
+	var marks: Array = raw
+	if marks.size() == 0:
+		return
+	var br := float(b.get_meta("br"))
+	for m in marks:
+		if bool(m.get("used", false)):
+			continue
+		if b.position.distance_to(m["p"]) > br + 16.0:
+			continue
+		m["used"] = true
+		b.linear_velocity *= 1.12
+		score.add_combo(2)
+		if host.has_method("on_ember_hit"):
+			host.on_ember_hit(b, m["p"])
+		return
+
+
+# 逐球種的每幀行為（目前只有炸藥珠的引信）
+func _type_step(b: RigidBody2D, delta: float) -> void:
+	if String(b.get_meta("btype")) != BDB.FUSE:
+		return
+	if not bool(b.get_meta("fuse_on")):
+		return
+	var ft := float(b.get_meta("fuse_t")) + delta
+	b.set_meta("fuse_t", ft)
+	if ft < 1.6:
+		return
+	b.set_meta("fuse_on", false)
+	b.linear_velocity = Vector2(randf_range(-360.0, 360.0), randf_range(-900.0, -560.0))
+	score.add_combo(2)
+	if host.has_method("on_fuse_burst"):
+		host.on_fuse_burst(b.position)
+
+
 
 # =====================================================================
 # 碰撞
@@ -335,11 +391,41 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		return  # 防爆：本投（含分裂球）碰撞次數上限
 
 	var d: Dictionary = DB.def(String(p["id"]))
-	var gain: float = score.hit(p, d)
+	var bt := String(ball.get_meta("btype"))
+	var gain: float = score.hit(p, d) * BDB.gain_mul(bt)
 	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
 	if host.has_method("on_ball_hit"):
 		host.on_ball_hit(ball, p, d, gain)
+
+	# 球種的每碰撞行為（不只觸發一次，每次撞擊都算）
+	if bt == BDB.HIVE:
+		if randf() < float(BDB.def(bt).get("split_p", 0.45)) and int(ball.get_meta("splits")) < 2:
+			call_deferred("_split_late", ball)
+	elif bt == BDB.RUBBER:
+		var nd: Vector2 = ball.position - board.center_of(p)
+		if nd.length() < 4.0:
+			nd = Vector2(0.0, -1.0)
+		ball.linear_velocity += nd.normalized() * 195.0
+	elif bt == BDB.MULT:
+		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * 1.06)
+		if host.has_method("on_ball_mult"):
+			host.on_ball_mult(ball, score.ball_mult)
+	elif bt == BDB.LUCKY:
+		if randf() < 0.10:
+			var roll := randf()
+			if roll < 0.4:
+				ball.set_meta("raw", float(ball.get_meta("raw")) + 60.0)
+				if host.has_method("on_lucky"):
+					host.on_lucky(ball, "+60 分", Color("#b9ff9e"))
+			elif roll < 0.75:
+				score.add_combo(3)
+				if host.has_method("on_lucky"):
+					host.on_lucky(ball, "+3 連擊", Color("#ffd166"))
+			else:
+				score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * 1.05)
+				if host.has_method("on_lucky"):
+					host.on_lucky(ball, "倍率 ×1.05", Color("#8ee6c8"))
 
 	var used: Dictionary = ball.get_meta("used")
 	if used.has(idx):
@@ -446,7 +532,7 @@ func live_spider() -> RigidBody2D:
 		if bool(b.get_meta("settled")) or bool(b.get_meta("web_used")):
 			continue
 		# 還在軌道導引階段（球是凍住的）不算，避免白白浪費一次射絲
-		if (b.get_meta("gpath") as Array).size() > 0:
+		if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
 			continue
 		return b
 	return null
@@ -489,6 +575,8 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 		extra = float(pd["pts"])
 		pmul = float(pd.get("pocket_mult", 1.0))
 	var total: float = (raw + base + extra) * score.ball_mult * pmul * score.machine_mult
+	# 球種的落地倍率（金幣珠 ×2）
+	total *= BDB.settle_mul(String(ball.get_meta("btype")))
 	# 分裂出來的分身只算 55%，避免分裂流滾出離譜分數
 	total *= pow(0.45, float(int(ball.get_meta("splits"))))
 	var peff := ""
@@ -630,3 +718,31 @@ class BallVisual extends Node2D:
 		elif btype == "fat":
 			# 肥珠：兩層同心暗環，看起來厚實
 			draw_arc(Vector2.ZERO, radius * 0.72, 0.0, TAU, 18, Color(0.75, 0.35, 0.5, 0.35), 3.0)
+		elif btype == "ember":
+			draw_circle(Vector2.ZERO, radius + 9.0, Color(1.0, 0.45, 0.16, 0.20))
+			draw_arc(Vector2.ZERO, radius + 4.0, 0.0, TAU, 20, Color(1.0, 0.6, 0.2, 0.7), 2.0)
+		elif btype == "hive":
+			# 蜂巢：六顆小六角
+			for i in range(6):
+				var a3 := float(i) * TAU / 6.0
+				draw_circle(Vector2(cos(a3), sin(a3)) * (radius * 0.5), radius * 0.2,
+					Color(0.95, 0.75, 0.35, 0.55))
+		elif btype == "rubber":
+			draw_arc(Vector2.ZERO, radius + 3.0, 0.0, TAU, 20, Color(0.5, 1.0, 0.65, 0.55), 2.0)
+			draw_arc(Vector2.ZERO, radius * 0.6, 0.0, TAU, 14, Color(1, 1, 1, 0.25), 2.0)
+		elif btype == "coin":
+			draw_arc(Vector2.ZERO, radius * 0.62, 0.0, TAU, 20, Color(0.55, 0.36, 0.05, 0.75), 2.6)
+			draw_circle(Vector2.ZERO, radius * 0.24, Color(1.0, 0.9, 0.45, 0.9))
+		elif btype == "fuse":
+			draw_arc(Vector2.ZERO, radius + 4.0, -0.6, 0.6, 12, Color(1.0, 0.35, 0.2, 0.8), 3.0)
+			draw_circle(Vector2(0, -radius - 5.0), 3.0, Color(1.0, 0.85, 0.4, 0.9))
+		elif btype == "mult":
+			for i in range(2):
+				var x := -4.0 + float(i) * 8.0
+				draw_line(Vector2(x - 4, 4), Vector2(x, -4), Color(1, 0.95, 0.5, 0.8), 2.0)
+				draw_line(Vector2(x, -4), Vector2(x + 4, 4), Color(1, 0.95, 0.5, 0.8), 2.0)
+		elif btype == "lucky":
+			for i in range(3):
+				var a4 := -1.2 + float(i) * 1.2
+				draw_circle(Vector2(cos(a4), sin(a4)) * (radius * 0.45), 2.6,
+					Color(0.75, 1.0, 0.6, 0.85))

@@ -102,6 +102,7 @@ var flame_tick := 0
 var loadout: Array = []
 var special_slots := 1
 var oil_marks: Array = []      # 油痕 {p, used, life}
+var ember_marks: Array = []    # 火痕 {p, used, life}
 var web_shots: Array = []      # 蜘蛛絲殘影 {a, b, t}
 var hover_ball := -1           # 游標停在 HUD 球數列上（顯示球種說明）
 var ball_tip_pos := Vector2(-1, -1)
@@ -147,6 +148,7 @@ func _start_level() -> void:
 	shot_paths.clear()
 	combo_lv = 0
 	oil_marks.clear()
+	ember_marks.clear()
 	web_shots.clear()
 	# 路障先撒（會佔中層格線），接著的起始釘會避開它們
 	board.seed_obstacles(mini(9, 5 + level), 4200 + level * 31)
@@ -428,14 +430,9 @@ func _process(delta: float) -> void:
 
 
 func _update_special(delta: float) -> void:
-	# 油痕：用掉或超時就淡出移除
-	var i := oil_marks.size() - 1
-	while i >= 0:
-		var m: Dictionary = oil_marks[i]
-		m["life"] = float(m["life"]) - delta
-		if bool(m.get("used", false)) or float(m["life"]) <= 0.0:
-			oil_marks.remove_at(i)
-		i -= 1
+	# 油痕／火痕：用掉或超時就淡出移除
+	_decay_marks(oil_marks, delta)
+	_decay_marks(ember_marks, delta)
 	# 蜘蛛絲殘影
 	var j := web_shots.size() - 1
 	while j >= 0:
@@ -444,6 +441,16 @@ func _update_special(delta: float) -> void:
 		if float(w["t"]) <= 0.0:
 			web_shots.remove_at(j)
 		j -= 1
+
+
+func _decay_marks(arr: Array, delta: float) -> void:
+	var i := arr.size() - 1
+	while i >= 0:
+		var m: Dictionary = arr[i]
+		m["life"] = float(m["life"]) - delta
+		if bool(m.get("used", false)) or float(m["life"]) <= 0.0:
+			arr.remove_at(i)
+		i -= 1
 
 
 func _update_floaters(delta: float) -> void:
@@ -636,6 +643,32 @@ func add_oil(pos: Vector2) -> void:
 func on_oil_hit(ball: RigidBody2D, at: Vector2) -> void:
 	_add_fx(at, Vector2.ZERO, 0.3, Color("#ffd45e"), 16.0, "pop")
 	_add_float(at + Vector2(0, -8), "油滑", Color("#ffd45e"), 12)
+
+
+func add_ember(pos: Vector2) -> void:
+	ember_marks.append({"p": pos, "used": false, "life": 8.0})
+	if ember_marks.size() > 160:
+		ember_marks.remove_at(0)
+
+
+func on_ember_hit(ball: RigidBody2D, at: Vector2) -> void:
+	_add_fx(at, Vector2.ZERO, 0.35, Color("#ff8a3d"), 20.0, "flame")
+	_add_float(at + Vector2(0, -10), "+2 連擊 火痕", Color("#ff9d5a"), 12)
+
+
+func on_fuse_burst(at: Vector2) -> void:
+	_add_fx(at, Vector2.ZERO, 0.7, Color("#ff6b3d"), 74.0, "ring")
+	_add_fx(at, Vector2.ZERO, 0.5, Color(1.0, 0.95, 0.7, 0.9), 40.0, "ring")
+	for i in 10:
+		_add_fx(at, Vector2(randf_range(-260, 260), randf_range(-300, 140)), 0.5,
+			Color("#ff9d5a"), 6.0, "spark")
+	_add_float(at + Vector2(0, -24), "炸！", Color("#ff6b3d"), 18)
+	_add_shake(SHAKE_BIG * 1.4)
+
+
+func on_lucky(ball: RigidBody2D, label: String, col: Color) -> void:
+	_add_float(ball.position + Vector2(0, -16), "好運 " + label, col, 13)
+	_add_fx(ball.position, Vector2.ZERO, 0.3, col, 18.0, "pop")
 
 
 func on_obstacle_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
@@ -1161,6 +1194,16 @@ func _draw_oil() -> void:
 		draw_circle(p, 15.0, Color(0.98, 0.80, 0.26, a))
 		draw_circle(p + Vector2(-4, -4), 5.0, Color(1.0, 0.97, 0.72, 0.75))
 		draw_arc(p, 15.0, 0.0, TAU, 16, Color(1.0, 0.88, 0.40, 0.65), 1.6)
+	# 火痕：橘紅小火堆，會呼吸
+	for m in ember_marks:
+		var p2: Vector2 = m["p"]
+		if bool(m.get("used", false)):
+			continue
+		var ph := 0.5 + 0.5 * sin(t * 6.0 + p2.x * 0.11)
+		draw_circle(p2, 19.0 + 3.0 * ph, Color(1.0, 0.42, 0.16, 0.16))
+		draw_circle(p2, 12.0, Color(1.0, 0.52, 0.20, 0.42 + 0.2 * ph))
+		draw_circle(p2 + Vector2(0, -4), 6.0, Color(1.0, 0.86, 0.42, 0.55 + 0.3 * ph))
+		draw_circle(p2 + Vector2(0, -7), 3.0, Color(1.0, 0.97, 0.8, 0.8))
 	# 蜘蛛絲殘影
 	for w in web_shots:
 		var f := clampf(float(w["t"]) / 0.75, 0.0, 1.0)

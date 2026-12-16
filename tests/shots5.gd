@@ -4,6 +4,7 @@ extends Node2D
 #   godot --path <proj> res://tests/shots5.tscn
 
 const DB = preload("res://scripts/v4/part_db.gd")
+const BDB = preload("res://scripts/v4/ball_db.gd")
 const OUT := "C:/Users/User/Doubao/chats/2026-12-14/new-chat/pachinko-roguelike/shots/"
 
 var vp: SubViewport
@@ -157,6 +158,43 @@ func _ready() -> void:
 	game.balls.clear_all()
 	game.state = "build"
 	await _frames(2)
+
+	# 新球種一覽：6 顆不同球排一排（凍結住，純看外觀）＋ HUD 換成新球種
+	game.loadout = ["ember", "hive", "rubber", "fuse", "mult"]
+	game.hover_ball = 2
+	var row: Array = ["ember", "hive", "rubber", "fuse", "mult", "lucky"]
+	for i in range(row.size()):
+		var b = game.balls.spawn(Vector2(120.0 + float(i) * 96.0, 430.0), Vector2.ZERO,
+			BDB.tint(String(row[i])), 0, {}, String(row[i]))
+		if b != null:
+			b.freeze = true
+	await _frames(3)
+	await _save("v4_17_balltypes")
+	game.hover_ball = -1
+	game.balls.clear_all()
+	await _frames(2)
+
+	# 火焰珠：沿路留火痕
+	game.oil_marks.clear()
+	game.ember_marks.clear()
+	game.state = "flying"
+	game.state_t = 0.0
+	game.balls.spawn(Vector2(160, 250), Vector2(300, 15), BDB.tint("ember"), 0, {}, "ember")
+	await _physics(44)
+	await _save("v4_18_ember")
+	game.balls.clear_all()
+	await _frames(2)
+
+	# 炸藥珠：引信燒完自爆
+	game.ember_marks.clear()
+	var fb = game.balls.spawn(Vector2(360, 620), Vector2(120, -80), BDB.tint("fuse"), 0, {}, "fuse")
+	if fb != null:
+		fb.set_meta("fuse_t", 1.52)
+	await _physics(9)
+	await _save("v4_19_fuse")
+	game.balls.clear_all()
+	game.state = "build"
+	await _frames(3)
 
 	# 高連擊燃燒：把 combo 拉到 32，直接放一顆球在盤面中段跑（純視覺展示火焰拖尾）
 	var guard := 0
