@@ -980,11 +980,6 @@ func _draw_field() -> void:
 			draw_line(Vector2(lx, ly), Vector2(lx, minf(ly + 7.0, G.LAND_Y)), Color(1, 1, 1, 0.07), 1)
 			ly += 15.0
 		li += 1
-	# 右上角導流板（實體牆）：讓貼牆的球被導回場內
-	var guide := [Vector2(G.FX1 - 3.0, 418.0), Vector2(G.FX1 - 25.0, 470.0),
-		Vector2(G.FX1 - 53.0, 510.0), Vector2(G.FX1 - 69.0, 540.0)]
-	draw_polyline(PackedVector2Array(guide), Color("#4a6d94"), 6)
-	draw_polyline(PackedVector2Array(guide), Color("#20304010"), 6)
 	# 層標籤（貼在左邊界內側，垂直排列文字）
 	var font := _get_ui_font()
 	draw_string(font, Vector2(G.FX0 + 6, G.FY0 + 16), "上層・輔助", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#8fc4ff"))

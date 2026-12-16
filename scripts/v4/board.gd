@@ -374,11 +374,6 @@ func _build_frame() -> void:
 		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, 0.40)                                  # 左牆
 	_wall(Vector2(G.FX1 + 2.0, (G.FY0 - 10.0 + G.LAND_Y) * 0.5),
 		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, 0.40)                                  # 右牆（軌道加高後整段補滿）
-	# 右上角導流板：分段做出來，避免膠囊兩端過長伸進發射軌道
-	var gp := [Vector2(G.FX1 - 3.0, 418.0), Vector2(G.FX1 - 25.0, 470.0),
-		Vector2(G.FX1 - 53.0, 510.0), Vector2(G.FX1 - 69.0, 540.0)]
-	for i in gp.size() - 1:
-		_wall(gp[i], gp[i + 1], 4.0, 0.45)
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + 902.0) * 0.5),
 		Vector2(G.ARC_CX + G.RAIL_R_IN, 902.0), 3.5, 0.28)                          # 通道內牆
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + 906.0) * 0.5),
