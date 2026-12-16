@@ -13,6 +13,7 @@ const BallScript = preload("res://scripts/v4/ball_mgr.gd")
 const ScoreScript = preload("res://scripts/v4/score_mgr.gd")
 const DeckScript = preload("res://scripts/v4/deck_mgr.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
+const COMIC = preload("res://scripts/v4/comic.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -23,17 +24,19 @@ const LEVELS := 6
 const TARGET_BASE := 950.0
 const TARGET_GROW := 1.12
 
-const C_BG := Color("#070a10")
-const C_CAB := Color("#111825")
-const C_CAB_IN := Color("#0c131d")
-const C_FIELD := Color("#0a131f")
-const C_GRID := Color(1, 1, 1, 0.045)
-const C_NEON := Color("#42e2c8")
-const C_WARM := Color("#ffc857")
+# 美式卡通配色：紙黃底、深藍機台、鮮明藍盤面、黃紅藍為主色
+const C_BG := Color("#f6e3bd")
+const C_CAB := Color("#22304f")
+const C_CAB_IN := Color("#16233c")
+const C_FIELD := Color("#1f4b7a")
+const C_GRID := Color(1.0, 0.96, 0.84, 0.13)
+const C_NEON := Color("#26c9a2")
+const C_WARM := Color("#ffd23f")
 const C_MAGENTA := Color("#ff5f9e")
-const C_TEXT := Color("#dce7f2")
-const C_DIM := Color("#7d93a8")
-const C_DIMMER := Color("#54687d")
+const C_TEXT := Color("#fff4d9")
+const C_DIM := Color("#cfd9ea")
+const C_DIMMER := Color("#9fb0c9")
+const C_INK := Color("#141018")
 
 const HAND_Y := 1000.0
 const TILE_H := 70.0
@@ -58,6 +61,7 @@ var overlay: Node2D = null
 var fx_layer: FxLayer = null
 var fx: Array = []
 var floaters: Array = []
+var sfx_words: Array = []
 var shake_amp := 0.0
 var shake_phase := 0.0
 
@@ -483,10 +487,22 @@ func _update_fx(delta: float) -> void:
 				# 火焰往上飄一點，不受重力
 				q["p"] = (q["p"] as Vector2) + (q["v"] as Vector2) * delta
 				q["v"] = (q["v"] as Vector2) * (1.0 - 3.4 * delta)
+			elif kind == "sfx":
+				q["p"] = (q["p"] as Vector2) + (q["v"] as Vector2) * delta
+				q["v"] = (q["v"] as Vector2) * (1.0 - 2.6 * delta) + Vector2(0, -70.0 * delta)
 			elif kind != "ring":
 				q["p"] = (q["p"] as Vector2) + (q["v"] as Vector2) * delta
 				q["v"] = (q["v"] as Vector2) * (1.0 - 2.2 * delta) + Vector2(0, 210.0 * delta)
 		i -= 1
+	var j := sfx_words.size() - 1
+	while j >= 0:
+		var w: Dictionary = sfx_words[j]
+		w["t"] = float(w["t"]) + delta
+		if float(w["t"]) >= float(w["life"]):
+			sfx_words.remove_at(j)
+		else:
+			w["p"] = (w["p"] as Vector2) + Vector2(0, -46.0 * delta)
+		j -= 1
 	if fx_layer != null:
 		fx_layer.items = fx
 		fx_layer.queue_redraw()
@@ -521,25 +537,34 @@ func _draw_prev_paths(font: Font) -> void:
 	var path: Array = shot_paths[shot_paths.size() - 1]
 	if path.size() < 3:
 		return
-	var col := Color(0.40, 0.86, 1.0, 0.55)
+	# 漫畫式「上一球路線」：奶油描邊虛線＋紅箭頭
+	var col := Color(COMIC.CREAM.r, COMIC.CREAM.g, COMIC.CREAM.b, 0.80)
+	var dash_i := 0
 	for i in range(1, path.size()):
-		draw_line(path[i - 1], path[i], col, 2.4)
-	# 沿路畫小箭頭，看得出流向
+		if dash_i % 3 != 2:
+			draw_line(path[i - 1], path[i], col, 3.0)
+		dash_i += 1
 	for i in range(6, path.size(), 6):
 		var a: Vector2 = path[i - 1]
 		var b: Vector2 = path[i]
 		var dir := (b - a).normalized()
 		if dir == Vector2.ZERO:
 			continue
-		var nrm := Vector2(-dir.y, dir.x) * 4.0
-		var tip := Color(0.72, 0.96, 1.0, 0.7)
-		draw_line(b, b - dir * 7.0 + nrm, tip, 1.5)
-		draw_line(b, b - dir * 7.0 - nrm, tip, 1.5)
-	draw_circle(path[0], 4.0, Color(0.5, 0.92, 1.0, 0.75))
-	draw_arc(path[path.size() - 1], 7.0, 0.0, TAU, 16, Color(0.5, 0.92, 1.0, 0.75), 1.6)
-	# 小標籤（只在有球路時出現）
-	draw_string(font, Vector2(34, G.FY0 + 16.0), "球路預覽：上一顆球的路徑（P 開關）",
-		HORIZONTAL_ALIGNMENT_RIGHT, 560, 10, Color(0.62, 0.92, 1.0, 0.70))
+		var nrm := Vector2(-dir.y, dir.x) * 5.0
+		draw_line(b, b - dir * 9.0 + nrm, COMIC.RED, 2.5)
+		draw_line(b, b - dir * 9.0 - nrm, COMIC.RED, 2.5)
+	draw_circle(path[0], 5.0, COMIC.YEL)
+	draw_arc(path[0], 6.0, 0.0, TAU, 14, C_INK, 2.0)
+	draw_arc(path[path.size() - 1], 9.0, 0.0, TAU, 18, COMIC.RED, 2.5)
+	# 小標籤（奶油對話框）
+	var lbl := "球路預覽：上一顆球的路徑（P 開關）"
+	var lw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 14.0
+	var lr := Rect2(G.FX0 + 4.0, G.FY0 + 30.0, lw, 18.0)
+	draw_rect(Rect2(lr.position + Vector2(3, 3), lr.size), Color(0.04, 0.03, 0.06, 0.35), true)
+	draw_rect(lr, COMIC.CREAM, true)
+	draw_rect(lr, C_INK, false, 2.0)
+	draw_string(font, Vector2(lr.position.x + 7.0, lr.position.y + 13.0), lbl,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 10, C_INK)
 
 
 # =====================================================================
@@ -598,6 +623,11 @@ func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -
 		var jitter := Vector2(randf_range(-46.0, 46.0), randf_range(-58.0, 26.0))
 		_add_fx(ball.position, back * randf_range(34.0, 78.0) + jitter, 0.17, col, 3.2, "spark")
 	_add_float(ball.position, "+%d" % int(gain), col.lightened(0.25), 14)
+	# 漫畫速度線＋音效字（每次碰撞都有漫畫式視覺回饋）
+	_add_fx(ball.position, back * 110.0, 0.16, COMIC.CREAM, 42.0, "speed")
+	if randf() < 0.55:
+		_add_sfx(ball.position + Vector2(randf_range(-16.0, 16.0), -G.BALL_R * 1.9), "",
+			COMIC.CREAM if gain < 40.0 else COMIC.YEL, 18 + mini(10, int(gain * 0.10)))
 	var lv := combo_level()
 	if lv > combo_lv:
 		combo_lv = lv
@@ -662,6 +692,7 @@ func on_ember_hit(ball: RigidBody2D, at: Vector2) -> void:
 
 
 func on_fuse_burst(at: Vector2) -> void:
+	_add_sfx(at, "BOOM!", COMIC.YEL, 34)
 	_add_fx(at, Vector2.ZERO, 0.7, Color("#ff6b3d"), 74.0, "ring")
 	_add_fx(at, Vector2.ZERO, 0.5, Color(1.0, 0.95, 0.7, 0.9), 40.0, "ring")
 	for i in 10:
@@ -1103,63 +1134,85 @@ func _draw() -> void:
 
 
 func _draw_cabinet(font: Font) -> void:
-	draw_rect(Rect2(6, 8, 708, 1264), C_CAB, true)
-	draw_rect(Rect2(6, 8, 708, 1264), Color("#2a3a4e"), false, 3)
-	draw_rect(Rect2(16, 18, 688, 1244), C_CAB_IN, true)
+	# 紙張底：奶油色＋半色調網點
+	draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), C_BG, true)
+	COMIC.halftone(self, Rect2(0, 0, G.VIEW_W, G.VIEW_H), Color(0.55, 0.35, 0.12, 0.10), 26.0, 2.6)
+	# 機台：深藍厚框＋漫畫式位移陰影
+	COMIC.panel(self, Rect2(10, 12, 700, 1256), C_CAB, 7.0, 14.0)
+	COMIC.box(self, Rect2(23, 25, 674, 1230), C_CAB_IN, 4.0)
+	# 跑馬燈燈泡（漫畫燈條）
 	var t := Time.get_ticks_msec() / 1000.0
-	for i in 24:
-		var x := 34.0 + float(i) * 28.0
-		var on := 0.55 + 0.45 * sin(t * 3.2 + float(i) * 0.55)
-		draw_circle(Vector2(x, 24), 3.2, Color(C_WARM.r, C_WARM.g, C_WARM.b, 0.35 + 0.5 * on))
-	draw_rect(Rect2(30, 30, 660, 1), Color(1, 1, 1, 0.06), true)
+	for i in 22:
+		var x := 40.0 + float(i) * 30.0
+		var on := 0.5 + 0.5 * sin(t * 3.2 + float(i) * 0.55)
+		COMIC.disc(self, Vector2(x, 30), 6.0, C_WARM.lerp(COMIC.CREAM, 0.55 * on), 2.5)
+	# 標題下的粗黑分隔線
+	draw_line(Vector2(34, 46), Vector2(686, 46), C_INK, 3.0)
 
 
 func _draw_field() -> void:
-	draw_rect(Rect2(G.FX0 - 8, G.FY0 - 8, (G.FX1 - G.FX0) + 16,
-		(G.FIELD_BOTTOM - G.FY0) + 16), Color("#131e2c"), true)
-	draw_rect(Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0), C_FIELD, true)
+	var fr := Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0)
+	COMIC.panel(self, fr.grow(11.0), Color("#0e1b30"), 6.0, 10.0)
+	COMIC.box(self, fr, C_FIELD, 0.0)
+	# 盤面網點：讓大片藍有漫畫印刷感
+	COMIC.halftone(self, fr, Color(1.0, 0.97, 0.86, 0.055), 22.0, 2.0)
 	# 三層配色帶：上層輔助 / 中層碰撞 / 下層結算
 	var y_top := G.FY0 + float(G.ROWS) * G.CELL * 0.24
 	var y_mid := G.FY0 + float(G.ROWS) * G.CELL * 0.72
-	draw_rect(Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, y_top - G.FY0), Color(0.5, 0.78, 1, 0.045), true)
-	draw_rect(Rect2(G.FX0, y_top, G.FX1 - G.FX0, y_mid - y_top), Color(1, 0.85, 0.55, 0.022), true)
-	draw_rect(Rect2(G.FX0, y_mid, G.FX1 - G.FX0, G.FIELD_BOTTOM - y_mid), Color(0.55, 1, 0.85, 0.05), true)
+	draw_rect(Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, y_top - G.FY0), Color(0.18, 0.42, 1.0, 0.16), true)
+	draw_rect(Rect2(G.FX0, y_top, G.FX1 - G.FX0, y_mid - y_top), Color(1.0, 0.82, 0.24, 0.10), true)
+	draw_rect(Rect2(G.FX0, y_mid, G.FX1 - G.FX0, G.FIELD_BOTTOM - y_mid), Color(0.15, 0.79, 0.64, 0.16), true)
 	for cx in range(G.COLS + 1):
 		var x := G.FX0 + float(cx) * G.CELL
-		draw_line(Vector2(x, G.FY0), Vector2(x, G.FIELD_BOTTOM), C_GRID, 1)
+		draw_line(Vector2(x, G.FY0), Vector2(x, G.FIELD_BOTTOM), C_GRID, 1.4)
 	for cy in range(G.ROWS + 1):
 		var y := G.FY0 + float(cy) * G.CELL
-		draw_line(Vector2(G.FX0, y), Vector2(G.FX1, y), C_GRID, 1)
-	# 層分隔線
+		draw_line(Vector2(G.FX0, y), Vector2(G.FX1, y), C_GRID, 1.4)
+	# 層分隔：粗虛線
 	for yy in [y_top, y_mid]:
-		var x := G.FX0
-		while x < G.FX1:
-			draw_line(Vector2(x, yy), Vector2(minf(x + 9.0, G.FX1), yy), Color(1, 1, 1, 0.13), 1)
-			x += 15.0
-	# 被發射弧線佔用的角落
+		var x2 := G.FX0
+		while x2 < G.FX1:
+			draw_line(Vector2(x2, yy), Vector2(minf(x2 + 12.0, G.FX1), yy), Color(0.04, 0.02, 0.08, 0.55), 3.0)
+			x2 += 22.0
+	# 被發射弧線佔用的角落（斜線網底）
 	for cy in G.ARC_BLOCK_ROWS:
 		for cx in range(G.COLS - G.ARC_BLOCK_COLS, G.COLS):
 			var r := G.cell_rect(cx, cy, 1, 1)
-			draw_rect(r, Color(1, 1, 1, 0.05), true)
-			var x := r.position.x
-			while x < r.end.x:
-				draw_line(Vector2(x, r.position.y), Vector2(minf(x + 10.0, r.end.x), r.position.y), Color(1, 1, 1, 0.10), 1)
-				x += 12.0
-	draw_rect(Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0), Color("#6d8299"), false, 2)
-	# 下層落球帶：把視線導進下面的結算帶（純裝飾，沒有碰撞）
+			draw_rect(r, Color(0.04, 0.02, 0.08, 0.18), true)
+			var x3 := r.position.x - r.size.y
+			while x3 < r.end.x:
+				var a := Vector2(maxf(x3, r.position.x), r.position.y)
+				var b := Vector2(minf(x3 + r.size.y, r.end.x), r.end.y)
+				draw_line(a, b, Color(1.0, 0.97, 0.86, 0.10), 1.2)
+				x3 += 10.0
+	# 盤面外框（粗黑）
+	draw_rect(fr, C_INK, false, 4.0)
+	# 下層導流細線
 	var li := 0
 	while li <= G.LAND_CELLS:
 		var lx := G.FX0 + float(li) * (G.FX1 - G.FX0) / float(G.LAND_CELLS)
 		var ly := y_mid + 16.0
 		while ly < G.LAND_Y - 2.0:
-			draw_line(Vector2(lx, ly), Vector2(lx, minf(ly + 7.0, G.LAND_Y)), Color(1, 1, 1, 0.07), 1)
-			ly += 15.0
+			draw_line(Vector2(lx, ly), Vector2(lx, minf(ly + 8.0, G.LAND_Y)), Color(1.0, 0.97, 0.86, 0.10), 1.4)
+			ly += 16.0
 		li += 1
-	# 層標籤（貼在左邊界內側，垂直排列文字）
+	# 層標籤：奶油小標＋黑邊，貼在左邊界內側
 	var font := _get_ui_font()
-	draw_string(font, Vector2(G.FX0 + 6, G.FY0 + 16), "上層・輔助", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#8fc4ff"))
-	draw_string(font, Vector2(G.FX0 + 6, y_top + 14), "中層・碰撞", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#ffd98a"))
-	draw_string(font, Vector2(G.FX0 + 6, y_mid + 14), "下層・經過", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#8ff0d6"))
+	_layer_tag(font, G.FY0 + 4.0, "上層・輔助", COMIC.SKY)
+	_layer_tag(font, y_top + 4.0, "中層・碰撞", C_WARM)
+	_layer_tag(font, y_mid + 4.0, "下層・經過", C_NEON)
+
+
+func _layer_tag(font: Font, y: float, s: String, accent: Color) -> void:
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
+	var r := Rect2(G.FX0 + 4.0, y, w, 17.0)
+	draw_rect(Rect2(r.position + Vector2(3, 3), r.size), Color(0.04, 0.03, 0.06, 0.35), true)
+	draw_rect(r, COMIC.CREAM, true)
+	draw_rect(r, C_INK, false, 2.0)
+	draw_rect(Rect2(r.position, Vector2(4, r.size.y)), accent, true)
+	draw_string(font, Vector2(r.position.x + 8.0, r.position.y + 12.0), s,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 10, C_INK)
+
 
 
 func _draw_obstacles(font: Font) -> void:
@@ -1170,22 +1223,24 @@ func _draw_obstacles(font: Font) -> void:
 		var ctr: Vector2 = board.center_of_ob(int(ob["idx"]))
 		var s := G.CELL * 0.86
 		var r := Rect2(ctr.x - s * 0.5, ctr.y - s * 0.5, s, s)
-		draw_rect(r, Color("#4a3320"), true)
-		draw_rect(r, Color("#c88a4a"), false, 2.0)
-		# 木板縫
-		draw_line(Vector2(r.position.x + 4, ctr.y - s * 0.16), Vector2(r.end.x - 4, ctr.y - s * 0.16),
-			Color(0, 0, 0, 0.35), 1.5)
-		draw_line(Vector2(r.position.x + 4, ctr.y + s * 0.18), Vector2(r.end.x - 4, ctr.y + s * 0.18),
-			Color(0, 0, 0, 0.35), 1.5)
-		# 耐久條
+		# 木箱：奶油木板＋粗黑邊＋位移陰影（漫畫木箱）
+		draw_rect(Rect2(r.position + Vector2(6, 6), r.size), Color(0.06, 0.05, 0.08, 0.40), true)
+		draw_rect(r, Color("#f0b978"), true)
+		draw_rect(r, COMIC.INK, false, 4.0)
+		draw_rect(r.grow(-7.0), Color("#e09a52"), true)
+		# 斜木條（X 形）
+		draw_line(r.position + Vector2(7, 7), r.end - Vector2(7, 7), COMIC.INK, 3.0)
+		draw_line(Vector2(r.end.x - 7, r.position.y + 7), Vector2(r.position.x + 7, r.end.y - 7), COMIC.INK, 3.0)
+		# 耐久條：黑底＋色塊
 		var hp := float(int(ob["hp"])) / float(int(ob["hp_max"]))
-		var bar := Rect2(r.position.x + 2, r.end.y - 5, (s - 4) * hp, 3)
-		var bar_col: Color = Color("#ff6a5a") if hp < 0.4 else Color("#ffc857")
+		var bar := Rect2(r.position.x + 4, r.end.y - 8, (s - 8) * hp, 4)
+		draw_rect(Rect2(r.position.x + 4, r.end.y - 8, s - 8, 4), COMIC.CREAM, true)
+		var bar_col: Color = COMIC.RED if hp < 0.4 else COMIC.YEL
 		draw_rect(bar, bar_col, true)
+		draw_rect(Rect2(r.position.x + 4, r.end.y - 8, s - 8, 4), COMIC.INK, false, 1.5)
 		if hp <= 0.4:
-			draw_rect(r.grow(1.5), Color(1, 0.3, 0.25, 0.25 + 0.2 * sin(t * 9.0)), false, 2.0)
-		draw_string(font, ctr + Vector2(-4, 4), "障", HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
-			Color(1, 0.92, 0.8, 0.75))
+			draw_rect(r.grow(2.0), Color(1, 0.3, 0.25, 0.30 + 0.25 * sin(t * 9.0)), false, 2.5)
+		COMIC.ctext(self, font, ctr.x, ctr.y + 7.0, "障", 15, COMIC.CREAM, 2.5)
 
 
 func _draw_oil() -> void:
@@ -1195,20 +1250,27 @@ func _draw_oil() -> void:
 		if bool(m.get("used", false)):
 			continue
 		var a := 0.34 + 0.10 * sin(t * 2.4 + p.x * 0.05)
-		draw_circle(p, 21.0, Color(1.0, 0.84, 0.30, a * 0.32))
-		draw_circle(p, 15.0, Color(0.98, 0.80, 0.26, a))
-		draw_circle(p + Vector2(-4, -4), 5.0, Color(1.0, 0.97, 0.72, 0.75))
-		draw_arc(p, 15.0, 0.0, TAU, 16, Color(1.0, 0.88, 0.40, 0.65), 1.6)
-	# 火痕：橘紅小火堆，會呼吸
+		draw_circle(p + Vector2(4, 4), 16.0, Color(0.04, 0.03, 0.06, 0.30))
+		draw_circle(p, 17.0, C_INK)
+		draw_circle(p, 13.0, Color(1.0, 0.82, 0.26, 0.90))
+		draw_circle(p + Vector2(-4, -4), 4.5, Color(1.0, 0.97, 0.72, 0.95))
+		draw_arc(p, 10.0, PI * 0.2, PI * 0.8, 8, Color(0.55, 0.35, 0.05, 0.55), 2.0)
+	# 火痕：橘紅小火堆，會呼吸（漫畫火焰三尖）
 	for m in ember_marks:
 		var p2: Vector2 = m["p"]
 		if bool(m.get("used", false)):
 			continue
 		var ph := 0.5 + 0.5 * sin(t * 6.0 + p2.x * 0.11)
-		draw_circle(p2, 19.0 + 3.0 * ph, Color(1.0, 0.42, 0.16, 0.16))
-		draw_circle(p2, 12.0, Color(1.0, 0.52, 0.20, 0.42 + 0.2 * ph))
-		draw_circle(p2 + Vector2(0, -4), 6.0, Color(1.0, 0.86, 0.42, 0.55 + 0.3 * ph))
-		draw_circle(p2 + Vector2(0, -7), 3.0, Color(1.0, 0.97, 0.8, 0.8))
+		var fl := 1.0 + 0.18 * ph
+		var fp := PackedVector2Array([
+			p2 + Vector2(-11, 8), p2 + Vector2(-6, -10 * fl), p2 + Vector2(0, -26 * fl),
+			p2 + Vector2(6, -8 * fl), p2 + Vector2(11, 8)])
+		draw_colored_polygon(fp, C_INK)
+		var fp2 := PackedVector2Array([
+			p2 + Vector2(-7, 6), p2 + Vector2(-3, -6 * fl), p2 + Vector2(0, -17 * fl),
+			p2 + Vector2(3, -5 * fl), p2 + Vector2(7, 6)])
+		draw_colored_polygon(fp2, Color("#ff8a3d"))
+		draw_circle(p2 + Vector2(0, -4), 4.0, Color(1.0, 0.92, 0.55, 0.95))
 	# 蜘蛛絲殘影
 	for w in web_shots:
 		var f := clampf(float(w["t"]) / 0.75, 0.0, 1.0)
@@ -1231,7 +1293,10 @@ func _draw_parts(font: Font) -> void:
 			if not board.alive(p) or int(p["layer"]) != layer:
 				continue
 			var d: Dictionary = DB.def(String(p["id"]))
-			match String(d["shape"]):
+			var shape := String(d["shape"])
+			if shape != "field":
+				_part_frame(p, d, shape)
+			match shape:
 				"field":
 					_draw_field_part(p, d, t)
 				"rotor":
@@ -1244,6 +1309,53 @@ func _draw_parts(font: Font) -> void:
 					continue  # 洞口畫在下面的結算帶（_draw_landing）
 				_:
 					_draw_peg(p, d, font)
+			if shape == "poly" or shape == "arc" or shape == "rotor":
+				_part_edge(p, d, shape)
+
+
+# 通用零件外框：先鋪位移黑影再上黑色剪影，之後零件本体畫上去就自然留下粗黑邊
+func _part_frame(p: Dictionary, d: Dictionary, shape: String) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	var ink := Color(0.06, 0.05, 0.08, 0.42)
+	var off := Vector2(7, 7)
+	match shape:
+		"poly":
+			var pts := PG.poly_points(d, ctr, int(p["rot"]))
+			draw_set_transform(off)
+			draw_colored_polygon(COMIC.inflated(pts, 4.0), ink)
+			draw_set_transform(Vector2.ZERO)
+			draw_colored_polygon(COMIC.inflated(pts, 4.0), COMIC.INK)
+		"arc":
+			var g := PG.arc_points(d, ctr, int(p["rot"]), 12)
+			var loop: PackedVector2Array = g["loop"]
+			draw_set_transform(off)
+			draw_colored_polygon(COMIC.inflated(loop, 4.0), ink)
+			draw_set_transform(Vector2.ZERO)
+			draw_colored_polygon(COMIC.inflated(loop, 4.0), COMIC.INK)
+		"rotor":
+			var r: Rect2 = board.rect_of(p)
+			draw_rect(Rect2(r.position + off, r.size).grow(4.0), ink, true)
+			draw_rect(r.grow(4.0), COMIC.INK, true)
+		_:
+			pass
+
+
+# 多邊形／弧形／轉盤補上黑色描邊（本体畫完後壓在最上層）
+func _part_edge(p: Dictionary, d: Dictionary, shape: String) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	if shape == "poly":
+		var pts := PG.poly_points(d, ctr, int(p["rot"]))
+		var loop := pts.duplicate()
+		loop.append(pts[0])
+		draw_polyline(loop, COMIC.INK, 4.0)
+	elif shape == "arc":
+		var g := PG.arc_points(d, ctr, int(p["rot"]), 12)
+		var loop2: PackedVector2Array = g["loop"]
+		var ol := loop2.duplicate()
+		ol.append(loop2[0])
+		draw_polyline(ol, COMIC.INK, 4.0)
+	elif shape == "rotor":
+		draw_rect(board.rect_of(p), COMIC.INK, false, 4.0)
 
 
 func _draw_peg(p: Dictionary, d: Dictionary, font: Font) -> void:
@@ -1260,22 +1372,22 @@ func _draw_peg(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var boost := float(p["boost"])
 	var seed := bool(p.get("seed", false))
 	if seed:
-		# 起始釘子林：帶圈的金屬釘（看得出形狀，但比玩家放的零件暗一階）
-		draw_circle(ctr, rad + 2.5, Color(c.r, c.g, c.b, 0.10))
-		draw_arc(ctr, rad + 2.5, 0.0, TAU, 18, Color(c.r, c.g, c.b, 0.28), 1.5)
-		draw_circle(ctr, rad, Color(c.r * 0.70, c.g * 0.76, c.b * 0.86, 0.90))
-		draw_arc(ctr, rad, 0.0, TAU, 18, Color(1, 1, 1, 0.32), 1.2)
-		draw_circle(ctr + Vector2(-rad * 0.3, -rad * 0.34), rad * 0.26, Color(1, 1, 1, 0.5))
+		# 起始釘子：鋼灰釘＋粗黑邊＋硬邊陰影（比玩家零件低調，但形狀一樣清楚）
+		draw_circle(ctr + Vector2(5, 5), rad + 3.0, Color(0.06, 0.05, 0.08, 0.38))
+		COMIC.disc(self, ctr, rad, Color("#a9b8cd"), 3.0)
+		draw_circle(ctr, rad * 0.62, Color("#8c9cb4"))
+		draw_circle(ctr + Vector2(-rad * 0.30, -rad * 0.32), rad * 0.22, COMIC.CREAM)
 		return
-	# 玩家放置的零件：底座光暈 + 對比外環，和背景釘子清楚區隔
-	draw_circle(ctr, rad + 5.0, Color(c.r, c.g, c.b, 0.20))
-	draw_arc(ctr, rad + 4.0, 0.0, TAU, 20, Color(c.r, c.g, c.b, 0.55), 1.5)
+	# 玩家零件：鮮明色塊＋粗黑邊＋奶油高光，份量明顯比背景釘子重
+	draw_circle(ctr + Vector2(6, 6), rad + 4.0, Color(0.06, 0.05, 0.08, 0.42))
+	COMIC.disc(self, ctr, rad, c, 4.0)
+	draw_circle(ctr + Vector2(-rad * 0.30, -rad * 0.34), rad * 0.32, COMIC.CREAM)
+	draw_arc(ctr, rad * 0.86, PI * 0.15, PI * 0.85, 10, Color(0, 0, 0, 0.18), 3.0)
 	if boost > 1.001:
-		draw_arc(ctr, rad + 7.0, 0.0, TAU, 24, Color(C_WARM.r, C_WARM.g, C_WARM.b, 0.85), 2.0)
-	draw_circle(ctr, rad, c)
-	draw_circle(ctr + Vector2(-rad * 0.32, -rad * 0.34), rad * 0.30, Color(1, 1, 1, 0.8))
+		var pts := COMIC.burst(ctr, rad + 9.0, 9, 0.72)
+		draw_polyline(pts, C_WARM, 3.0)
 	if String(p["id"]) == "peg_big":
-		draw_arc(ctr, rad * 0.62, 0.0, TAU, 18, Color(1, 1, 1, 0.22), 2.0)
+		draw_arc(ctr, rad * 0.55, 0.0, TAU, 18, COMIC.INK, 2.0)
 
 
 # 桿狀零件：像彈珠台裡的長條 bumper（兩端有鉚釘的厚金屬桿）
@@ -1288,94 +1400,107 @@ func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var half := (r.size.x if horizontal else r.size.y) * 0.5 - radius
 	var a := ctr - (Vector2(half, 0) if horizontal else Vector2(0, half))
 	var b := ctr + (Vector2(half, 0) if horizontal else Vector2(0, half))
-	draw_line(Vector2(a), Vector2(b), Color(c.r * 0.35, c.g * 0.35, c.b * 0.4, 0.95), radius * 2.0 + 4.0)
-	draw_line(Vector2(a), Vector2(b), Color(c.r, c.g, c.b, 0.95), radius * 2.0)
-	draw_line(Vector2(a) + Vector2(0, -radius * 0.25), Vector2(b) + Vector2(0, -radius * 0.25),
-		Color(c.lightened(0.4), 0.55), radius * 0.7)
-	draw_circle(a, radius, c.darkened(0.25))
-	draw_circle(b, radius, c.darkened(0.25))
-	draw_circle(a, radius * 0.3, Color(1, 1, 1, 0.7))
-	draw_circle(b, radius * 0.3, Color(1, 1, 1, 0.7))
+	var lens := Vector2(0, radius * 0.36) if horizontal else Vector2(radius * 0.36, 0)
+	# 位移陰影＋粗黑膠囊
+	draw_line(a + Vector2(7, 7), b + Vector2(7, 7), Color(0.06, 0.05, 0.08, 0.42), radius * 2.0 + 8.0)
+	draw_line(a, b, COMIC.INK, radius * 2.0 + 8.0)
+	draw_line(a, b, c, radius * 2.0)
+	# 硬邊高光：一條奶油色塊，不做漸層
+	draw_line(a - lens, b - lens, COMIC.CREAM, radius * 0.62)
 	var id := String(p["id"])
 	if id == "spring_kick":
 		for k in 4:
 			var q := a.lerp(b, (float(k) + 0.5) / 4.0)
-			draw_arc(q, radius * 0.62, -PI * 0.7, PI * 0.7, 12, Color(1, 1, 1, 0.45), 1.6)
+			draw_arc(q, radius * 0.72, -PI * 0.62, PI * 0.62, 12, COMIC.INK, 3.0)
 	elif id == "gold_peg":
-		draw_line(Vector2(a) + Vector2(0, -radius * 0.45), Vector2(b) + Vector2(0, -radius * 0.45),
-			Color(1, 1, 1, 0.75), 2.0)
-	draw_arc(ctr, radius + 4.0, 0.0, TAU, 4, Color(c.r, c.g, c.b, 0.35), 2.0)
+		draw_line(a, b, COMIC.YEL, radius * 0.36)
+	# 兩端鉚釘：黑邊圓＋白點
+	COMIC.disc(self, a, radius * 0.92, c.darkened(0.28), 3.0)
+	COMIC.disc(self, b, radius * 0.92, c.darkened(0.28), 3.0)
+	draw_circle(a, radius * 0.28, COMIC.CREAM)
+	draw_circle(b, radius * 0.28, COMIC.CREAM)
 	if float(d.get("kick", 0.0)) > 0.0:
-		# 主動彈射件：外圈加一圈脈動，看得出它會主動彈球
 		var pl := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 3.4)
-		draw_arc(ctr, radius + 7.0 + 2.0 * pl, 0.0, TAU, 26, Color(1, 0.75, 0.3, 0.55 + 0.3 * pl), 2.5)
+		var pts := COMIC.burst(ctr, radius + 8.0 + 3.0 * pl, 8, 0.7)
+		draw_polyline(pts, COMIC.YEL, 2.5)
 
 
-# 徽章狀零件：像機台上的大型得分靶（圓盤＋放射光芒）
+# 徽章狀零件：像機台上的大型得分靶（爆炸形底板＋圓盤）
 func _draw_badge(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var ctr: Vector2 = board.center_of(p)
 	var c: Color = d["color"]
 	var rad := float(d["r"])
 	var t := Time.get_ticks_msec() / 1000.0
 	var boost := float(p["boost"])
-	# 放射光芒
-	var spikes := 12
-	var pts := PackedVector2Array()
-	for i in spikes * 2:
-		var a := float(i) * PI / float(spikes)
-		var rr := (rad + 11.0) if i % 2 == 0 else (rad + 3.0)
-		pts.append(ctr + Vector2(cos(a), sin(a)) * rr)
-	draw_colored_polygon(pts, Color(c.r, c.g, c.b, 0.18))
-	draw_circle(ctr, rad + 6.0, Color(c.r, c.g, c.b, 0.12))
-	draw_circle(ctr, rad, c.darkened(0.15))
-	draw_arc(ctr, rad, 0.0, TAU, 32, c.lightened(0.35), 2.5)
-	draw_arc(ctr, rad * 0.78, 0.0, TAU, 28, Color(1, 1, 1, 0.22), 1.5)
-	# 中心脈動
-	var pulse := 0.5 + 0.5 * sin(t * 2.4 + float(int(p["cx"])) * 0.4)
-	draw_circle(ctr, rad * 0.5, Color(0, 0, 0, 0.35))
-	draw_circle(ctr, rad * 0.5 * (0.9 + 0.12 * pulse), Color(c.lightened(0.2), 0.25))
 	var id := String(p["id"])
-	var icon := "×"
-	var fsz := int(rad * 1.1)
+	var accent: Color = COMIC.YEL
+	var label := ""
+	if id == "mult_peg":
+		accent = COMIC.YEL
+		label = "倍率 ×%.2f" % float(d.get("mult_step", 1.18))
+	elif id == "combo_peg":
+		accent = COMIC.RED
+		label = "+3 連擊"
+	elif id == "splitter":
+		accent = COMIC.TEAL
+		label = "分裂"
+	elif id == "mushroom":
+		accent = COMIC.PINK
+		label = "彈射"
+	elif id == "score_target":
+		accent = COMIC.BLUE
+		label = "+%d 分" % int(d["pts"])
+	elif id == "portal":
+		accent = COMIC.VIOLET
+		label = "傳送"
+	# 漫畫爆炸底板
+	var burst_pts := COMIC.burst(ctr, rad + 13.0, 11, 0.62, 0.10)
+	draw_set_transform(Vector2(7, 7))
+	draw_colored_polygon(burst_pts, Color(0.06, 0.05, 0.08, 0.42))
+	draw_set_transform(Vector2.ZERO)
+	COMIC.poly(self, burst_pts, accent, 4.0)
+	# 圓盤本体
+	COMIC.disc(self, ctr, rad, COMIC.CREAM, 4.0)
+	draw_circle(ctr, rad * 0.82, c, true)
+	draw_arc(ctr, rad * 0.82, 0.0, TAU, 28, COMIC.INK, 2.0)
+	draw_circle(ctr + Vector2(-rad * 0.30, -rad * 0.34), rad * 0.22, COMIC.CREAM)
+	# 中心圖示（黑色粗字，漫畫感）
+	var fsz := int(rad * 0.95)
 	match id:
 		"mult_peg":
-			_ctext(font, ctr.x, ctr.y + fsz * 0.34, "×", int(rad * 1.15), Color("#4a3300"))
-			_ctext(font, ctr.x, ctr.y + rad + 12.0, "倍率靶 ×%.2f" % float(d.get("mult_step", 1.18)), 9, Color(1, 0.92, 0.6, 0.9))
+			COMIC.ctext(self, font, ctr.x, ctr.y + fsz * 0.36, "×", fsz, COMIC.INK, 3.0)
 		"combo_peg":
-			_ctext(font, ctr.x, ctr.y + rad * 0.34, "連", int(rad * 0.95), Color("#5c1430"))
-			_ctext(font, ctr.x, ctr.y + rad + 12.0, "+3 連擊", 9, Color(1, 0.8, 0.88, 0.9))
+			COMIC.ctext(self, font, ctr.x, ctr.y + fsz * 0.34, "連", int(fsz * 0.85), COMIC.INK, 3.0)
 		"splitter":
-			var star := PackedVector2Array()
-			for i in 10:
-				var a2 := -PI * 0.5 + float(i) * PI / 5.0
-				var rr2 := rad * 0.5 if i % 2 == 0 else rad * 0.22
-				star.append(ctr + Vector2(cos(a2), sin(a2)) * rr2)
-			draw_colored_polygon(star, Color("#eafff8"))
-			_ctext(font, ctr.x, ctr.y + rad + 12.0, "分裂", 9, Color(0.8, 1, 0.94, 0.9))
+			var star := COMIC.star(ctr, rad * 0.55, rad * 0.24, 5)
+			COMIC.poly(self, star, COMIC.CREAM, 2.0)
 		"mushroom":
-			# 蘑菇傘蓋＋傘褶
-			draw_arc(ctr, rad * 0.62, PI, TAU, 22, Color("#ffd9e6"), rad * 0.52)
-			draw_rect(Rect2(ctr.x - rad * 0.26, ctr.y, rad * 0.52, rad * 0.5), Color("#ffe9f1"), true)
-			for k in 3:
-				draw_circle(ctr + Vector2(-rad * 0.3 + float(k) * rad * 0.3, -rad * 0.34), rad * 0.1, Color(1, 1, 1, 0.85))
-			_ctext(font, ctr.x, ctr.y + rad + 12.0, "彈射", 9, Color(1, 0.85, 0.9, 0.9))
+			draw_arc(ctr + Vector2(0, rad * 0.12), rad * 0.55, PI, TAU, 18, COMIC.INK, rad * 0.46)
+			draw_rect(Rect2(ctr.x - rad * 0.2, ctr.y + rad * 0.12, rad * 0.4, rad * 0.42), COMIC.CREAM, true)
+			draw_rect(Rect2(ctr.x - rad * 0.2, ctr.y + rad * 0.12, rad * 0.4, rad * 0.42), COMIC.INK, false, 2.0)
 		"score_target":
 			for rk in 3:
-				draw_arc(ctr, rad * (0.34 + 0.26 * float(rk)), 0.0, TAU, 24,
-					Color(1, 1, 1, 0.45 - 0.1 * float(rk)), 2.0)
-			draw_circle(ctr, rad * 0.12, Color("#fff3b0"))
-			_ctext(font, ctr.x, ctr.y + rad + 12.0, "+%d 分" % int(d["pts"]), 9, Color(1, 0.9, 0.8, 0.9))
+				draw_arc(ctr, rad * (0.26 + 0.22 * float(rk)), 0.0, TAU, 20,
+					COMIC.INK if rk < 2 else COMIC.CREAM, 3.0)
+			draw_circle(ctr, rad * 0.10, COMIC.RED)
 		"portal":
-			draw_circle(ctr, rad * 0.62, Color(0.35, 0.75, 1.0, 0.35))
+			draw_circle(ctr, rad * 0.56, COMIC.INK, true)
+			var pulse := 0.5 + 0.5 * sin(t * 3.0)
 			for rk2 in 3:
 				var ph := fmod(t * 0.7 + float(rk2) / 3.0, 1.0)
-				draw_arc(ctr, rad * (0.2 + 0.55 * ph), 0.0, TAU, 26,
-					Color(0.6, 0.9, 1.0, 0.5 * (1.0 - ph)), 2.0)
-			_ctext(font, ctr.x, ctr.y + 6.0, "門", 16, Color("#dff3ff"))
-			_ctext(font, ctr.x, ctr.y + rad + 12.0, "傳送", 9, Color(0.8, 0.95, 1.0, 0.9))
+				draw_arc(ctr, rad * (0.16 + 0.44 * ph), 0.0, TAU, 20,
+					Color(COMIC.CREAM.r, COMIC.CREAM.g, COMIC.CREAM.b, 0.85 * (1.0 - ph)), 2.5)
+			draw_circle(ctr, rad * 0.10, COMIC.CREAM)
+	# 標籤：奶油小標
+	var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
+	var lb := Rect2(ctr.x - w * 0.5, ctr.y + rad + 10.0, w, 17.0)
+	draw_rect(Rect2(lb.position + Vector2(3, 3), lb.size), Color(0.06, 0.05, 0.08, 0.35), true)
+	draw_rect(lb, COMIC.CREAM, true)
+	draw_rect(lb, COMIC.INK, false, 2.0)
+	COMIC.ctext(self, font, ctr.x, lb.position.y + 12.0, label, 10, COMIC.INK, 0.0)
 	if boost > 1.001:
-		draw_arc(ctr, rad + 9.0, 0.0, TAU, 32, C_WARM, 2.0)
-
+		var ring := COMIC.burst(ctr, rad + 20.0, 9, 0.72)
+		draw_polyline(ring, C_WARM, 2.5)
 
 # 多邊形零件（三角板／三角尖…）：輪廓由 PartGeom 依 shape 產生，
 # 之後新增任何多邊形零件都不必再寫繪圖程式
@@ -1388,16 +1513,26 @@ func _draw_poly_part(p: Dictionary, d: Dictionary, font: Font) -> void:
 	for q in pts:
 		inner.append(ctr + (q - ctr) * 0.80)
 	var socket := minf(r.size.x, r.size.y) * 0.5 + 1.0
-	draw_circle(ctr, socket, Color("#0e1826"), true)
-	draw_circle(ctr, socket, Color(c.r, c.g, c.b, 0.20), false, 2)
-	draw_colored_polygon(pts, Color(c.r * 0.45, c.g * 0.45, c.b * 0.5, 0.95))
-	draw_colored_polygon(inner, Color(c.r, c.g, c.b, 0.95))
+	# 奶油底板：沿零件形狀外擴的漫畫底座（不是圓形，才看得出三角／弧形）
+	var base := COMIC.inflated(pts, 5.0)
+	draw_colored_polygon(base, COMIC.CREAM)
+	var loop := base.duplicate()
+	loop.append(base[0])
+	draw_polyline(loop, COMIC.INK, 4.0, true)
+	draw_colored_polygon(pts, c.darkened(0.28))
+	draw_colored_polygon(inner, c)
 	for i in pts.size():
-		draw_line(pts[i], pts[(i + 1) % pts.size()], Color(c.lightened(0.45), 0.85), 2.0)
-	draw_circle(ctr, 5.0, Color(1, 1, 1, 0.45))
-	_ctext(font, ctr.x, ctr.y + socket + 11.0, String(d["tag"]), 10, Color(c.r, c.g, c.b, 0.9))
+		draw_line(pts[i], pts[(i + 1) % pts.size()], COMIC.CREAM, 2.5)
+	draw_circle(ctr, 5.0, COMIC.CREAM)
+	var tag := String(d["tag"])
+	var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
+	var tr := Rect2(ctr.x - tw * 0.5, ctr.y + socket + 4.0, tw, 16.0)
+	draw_rect(Rect2(tr.position + Vector2(3, 3), tr.size), Color(0.04, 0.03, 0.06, 0.35), true)
+	draw_rect(tr, COMIC.CREAM, true)
+	draw_rect(tr, COMIC.INK, false, 2.0)
+	COMIC.ctext(self, font, ctr.x, tr.position.y + 11.5, tag, 10, COMIC.INK, 0.0)
 	if float(p["boost"]) > 1.001:
-		draw_arc(ctr, socket + 5.0, 0.0, TAU, 30, C_WARM, 2.0)
+		draw_arc(ctr, socket + 5.0, 0.0, TAU, 30, C_WARM, 3.0)
 
 
 # 弧形板：圓弧導板（凹面朝外，球的走向由 rot 決定）
@@ -1409,25 +1544,32 @@ func _draw_arc_part(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var loop: PackedVector2Array = g["loop"]
 	var outer: PackedVector2Array = g["outer"]
 	var inner: PackedVector2Array = g["inner"]
-	draw_circle(ctr, minf(r.size.x, r.size.y) * 0.5 - 1.0, Color("#0e1826"), true)
-	draw_circle(ctr, minf(r.size.x, r.size.y) * 0.5 - 1.0, Color(c.r, c.g, c.b, 0.15), false, 2)
-	draw_colored_polygon(loop, Color(c.r * 0.48, c.g * 0.48, c.b * 0.55, 0.95))
+	var base2 := COMIC.inflated(loop, 5.0)
+	draw_colored_polygon(base2, COMIC.CREAM)
+	var bloop := base2.duplicate()
+	bloop.append(base2[0])
+	draw_polyline(bloop, COMIC.INK, 4.0, true)
+	draw_colored_polygon(loop, c.darkened(0.30))
 	# 內側高光：把弧面畫成有厚度的金屬導板
 	var inner_loop := PackedVector2Array()
 	for q in outer:
 		inner_loop.append(ctr + (q - ctr) * 0.94)
 	for i in range(inner.size() - 1, -1, -1):
 		inner_loop.append(ctr + (inner[i] - ctr) * 0.72)
-	draw_colored_polygon(inner_loop, Color(c.r, c.g, c.b, 0.95))
+	draw_colored_polygon(inner_loop, c)
 	for i in outer.size() - 1:
-		draw_line(outer[i], outer[i + 1], Color(c.lightened(0.5), 0.9), 2.5)
+		draw_line(outer[i], outer[i + 1], COMIC.CREAM, 3.0)
 	for i in inner.size() - 1:
-		draw_line(inner[i], inner[i + 1], Color(c.lightened(0.25), 0.7), 1.5)
-	draw_line(outer[0], inner[0], Color(c.lightened(0.4), 0.9), 2.0)
-	draw_line(outer[outer.size() - 1], inner[inner.size() - 1], Color(c.lightened(0.4), 0.9), 2.0)
-	_ctext(font, ctr.x, ctr.y + 5.0, String(d["tag"]), 12, Color(1, 1, 1, 0.8))
+		draw_line(inner[i], inner[i + 1], C_INK, 2.0)
+	draw_line(outer[0], inner[0], C_INK, 2.5)
+	draw_line(outer[outer.size() - 1], inner[inner.size() - 1], C_INK, 2.5)
+	var tag2 := String(d["tag"])
+	var tw2 := font.get_string_size(tag2, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+	draw_rect(Rect2(ctr.x - tw2 * 0.5, ctr.y - 8.0, tw2, 16.0), COMIC.CREAM, true)
+	draw_rect(Rect2(ctr.x - tw2 * 0.5, ctr.y - 8.0, tw2, 16.0), COMIC.INK, false, 2.0)
+	COMIC.ctext(self, font, ctr.x, ctr.y + 3.5, tag2, 11, COMIC.INK, 0.0)
 	if float(p["boost"]) > 1.001:
-		draw_arc(ctr, minf(r.size.x, r.size.y) * 0.5 + 3.0, 0.0, TAU, 30, C_WARM, 2.0)
+		draw_arc(ctr, minf(r.size.x, r.size.y) * 0.5 + 3.0, 0.0, TAU, 30, C_WARM, 3.0)
 
 
 func _draw_rotor_part(p: Dictionary, d: Dictionary, idx: int) -> void:
@@ -1439,22 +1581,22 @@ func _draw_rotor_part(p: Dictionary, d: Dictionary, idx: int) -> void:
 	var rad := float(d.get("bar_r", 9.0))
 	var blades := int(d.get("blades", 1))
 	var half: float = (long * 0.5 - rad) if blades == 1 else (long * 0.5 - rad * 0.8)
-	# 底座
-	draw_circle(ctr, minf(rr.size.x, rr.size.y) * 0.5 - 2.0, Color(c.r, c.g, c.b, 0.06))
-	draw_arc(ctr, long * 0.5 + 3.0, 0.0, TAU, 32, Color(c.r, c.g, c.b, 0.18), 2.0)
+	# 底座：奶油圓盤＋黑邊，讓旋轉件像鎖在機台上的機械
+	draw_circle(ctr, minf(rr.size.x, rr.size.y) * 0.5 - 2.0, COMIC.CREAM, true)
+	draw_arc(ctr, minf(rr.size.x, rr.size.y) * 0.5 - 2.0, 0.0, TAU, 24, C_INK, 3.0)
 	draw_set_transform(ctr, ang, Vector2.ONE)
 	for b in blades:
 		var spin_ang: float = PI * float(b) / float(blades) if blades > 1 else 0.0
 		var a2: Vector2 = Vector2(-half, 0).rotated(spin_ang)
 		var b2: Vector2 = Vector2(half, 0).rotated(spin_ang)
-		draw_line(a2, b2, Color(c.r * 0.3, c.g * 0.3, c.b * 0.35), rad * 2.0 + 4.0)
+		draw_line(a2, b2, C_INK, rad * 2.0 + 8.0)
 		draw_line(a2, b2, c, rad * 2.0)
-		draw_line(a2 + Vector2(0, -rad * 0.3), b2 + Vector2(0, -rad * 0.3), Color(c.lightened(0.45), 0.5), rad * 0.6)
-		draw_circle(a2, rad, c.darkened(0.2))
-		draw_circle(b2, rad, c.darkened(0.2))
+		draw_line(a2 + Vector2(0, -rad * 0.34), b2 + Vector2(0, -rad * 0.34), COMIC.CREAM, rad * 0.55)
+		draw_circle(a2, rad * 0.92, c.darkened(0.25))
+		draw_circle(b2, rad * 0.92, c.darkened(0.25))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_circle(ctr, 8.0, Color("#0b1220"))
-	draw_circle(ctr, 6.0, Color("#ffd166"))
+	COMIC.disc(self, ctr, 9.0, COMIC.YEL, 3.0)
+	draw_circle(ctr, 3.5, C_INK)
 	if d.has("swing_amp"):
 		# 擺動槓桿：樞軸兩側的彈簧記號
 		var ax := Vector2(cos(ang + PI * 0.5), sin(ang + PI * 0.5)) * (rad + 9.0)
@@ -1472,63 +1614,73 @@ func _draw_field_part(p: Dictionary, d: Dictionary, t: float) -> void:
 	var rect: Rect2 = board.rect_of(p)
 	var rr := rect.grow(-3.0)
 	if eff == "focus":
-		draw_circle(ctr, rect.size.x * 0.5 + 6.0, Color(c.r, c.g, c.b, 0.10))
-		draw_rect(rr, Color(c.r, c.g, c.b, 0.08), true)
-		draw_rect(rr, Color(c.r, c.g, c.b, 0.75), false, 2)
-		# 光錐
-		var top := Vector2(rr.position.x + 10.0, rr.position.y + 6.0)
+		# 聚光燈：奶油半透明面板＋黑色虛線邊＋黃色光錐
+		draw_circle(ctr, rect.size.x * 0.5 + 6.0, Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, 0.10))
+		draw_rect(rr, Color(1.0, 0.98, 0.86, 0.40), true)
+		var dx := rr.position.x
+		while dx < rr.end.x:
+			draw_line(Vector2(dx, rr.position.y), Vector2(minf(dx + 8.0, rr.end.x), rr.position.y), C_INK, 2.0)
+			dx += 13.0
+		var top2 := Vector2(rr.position.x + 10.0, rr.position.y + 6.0)
 		var wide := Rect2(rr.position.x + 4.0, rr.end.y - 18.0, rr.size.x - 8.0, 16.0)
 		draw_colored_polygon(PackedVector2Array([
-			top, Vector2(rr.end.x - 10.0, rr.position.y + 6.0),
+			top2, Vector2(rr.end.x - 10.0, rr.position.y + 6.0),
 			Vector2(wide.end.x, wide.end.y), Vector2(wide.position.x, wide.position.y),
-		]), Color(c.r, c.g, c.b, 0.12))
-		_ctext(_get_ui_font(), ctr.x, ctr.y + 6.0, "照", 18, c)
+		]), Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, 0.20))
+		COMIC.disc(self, ctr, 17.0, COMIC.CREAM, 3.0)
+		COMIC.ctext(self, _get_ui_font(), ctr.x, ctr.y + 7.0, "照", 18, C_INK, 1.0)
 		return
 	if eff == "magnet":
-		draw_circle(ctr, rad, Color(c.r, c.g, c.b, 0.06))
-		draw_arc(ctr, rad, 0.0, TAU, 40, Color(c.r, c.g, c.b, 0.45), 2.0)
-		draw_arc(ctr, rad * 0.72, 0.0, TAU, 32, Color(c.r, c.g, c.b, 0.18), 1.0)
+		draw_circle(ctr, rad, Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.12))
 		for k in 3:
 			var ph := fmod(t * 1.1 + float(k) / 3.0, 1.0)
 			draw_arc(ctr, rad * (0.25 + 0.72 * ph), 0.0, TAU, 30,
-				Color(c.r, c.g, c.b, 0.40 * (1.0 - ph)), 2.0)
-		# 大 U 型磁鐵
-		draw_arc(ctr, rad * 0.42, PI, TAU, 24, c, rad * 0.26)
-		draw_rect(Rect2(ctr.x - rad * 0.42 - rad * 0.13, ctr.y, rad * 0.26, rad * 0.3),
-			c.darkened(0.15), true)
-		draw_rect(Rect2(ctr.x + rad * 0.42 - rad * 0.13, ctr.y, rad * 0.26, rad * 0.3),
-			c.darkened(0.15), true)
-		_ctext(_get_ui_font(), ctr.x, ctr.y + rad * 0.95, "磁", 13, c)
+				Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.55 * (1.0 - ph)), 3.0)
+		# 大 U 型磁鐵（黑邊＋紅白配色）
+		draw_arc(ctr, rad * 0.42, PI, TAU, 24, C_INK, rad * 0.34)
+		draw_arc(ctr, rad * 0.42, PI, TAU, 24, COMIC.RED, rad * 0.22)
+		draw_rect(Rect2(ctr.x - rad * 0.42 - rad * 0.15, ctr.y - 2.0, rad * 0.30, rad * 0.34), COMIC.CREAM, true)
+		draw_rect(Rect2(ctr.x + rad * 0.42 - rad * 0.15, ctr.y - 2.0, rad * 0.30, rad * 0.34), COMIC.CREAM, true)
+		draw_rect(Rect2(ctr.x - rad * 0.42 - rad * 0.15, ctr.y - 2.0, rad * 0.30, rad * 0.34), C_INK, false, 2.0)
+		draw_rect(Rect2(ctr.x + rad * 0.42 - rad * 0.15, ctr.y - 2.0, rad * 0.30, rad * 0.34), C_INK, false, 2.0)
 		return
-	# 加速道／減速帶：長條軌道 + 流動箭頭
+	# 加速道／減速帶：奶油軌道＋黑邊＋流動箭頭
 	var horizontal := rr.size.x >= rr.size.y
 	var radius := minf(rr.size.x, rr.size.y) * 0.5 - 1.0
 	var ctr2 := rr.get_center()
 	var h := (rr.size.x if horizontal else rr.size.y) * 0.5 - radius
 	var a := ctr2 - (Vector2(h, 0) if horizontal else Vector2(0, h))
 	var b := ctr2 + (Vector2(h, 0) if horizontal else Vector2(0, h))
-	draw_line(a, b, Color(c.r, c.g, c.b, 0.16), radius * 2.0 + 6.0)
-	draw_line(a, b, Color(c.r * 0.3, c.g * 0.3, c.b * 0.35, 0.9), radius * 2.0 + 2.0)
-	draw_line(a, b, Color(c.r, c.g, c.b, 0.85), radius * 2.0 - 2.0)
+	var band_c: Color = COMIC.SKY if eff != "decel" else Color("#c9b7ff")
+	draw_line(a + Vector2(5, 5), b + Vector2(5, 5), Color(0.04, 0.03, 0.06, 0.38), radius * 2.0 + 6.0)
+	draw_line(a, b, C_INK, radius * 2.0 + 6.0)
+	draw_line(a, b, band_c, radius * 2.0 - 1.0)
+	draw_line(a + Vector2(0, -radius * 0.5), b + Vector2(0, -radius * 0.5), COMIC.CREAM, radius * 0.45)
 	for k in 4:
 		var ph := fmod(t * 0.9 + float(k) / 4.0, 1.0)
 		var q := a.lerp(b, ph)
 		if eff == "decel":
-			draw_circle(q, radius * 0.45, Color(0, 0, 0, 0.25))
+			draw_circle(q, radius * 0.5, C_INK)
 		else:
-			draw_line(q - Vector2(0, radius * 0.5), q + Vector2(0, radius * 0.5), Color(1, 1, 1, 0.55), 2.0)
-	_ctext(_get_ui_font(), ctr2.x, ctr2.y + 5.0, String(d["tag"]), 12, Color(1, 1, 1, 0.75))
+			var av := (b - a).normalized()
+			var nv := Vector2(-av.y, av.x)
+			draw_line(q + av * 7.0, q + av * 7.0 - av * 9.0 + nv * 7.0, C_INK, 3.0)
+			draw_line(q + av * 7.0, q + av * 7.0 - av * 9.0 - nv * 7.0, C_INK, 3.0)
 
 
 func _draw_landing(font: Font) -> void:
-	draw_rect(Rect2(G.FX0 - 8, G.LAND_Y, (G.FX1 - G.FX0) + 16, G.LAND_H), Color("#060b14"), true)
+	# 結算帶：深藍底＋粗黑上緣；洞口做成奶油杯子
+	draw_rect(Rect2(G.FX0 - 11, G.LAND_Y, (G.FX1 - G.FX0) + 22, G.LAND_H), Color("#0b1628"), true)
+	draw_line(Vector2(G.FX0 - 11, G.LAND_Y), Vector2(G.FX1 + 11, G.LAND_Y), C_INK, 5.0)
 	var w := (G.FX1 - G.FX0) / float(G.LAND_CELLS)
 	for i in G.LAND_CELLS:
-		var r := Rect2(G.FX0 + float(i) * w + 2.0, G.LAND_Y + 3.0, w - 4.0, G.LAND_H - 6.0)
-		draw_rect(r, Color(1, 1, 1, 0.035), true)
-		draw_rect(r, Color(0.4, 0.5, 0.65, 0.22), false, 1)
-		if board.pocket_at(r.get_center().x).is_empty():
-			_ctext(font, r.get_center().x, r.get_center().y + 5.0, "×1", 13, C_DIMMER)
+		var r := Rect2(G.FX0 + float(i) * w + 3.0, G.LAND_Y + 4.0, w - 6.0, G.LAND_H - 8.0)
+		var empty: bool = board.pocket_at(r.get_center().x).is_empty()
+		draw_rect(Rect2(r.position + Vector2(3, 3), r.size), Color(0.04, 0.03, 0.06, 0.40), true)
+		draw_rect(r, COMIC.CREAM if not empty else Color("#c9d6e8"), true)
+		draw_rect(r, C_INK, false, 3.0)
+		if empty:
+			COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 5.0, "×1", 13, C_INK, 1.5)
 	# 洞口零件覆蓋在上面（只有 zone 是洞口，下層的效果帶不算）
 	for p in board.parts:
 		if not board.alive(p) or int(p["layer"]) != DB.L_BOTTOM:
@@ -1538,125 +1690,138 @@ func _draw_landing(font: Font) -> void:
 			continue
 		var c: Color = d["color"]
 		var rr: Rect2 = board.rect_of(p)
-		var r := Rect2(rr.position.x + 2.0, G.LAND_Y - 14.0, rr.size.x - 4.0, G.LAND_H + 14.0)
-		draw_rect(Rect2(r.position.x + 3.0, r.position.y + 3.0, r.size.x - 6.0, r.size.y - 6.0),
-			Color(c.r, c.g, c.b, 0.10), true)
-		draw_rect(r, Color(c.r, c.g, c.b, 0.22), true)
-		draw_rect(r, Color(c.r, c.g, c.b, 0.9), false, 2)
-		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 5.0), c, true)
+		var r := Rect2(rr.position.x + 2.0, G.LAND_Y - 18.0, rr.size.x - 4.0, G.LAND_H + 18.0)
+		draw_rect(Rect2(r.position + Vector2(5, 5), r.size), Color(0.04, 0.03, 0.06, 0.42), true)
+		draw_rect(r, c, true)
+		draw_rect(r, C_INK, false, 4.0)
+		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 10.0), COMIC.CREAM, true)
+		draw_line(Vector2(r.position.x, r.position.y + 10.0), Vector2(r.end.x, r.position.y + 10.0), C_INK, 2.5)
 		var tag_text := "×%.1f" % float(d.get("pocket_mult", 1.0))
 		if String(d["eff"]) == "pocket_copy":
 			tag_text = "複製"
 		elif String(d["eff"]) == "pocket_chain":
 			tag_text = "連鎖"
-		_ctext(font, r.get_center().x, r.get_center().y - 2.0, tag_text, 15, c.lightened(0.2))
-		_ctext(font, r.get_center().x, r.get_center().y + 16.0, "+%d" % int(d["pts"]), 11, C_TEXT)
-	draw_line(Vector2(G.FX0 - 8, G.LAND_Y), Vector2(G.FX1 + 8, G.LAND_Y), Color("#6d8299"), 3)
+		COMIC.ctext(self, font, r.get_center().x, r.get_center().y - 2.0, tag_text, 16, COMIC.INK, 3.0)
+		COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 17.0, "+%d" % int(d["pts"]), 11, COMIC.CREAM, 2.0)
 
 
 func _draw_rail(font: Font) -> void:
-	var rail := Color("#39536e")
-	# 側邊發射通道的底板（軌道加高到圓弧高度，球從更高處落下）
+	# 側邊發射通道：奶油白軌道＋粗黑邊（漫畫管子），球從高處落下
 	var mid := (G.RAIL_R_IN + G.RAIL_R_OUT) * 0.5
 	var band := G.RAIL_R_OUT - G.RAIL_R_IN
 	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
 	var a0 := -deg_to_rad(G.ARC_DEG)
-	# 底座（整條通道＋圓弧一起鋪，看得出是一條從高處落下的軌道）
 	var band_pts := PackedVector2Array()
 	var seg := 26
 	for i in seg + 1:
 		var a1 := a0 + (0.0 - a0) * float(i) / float(seg)
-		band_pts.append(ctr + Vector2(cos(a1), sin(a1)) * (G.RAIL_R_IN + 1.0))
+		band_pts.append(ctr + Vector2(cos(a1), sin(a1)) * (G.RAIL_R_IN + 2.0))
 	for i in range(seg, -1, -1):
 		var a2 := a0 + (0.0 - a0) * float(i) / float(seg)
-		band_pts.append(ctr + Vector2(cos(a2), sin(a2)) * (G.RAIL_R_OUT - 1.0))
-	draw_colored_polygon(band_pts, Color(0.055, 0.10, 0.15, 0.90))
-	draw_rect(Rect2(ctr.x + G.RAIL_R_IN, G.ARC_CY - 2.0, band, 904.0 - G.ARC_CY),
-		Color(0.055, 0.10, 0.15, 0.90), true)
-	var steps_arc := 14
-	var prev_o := ctr + Vector2(cos(a0), sin(a0)) * (G.RAIL_R_OUT - 1.0)
-	var prev_i := ctr + Vector2(cos(a0), sin(a0)) * (G.RAIL_R_IN + 1.0)
-	for i in range(1, steps_arc + 1):
-		var aa := a0 + (0.0 - a0) * float(i) / float(steps_arc)
-		var po := ctr + Vector2(cos(aa), sin(aa)) * (G.RAIL_R_OUT - 1.0)
-		var pi2 := ctr + Vector2(cos(aa), sin(aa)) * (G.RAIL_R_IN + 1.0)
-		draw_line(prev_o, po, Color("#33465c"), 3.0)
-		draw_line(prev_i, pi2, Color("#33465c"), 3.0)
-		prev_o = po
-		prev_i = pi2
-	draw_line(Vector2(ctr.x + G.RAIL_R_IN, 904.0), Vector2(ctr.x + G.RAIL_R_IN, G.ARC_CY), rail, 4)
-	draw_line(Vector2(ctr.x + G.RAIL_R_OUT, 906.0), Vector2(ctr.x + G.RAIL_R_OUT, G.ARC_CY), rail, 4)
-	draw_arc(ctr, G.RAIL_R_IN, a0, 0.0, 32, rail, 4)
-	draw_arc(ctr, G.RAIL_R_OUT, a0, 0.0, 32, rail, 4)
-	# 通道內側的導軌亮線
-	draw_line(Vector2(ctr.x + mid - 8.0, 890.0), Vector2(ctr.x + mid - 8.0, G.ARC_CY + 4.0),
-		Color("#1b2a3a"), 1)
-	draw_line(Vector2(ctr.x + mid + 8.0, 890.0), Vector2(ctr.x + mid + 8.0, G.ARC_CY + 4.0),
-		Color("#2f4358"), 1)
+		band_pts.append(ctr + Vector2(cos(a2), sin(a2)) * (G.RAIL_R_OUT - 2.0))
+	# 通道底板：位移陰影＋深藍底＋奶油內襯（漫畫機械感）
+	draw_set_transform(Vector2(7, 7))
+	draw_colored_polygon(band_pts, Color(0.04, 0.03, 0.06, 0.40))
+	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, 906.0 - G.ARC_CY),
+		Color(0.04, 0.03, 0.06, 0.40), true)
+	draw_set_transform(Vector2.ZERO)
+	draw_colored_polygon(band_pts, Color("#25406a"))
+	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, 906.0 - G.ARC_CY),
+		Color("#25406a"), true)
+	# 通道內的奶油軌面
+	var run := Rect2(ctr.x + G.RAIL_R_IN + 9.0, G.ARC_CY + 4.0, band - 18.0, 906.0 - G.ARC_CY - 4.0)
+	draw_rect(run, Color("#dfe9f7"), true)
+	# 斜紋：把長通道做成有機構感的軌道
+	var hy := run.position.y
+	while hy < run.end.y:
+		draw_line(Vector2(run.position.x, hy), Vector2(run.end.x, minf(hy + 8.0, run.end.y)),
+			Color(0.30, 0.42, 0.58, 0.30), 2.0)
+		hy += 14.0
+	# 軌道邊線：粗黑（上緣＋下緣＋外弧＋內弧）
+	draw_line(Vector2(ctr.x + G.RAIL_R_IN + 2.0, 906.0), Vector2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY), C_INK, 5.0)
+	draw_line(Vector2(ctr.x + G.RAIL_R_OUT - 2.0, 906.0), Vector2(ctr.x + G.RAIL_R_OUT - 2.0, G.ARC_CY), C_INK, 5.0)
+	draw_arc(ctr, G.RAIL_R_IN + 2.0, a0, 0.0, 32, C_INK, 5.0)
+	draw_arc(ctr, G.RAIL_R_OUT - 2.0, a0, 0.0, 32, C_INK, 5.0)
+	# 通道中央的導軌（黑色細線）
+	draw_line(Vector2(ctr.x + mid, 890.0), Vector2(ctr.x + mid, G.ARC_CY + 6.0), Color(0.1, 0.09, 0.12, 0.35), 2.0)
+	# 出口的黃色警示嘴
 	var ang := -deg_to_rad(G.ARC_DEG)
-	draw_arc(Vector2(G.ARC_CX, G.ARC_CY), G.RAIL_R_OUT, ang - 0.16, ang + 0.04, 8, C_NEON, 3)
-	# 彈簧：跟著拉把往下壓縮
+	draw_arc(Vector2(G.ARC_CX, G.ARC_CY), G.RAIL_R_OUT - 3.0, ang - 0.18, ang + 0.05, 10, COMIC.YEL, 5.0)
+	# 彈簧：黑線折角彈簧，跟著拉把壓縮
 	var ky := G.KNOB_Y + (pull * G.PULL_MAX if state == "aim" else 0.0)
-	var y := ky + 14.0
+	var y := ky + 16.0
 	while y < 898.0:
-		draw_line(Vector2(G.RAIL_CH_X - 9.0, y), Vector2(G.RAIL_CH_X + 9.0, y + 6.0), Color("#6d8299"), 3)
-		draw_line(Vector2(G.RAIL_CH_X + 9.0, y + 6.0), Vector2(G.RAIL_CH_X - 9.0, y + 12.0), Color("#6d8299"), 3)
+		draw_line(Vector2(G.RAIL_CH_X - 10.0, y), Vector2(G.RAIL_CH_X + 10.0, y + 6.0), C_INK, 3.5)
+		draw_line(Vector2(G.RAIL_CH_X + 10.0, y + 6.0), Vector2(G.RAIL_CH_X - 10.0, y + 12.0), C_INK, 3.5)
 		y += 12.0
-	# 拉把旋鈕
-	var knob := Color("#9fb6cc")
+	# 拉把旋鈕：紅／黃色，粗黑邊
+	var knob := COMIC.YEL
 	if state == "aim":
-		knob = Color("#ffd166").lerp(Color("#ff5f5f"), clampf(pull, 0.0, 1.0))
-	draw_circle(Vector2(G.RAIL_CH_X, ky), 21.0, Color("#0b1220"))
-	draw_circle(Vector2(G.RAIL_CH_X, ky), 18.0, knob)
-	draw_circle(Vector2(G.RAIL_CH_X - 5.0, ky - 5.0), 6.0, Color(1, 1, 1, 0.55))
-	draw_arc(Vector2(G.RAIL_CH_X, ky), 22.0, 0.0, TAU, 22,
-		Color(knob.r, knob.g, knob.b, 0.7 if state == "aim" else 0.25), 1.5)
-	# 力道錶（拉把旁邊）
+		knob = COMIC.YEL.lerp(COMIC.RED, clampf(pull, 0.0, 1.0))
+	draw_circle(Vector2(G.RAIL_CH_X + 6, ky + 6), 23.0, Color(0.04, 0.03, 0.06, 0.35))
+	COMIC.disc(self, Vector2(G.RAIL_CH_X, ky), 20.0, knob, 4.0)
+	draw_circle(Vector2(G.RAIL_CH_X - 6.0, ky - 6.0), 7.0, COMIC.CREAM)
+	draw_arc(Vector2(G.RAIL_CH_X, ky), 12.0, PI * 0.2, PI * 0.8, 10, COMIC.INK, 3.0)
+	# 力道錶：奶油小面板＋紅黃填充
 	if state == "aim":
-		var gx := G.ARC_CX + G.RAIL_R_IN + 5.0
-		draw_rect(Rect2(gx, 766.0, 7.0, 96.0), Color("#0b1220"), true)
-		draw_rect(Rect2(gx, 766.0, 7.0, 96.0), Color("#33465c"), false, 1)
+		var gx := G.ARC_CX + G.RAIL_R_IN + 6.0
+		var fr := Rect2(gx, 762.0, 12.0, 100.0)
+		draw_rect(fr, COMIC.CREAM, true)
+		draw_rect(fr, C_INK, false, 2.5)
 		var h := 94.0 * clampf(pull, 0.0, 1.0)
-		var pc := Color("#56d99a").lerp(Color("#ff5f5f"), clampf(pull, 0.0, 1.0))
-		draw_rect(Rect2(gx + 1.0, 860.0 - h, 5.0, h), pc, true)
-		_ctext(font, gx + 3.5, 758.0, "%d" % int(round(pull * 100.0)), 10, pc)
+		var pc := COMIC.YEL.lerp(COMIC.RED, clampf(pull, 0.0, 1.0))
+		draw_rect(Rect2(gx + 3.0, 858.0 - h, 6.0, h), pc, true)
+		COMIC.ctext(self, font, gx + 6.0, 756.0, "%d" % int(round(pull * 100.0)), 11, COMIC.CREAM, 2.0)
 	else:
-		draw_circle(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, Color("#dbe7f5"))
-	_ctext(font, G.RAIL_CH_X, 946.0, "拉把", 9, C_DIMMER)
+		COMIC.disc(self, Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, Color("#dbe7f5"), 3.0)
+	COMIC.ctext(self, font, G.RAIL_CH_X, 950.0, "拉把", 10, COMIC.CREAM, 2.0)
 
 
 func _draw_hud(font: Font) -> void:
-	draw_string(font, Vector2(34, 48), "夜市彈珠台  BUILD-RUN  v4", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, C_TEXT)
-	draw_string(font, Vector2(448, 48), "第 %d 關　目標 %d" % [level, int(target)],
-		HORIZONTAL_ALIGNMENT_RIGHT, 240, 13, C_DIM)
+	# 標題：美式漫畫字（奶油字面＋黑邊）
+	COMIC.text(self, font, Vector2(34, 51), "夜市彈珠台", 21, COMIC.YEL, 3.0)
+	COMIC.text(self, font, Vector2(252, 51), "BUILD-RUN v4", 12, COMIC.CREAM, 2.2)
+	COMIC.ctext(self, font, 610, 51, "第 %d 關　目標 %d" % [level, int(target)], 12, COMIC.CREAM, 2.2)
+	# 進度條：奶油軌道＋粗黑邊＋黃／綠填充
 	var frac := clampf(level_score / maxf(1.0, target), 0.0, 1.0)
-	draw_rect(Rect2(34, 58, 652, 7), Color(1, 1, 1, 0.08), true)
-	draw_rect(Rect2(34, 58, 652 * frac, 7), C_NEON if frac >= 1.0 else C_WARM, true)
+	draw_rect(Rect2(34, 60, 652, 13), COMIC.CREAM, true)
+	draw_rect(Rect2(34, 60, 652, 13), C_INK, false, 3.0)
+	draw_rect(Rect2(37, 63, 646 * frac, 7), COMIC.TEAL if frac >= 1.0 else COMIC.YEL, true)
+	if frac > 0.02:
+		draw_line(Vector2(34 + 652 * frac, 60), Vector2(34 + 652 * frac, 73), COMIC.RED, 3.0)
+	# 分數面板：奶油底黑框，分數用粗黑大字
+	var sb := Rect2(28, 82, 236, 48)
+	COMIC.panel(self, sb, COMIC.CREAM, 4.0, 6.0)
+	draw_rect(Rect2(sb.position, Vector2(8, sb.size.y)), COMIC.RED, true)
 	var s := "%d" % int(level_score)
-	draw_string(font, Vector2(34, 104), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 32, Color.WHITE)
-	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x
-	draw_string(font, Vector2(40 + w, 104), "/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, C_DIMMER)
-	draw_string(font, Vector2(228, 104), "球", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_DIM)
+	COMIC.text(self, font, Vector2(sb.position.x + 16, sb.position.y + 36), s, 28, COMIC.INK, 0.0)
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
+	COMIC.text(self, font, Vector2(sb.position.x + 24 + w, sb.position.y + 36), "/ %d" % int(target),
+		12, COMIC.BLUE, 0.0)
+	# 球數圓點：白球＋黑邊，已打過的變灰
+	COMIC.text(self, font, Vector2(276, 100), "球", 12, COMIC.CREAM, 2.2)
 	for i in BALLS_PER_LEVEL:
-		var cx := 252.0 + float(i) * 22.0
+		var cx := 300.0 + float(i) * 24.0
 		var done := i < ball_index or state == "levelclear"
 		var cur := i == ball_index and state != "levelclear"
 		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
 		var bc: Color = BDB.tint(bid)
 		if done:
-			bc = bc.darkened(0.45)
-		draw_circle(Vector2(cx, 98), 9.0, bc)
-		draw_circle(Vector2(cx, 98), 9.0,
-			Color("#e6eef7") if cur else Color(1, 1, 1, 0.18), false, 2.0 if cur else 1.0)
-		if not done:
-			_ctext(font, cx, 101.0, String(BDB.def(bid).get("tag", "")), 10,
-				Color(0.06, 0.08, 0.12, 0.9))
+			bc = Color("#8b97aa")
+		var rr := 9.0 if cur else 8.0
+		draw_circle(Vector2(cx + 3, 101), rr + 3.0, Color(0.04, 0.03, 0.06, 0.40))
+		draw_circle(Vector2(cx, 98), rr + 3.0, C_INK)
+		draw_circle(Vector2(cx, 98), rr, bc)
+		draw_circle(Vector2(cx - 3, 95), rr * 0.34, COMIC.CREAM)
+		if cur:
+			draw_arc(Vector2(cx, 98), rr + 6.0, 0.0, TAU, 18, COMIC.YEL, 2.5)
+	# 流派名牌（對話框樣式）
 	var sd: Dictionary = DB.school_def(school)
-	draw_string(font, Vector2(488, 104), String(sd["name"]), HORIZONTAL_ALIGNMENT_RIGHT, 200, 14,
-		sd["color"])
-	if score.combo >= 2:
-		draw_string(font, Vector2(488, 126), "連擊 %d　×%.2f" % [score.combo, score.combo_mul()],
-			HORIZONTAL_ALIGNMENT_RIGHT, 200, 12, C_WARM)
+	var tag_r := Rect2(452, 84, 232, 30)
+	COMIC.panel(self, tag_r, COMIC.CREAM, 3.5, 4.0)
+	draw_rect(Rect2(tag_r.position, Vector2(8, tag_r.size.y)), sd["color"], true)
+	COMIC.text(self, font, Vector2(tag_r.position.x + 16, tag_r.position.y + 21), String(sd["name"]),
+		13, COMIC.INK, 0.0)
 	if hover_ball >= 0:
 		_draw_ball_tip(font)
 
@@ -1669,19 +1834,23 @@ func _draw_ball_tip(font: Font) -> void:
 	var c: Color = d["color"]
 	var head := "%s（第 %d 顆）" % [String(d["name"]), i + 1]
 	var body := String(d["desc"])
-	var box := Rect2(212.0, 148.0, 520.0, 52.0)
-	draw_rect(box, Color(0.03, 0.05, 0.08, 0.96), true)
-	draw_rect(box, Color(c.r, c.g, c.b, 0.85), false, 2.0)
-	draw_string(font, box.position + Vector2(12.0, 20.0), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c)
-	draw_string(font, box.position + Vector2(12.0, 40.0), body, HORIZONTAL_ALIGNMENT_LEFT, 496, 11,
-		Color(0.86, 0.91, 0.97, 0.92))
+	var box := Rect2(118.0, 148.0, 474.0, 56.0)
+	# 球種說明：奶油對話框＋顏色標題條
+	draw_rect(Rect2(box.position + Vector2(7, 7), box.size), Color(0.04, 0.03, 0.06, 0.42), true)
+	draw_rect(box, COMIC.CREAM, true)
+	draw_rect(box, COMIC.INK, false, 4.0)
+	draw_rect(Rect2(box.position + Vector2(3, 3), Vector2(box.size.x - 6, 20)), c, true)
+	draw_line(Vector2(box.position.x + 3, box.position.y + 23), Vector2(box.end.x - 3, box.position.y + 23), C_INK, 2.0)
+	COMIC.text(self, font, box.position + Vector2(12.0, 18.0), head, 13, COMIC.CREAM, 2.2)
+	_wrap_ci(self, font, body, Rect2(box.position.x + 12.0, box.position.y + 24.0, box.size.x - 24.0, 30.0), 10, COMIC.INK)
 
 
 func _draw_hand(font: Font) -> void:
-	draw_rect(Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), Color("#0d1420"), true)
-	draw_rect(Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), Color("#2b3a4c"), false, 2)
-	draw_string(font, Vector2(42, HAND_Y - 6.0), "手牌 %d 張　本球可擺 %d/%d 個　（拖到盤面，右鍵丟棄，滾輪／R 旋轉）" % [hand.size(), place_left, PLACE_PER_BALL],
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, C_DIMMER)
+	# 手牌區：奶油面板＋粗黑框，卡片做成漫畫收藏卡
+	COMIC.panel(self, Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), COMIC.CREAM, 4.0, 7.0)
+	COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
+		"手牌 %d 張　本球可擺 %d/%d　（拖到盤面・右鍵丟棄・滾輪／R 旋轉）" % [hand.size(), place_left, PLACE_PER_BALL],
+		11, COMIC.INK, 0.0)
 	for i in hand.size():
 		var r := _hand_rect(i)
 		var id := String(hand[i]["id"])
@@ -1689,84 +1858,97 @@ func _draw_hand(font: Font) -> void:
 		var layer := int(d["layer"])
 		var c: Color = d["color"]
 		var used := bool(hand[i]["placed"])
-		draw_rect(r, Color("#0b121c"), true)
-		draw_rect(r, Color(DB.LAYER_COLOR[layer], 1.0) if not used else Color(1, 1, 1, 0.10), false, 2)
+		var lc: Color = DB.LAYER_COLOR[layer]
+		draw_rect(Rect2(r.position + Vector2(4, 4), r.size), Color(0.04, 0.03, 0.06, 0.35), true)
+		draw_rect(r, Color("#e9e2cd") if used else COMIC.CREAM, true)
+		draw_rect(r, C_INK, false, 3.0)
+		draw_rect(Rect2(r.position, Vector2(r.size.x, 6.0)), lc, true)
+		draw_line(Vector2(r.position.x, r.position.y + 6.0), Vector2(r.end.x, r.position.y + 6.0), C_INK, 2.0)
 		if used:
-			_ctext(font, r.get_center().x, r.get_center().y + 4.0, "已放", 12, Color(1, 1, 1, 0.22))
+			draw_set_transform(r.get_center(), -0.18, Vector2.ONE)
+			COMIC.box(self, Rect2(-24, -10, 48, 20), COMIC.RED, 2.5)
+			COMIC.ctext(self, font, 0.0, 5.0, "已放", 12, COMIC.CREAM, 0.0)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			continue
-		var ctr := Vector2(r.get_center().x, r.position.y + 24.0)
-		# 正在拖的這張牌，圖示跟著目前角度一起轉
+		var ctr := Vector2(r.get_center().x, r.position.y + 25.0)
 		var irot := 0.0
 		if drag_idx == i:
 			irot = deg_to_rad(float(int(hand[i].get("rot", 0))))
 		draw_set_transform(ctr, irot, Vector2.ONE)
 		match String(d["shape"]):
 			"zone":
-				draw_rect(Rect2(Vector2(-15, -8), Vector2(30, 16)), Color(c.r, c.g, c.b, 0.25), true)
-				draw_rect(Rect2(Vector2(-15, -8), Vector2(30, 16)), c, false, 2)
+				draw_rect(Rect2(Vector2(-16, 1), Vector2(32, 14)), c, true)
+				draw_rect(Rect2(Vector2(-16, 1), Vector2(32, 14)), C_INK, false, 3.0)
+				draw_rect(Rect2(Vector2(-16, -5), Vector2(32, 6)), COMIC.CREAM, true)
+				draw_rect(Rect2(Vector2(-16, -5), Vector2(32, 6)), C_INK, false, 2.0)
 			"rect":
-				draw_circle(Vector2(-13, 0), 5.0, c.darkened(0.2))
-				draw_circle(Vector2(13, 0), 5.0, c.darkened(0.2))
-				draw_line(Vector2(-13, 0), Vector2(13, 0), c, 9.0)
-				draw_line(Vector2(-6, -3), Vector2(6, -3), Color(1, 1, 1, 0.5), 2.5)
+				draw_line(Vector2(-13, 0), Vector2(13, 0), C_INK, 11.0)
+				draw_line(Vector2(-13, 0), Vector2(13, 0), c, 7.0)
+				draw_line(Vector2(-6, -2.5), Vector2(6, -2.5), COMIC.CREAM, 2.5)
+				COMIC.disc(self, Vector2(-13, 0), 4.0, c.darkened(0.25), 2.0)
+				COMIC.disc(self, Vector2(13, 0), 4.0, c.darkened(0.25), 2.0)
 			"badge":
-				for k in 8:
-					var a2 := float(k) * PI / 4.0
-					draw_line(Vector2(cos(a2), sin(a2)) * 10.0, Vector2(cos(a2), sin(a2)) * 14.0,
-						Color(c.r, c.g, c.b, 0.6), 2.0)
-				draw_circle(Vector2.ZERO, 10.0, c)
-				draw_circle(Vector2.ZERO, 4.0, Color(0, 0, 0, 0.4))
+				var st := COMIC.burst(Vector2.ZERO, 15.0, 8, 0.6)
+				COMIC.poly(self, st, COMIC.YEL, 2.5)
+				COMIC.disc(self, Vector2.ZERO, 8.0, c, 2.5)
+				draw_circle(Vector2(-3, -3), 3.0, COMIC.CREAM)
 			"field":
 				if int(d["w"]) > int(d["h"]):
-					draw_rect(Rect2(Vector2(-17, -6), Vector2(34, 12)), Color(c.r, c.g, c.b, 0.3), true)
-					draw_rect(Rect2(Vector2(-17, -6), Vector2(34, 12)), c, false, 2)
+					var ar := PackedVector2Array([Vector2(-18, -5), Vector2(2, -5), Vector2(16, 0),
+						Vector2(2, 5), Vector2(-18, 5)])
+					COMIC.poly(self, COMIC.inflated(ar, 2.5), C_INK, 0.0)
+					COMIC.poly(self, ar, c, 2.5)
 				else:
-					draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 22, c, 2.0)
-					draw_circle(Vector2.ZERO, 4.0, Color(c.r, c.g, c.b, 0.5))
+					draw_circle(Vector2.ZERO, 14.0, COMIC.INK)
+					draw_circle(Vector2.ZERO, 11.5, c)
+					draw_circle(Vector2(-4, -4), 4.0, COMIC.CREAM)
 			"rotor":
 				for k in 3:
 					var a := float(k) * PI / 3.0
-					draw_line(-Vector2(cos(a), sin(a)) * 13.0, Vector2(cos(a), sin(a)) * 13.0, c, 3.0)
-				draw_circle(Vector2.ZERO, 3.5, Color("#ffd166"))
+					draw_line(-Vector2(cos(a), sin(a)) * 14.0, Vector2(cos(a), sin(a)) * 14.0, C_INK, 6.0)
+				for k2 in 3:
+					var a3 := float(k2) * PI / 3.0
+					draw_line(-Vector2(cos(a3), sin(a3)) * 12.0, Vector2(cos(a3), sin(a3)) * 12.0, c, 3.5)
+				COMIC.disc(self, Vector2.ZERO, 4.0, COMIC.YEL, 2.0)
 			"poly", "arc":
 				var mini := PackedVector2Array()
 				if String(d["shape"]) == "arc":
-					var g := PG.arc_band(d, Vector2.ZERO, 0, 13.0, 10)
+					var g := PG.arc_band(d, Vector2.ZERO, 0, 14.0, 10)
 					mini = g["loop"]
 				else:
 					var src: Array = d.get("poly", PG.POLY_ISO)
-					var sc := Vector2(14.0, 13.0)
+					var sc := Vector2(15.0, 14.0)
 					for q in src:
 						mini.append((q as Vector2) * sc)
 				if mini.size() >= 3:
-					draw_colored_polygon(mini, Color(c.r, c.g, c.b, 0.9))
-					draw_circle(Vector2.ZERO, 3.0, Color(1, 1, 1, 0.6))
+					COMIC.poly(self, COMIC.inflated(mini, 3.0), C_INK, 0.0)
+					COMIC.poly(self, mini, c, 0.0)
 			_:
-				draw_circle(Vector2.ZERO, 10.0, c)
-				draw_circle(Vector2(-3, -3), 4.0, Color(1, 1, 1, 0.7))
+				draw_circle(Vector2(3, 3), 13.0, Color(0.04, 0.03, 0.06, 0.35))
+				COMIC.disc(self, Vector2.ZERO, 10.0, c, 3.0)
+				draw_circle(Vector2(-3.5, -3.5), 4.0, COMIC.CREAM)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if drag_idx == i and int(hand[i].get("rot", 0)) != 0:
-			_ctext(font, r.position.x + r.size.x - 13.0, r.position.y + 13.0,
-				"%d°" % int(hand[i].get("rot", 0)), 10, C_WARM)
-		draw_string(font, Vector2(r.position.x + 3.0, r.position.y + 12.0), DB.LAYER_SHORT[layer],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(DB.LAYER_COLOR[layer], 0.9))
-		var nm := String(d["name"])
-		var fs := 11
-		if font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 6.0:
-			fs = 9
-		_ctext(font, r.get_center().x, r.position.y + 46.0, nm, fs, c.lightened(0.3))
+			COMIC.text(self, font, Vector2(r.end.x - 30.0, r.position.y + 19.0),
+				"%d°" % int(hand[i].get("rot", 0)), 10, COMIC.INK, 1.5)
 		var sub := "+%d" % int(d["pts"])
 		if String(d["eff"]) == "mult":
 			sub = "×%.2f" % float(d.get("mult_step", 1.18))
 		elif String(d["eff"]) == "boost":
-			sub = "過 ×%.2f" % float(d.get("mult_step", 1.10))
+			sub = "過×%.2f" % float(d.get("mult_step", 1.10))
 		elif String(d["shape"]) == "field":
 			sub = String(d["tag"])
 		elif String(d["eff"]) == "kick":
 			sub = "彈" + String(d["tag"])
-		_ctext(font, r.get_center().x, r.position.y + 62.0, sub, 11, C_DIM)
+		# 一行式卡片標籤：零件名＋效果，避免兩行擠在一起
+		var nm := String(d["name"])
+		var fs := 10
+		if font.get_string_size(nm + " " + sub, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 8.0:
+			fs = 8
+		COMIC.ctext(self, font, r.get_center().x, r.position.y + 52.0, nm, fs, COMIC.INK, 0.8)
+		COMIC.ctext(self, font, r.get_center().x, r.position.y + 64.0, sub, 9, COMIC.RED, 0.8)
 		if drag_idx == i:
-			draw_rect(r.grow(2), C_WARM, false, 2)
+			draw_rect(r.grow(3), COMIC.YEL, false, 3.5)
 
 
 func _draw_status(font: Font) -> void:
@@ -1781,26 +1963,29 @@ func _draw_status(font: Font) -> void:
 			label = "結算中"
 		"levelclear", "reward", "over", "clear":
 			label = "本關結束"
-	draw_rect(BTN_MAIN, Color("#21463c") if enabled else Color("#1a2533"), true)
-	draw_rect(BTN_MAIN, C_NEON if enabled else Color("#405364"), false, 2)
-	_ctext(font, BTN_MAIN.get_center().x, BTN_MAIN.get_center().y + 6.0, label, 17, Color.WHITE)
-	draw_rect(INFO_BOX, Color("#131c28"), true)
-	draw_rect(INFO_BOX, Color("#33455c"), false, 2)
-	_ctext(font, INFO_BOX.get_center().x, INFO_BOX.position.y + 18.0,
-		"抽牌堆 %d　棄牌 %d" % [deck.draw_pile.size(), deck.discard_pile.size()], 11, C_DIM)
-	_ctext(font, INFO_BOX.get_center().x, INFO_BOX.position.y + 37.0,
+	# 主按鈕：黃色漫畫按鈕（可按時鮮黃，不可按時灰）
+	var btn_fill: Color = COMIC.YEL if enabled else Color("#b9bec9")
+	draw_rect(Rect2(BTN_MAIN.position + Vector2(7, 7), BTN_MAIN.size), Color(0.04, 0.03, 0.06, 0.45), true)
+	draw_rect(BTN_MAIN, btn_fill, true)
+	draw_rect(BTN_MAIN, C_INK, false, 4.0)
+	draw_rect(Rect2(BTN_MAIN.position, Vector2(BTN_MAIN.size.x, 5.0)), COMIC.CREAM, true)
+	COMIC.ctext(self, font, BTN_MAIN.get_center().x, BTN_MAIN.get_center().y + 7.0, label, 18, COMIC.INK, 0.0)
+	# 牌堆資訊：奶油小面板
+	COMIC.panel(self, INFO_BOX, COMIC.CREAM, 3.0, 5.0)
+	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 18.0,
+		"抽牌堆 %d　棄牌 %d" % [deck.draw_pile.size(), deck.discard_pile.size()], 11, COMIC.INK, 0.0)
+	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 37.0,
 		"機台 %d 個・可擺 %d/%d" % [board.part_count(), place_left, PLACE_PER_BALL],
-		11, C_NEON if place_left > 0 else Color("#ff7a7a"))
+		11, COMIC.RED if place_left <= 0 else COMIC.BLUE, 1.0)
 
-	draw_rect(SCORE_BOX, Color("#131c28"), true)
-	draw_rect(SCORE_BOX, Color("#5a4a24"), false, 2)
-	_ctext(font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 17.0,
-		"上一顆得分" if state == "build" else "本顆得分（暫計）", 10, C_DIM)
+	COMIC.panel(self, SCORE_BOX, COMIC.CREAM, 3.0, 5.0)
+	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 17.0,
+		"上一顆得分" if state == "build" else "本顆得分（暫計）", 10, COMIC.BLUE, 0.0)
 	var shown: float = _live_shot()
 	if state == "build":
 		shown = ball_scores[ball_scores.size() - 1] if ball_scores.size() > 0 else 0.0
-	_ctext(font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 39.0, "%d" % int(shown), 19, C_WARM)
-	_ctext(font, 360, 1160, "最多 5 顆球／關　總分達標就立刻過關　同關機台保留", 10, C_DIMMER)
+	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 40.0, "%d" % int(shown), 20, COMIC.INK, 0.0)
+	COMIC.ctext(self, font, 360, 1162, "最多 5 顆球／關　總分達標就立刻過關　同關機台保留", 10, COMIC.CREAM, 2.0)
 
 
 # 即時分數：已結算 + 場上彈珠目前的碰撞累積 × 倍率
@@ -1823,6 +2008,7 @@ func paint_overlay(ci: CanvasItem) -> void:
 	_draw_ghost(ci, font)
 	_draw_combo(ci, font)
 	_draw_floaters(ci, font)
+	_draw_sfx(ci, font)
 	_draw_message(ci, font)
 	if state == "select":
 		_draw_select(ci, font)
@@ -1851,8 +2037,10 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	var d: Dictionary = DB.def(id)
 	var desc := String(d["desc"])
 	var box_w := 288.0
+	var eff := _effect_summary(d)
 	var lines := _count_lines(font, desc, box_w - 28.0, 12)
-	var box_h := 82.0 + float(lines) * 16.0
+	var elines := _count_lines(font, eff, box_w - 28.0, 11)
+	var box_h := 84.0 + float(lines + elines) * 16.0
 	var mpos := get_global_mouse_position()
 	if tip_pos.x >= 0.0:
 		mpos = tip_pos
@@ -1862,27 +2050,37 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 		y = 8.0
 	var r := Rect2(x, y, box_w, box_h)
 	var c: Color = d["color"]
-	ci.draw_rect(Rect2(r.position + Vector2(3, 4), r.size), Color(0, 0, 0, 0.35), true)
-	ci.draw_rect(r, Color(0.04, 0.07, 0.11, 0.97), true)
-	ci.draw_rect(r, Color(c.r, c.g, c.b, 0.85), false, 2)
-	ci.draw_rect(Rect2(r.position.x, r.position.y, 4.0, r.size.y), Color(c.r, c.g, c.b, 0.95), true)
-	ci.draw_string(font, r.position + Vector2(14, 20), String(d["name"]),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
-	# 右上角的分類標籤（固定碰撞件／主動彈射件／機械裝置／得分裝置／特殊裝置／洞口裝置）
 	var cat := String(d.get("cat", "零件"))
-	var cat_w := font.get_string_size(cat, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
-	ci.draw_rect(Rect2(r.end.x - cat_w - 10.0, r.position.y + 8.0, cat_w, 16.0),
-		Color(c.r, c.g, c.b, 0.22), true)
-	ci.draw_string(font, Vector2(r.end.x - cat_w - 4.0, r.position.y + 20.0), cat,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(c.lightened(0.45)))
+	var cat_w := font.get_string_size(cat, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 14.0
+	# 對話框：位移黑影＋奶油底＋粗黑邊＋小尾巴
+	ci.draw_rect(Rect2(r.position + Vector2(8, 9), r.size), Color(0.04, 0.03, 0.06, 0.45), true)
+	ci.draw_rect(r, COMIC.CREAM, true)
+	ci.draw_rect(r, COMIC.INK, false, 5.0)
+	var tail_at := Vector2(clampf(mpos.x, r.position.x + 18.0, r.end.x - 18.0), r.end.y)
+	var dir := Vector2(0, 1)
+	if mpos.y < r.position.y:
+		tail_at = Vector2(clampf(mpos.x, r.position.x + 18.0, r.end.x - 18.0), r.position.y)
+		dir = Vector2(0, -1)
+	COMIC.tail(ci, tail_at + Vector2(0, 2.0 * dir.y), 13.0, dir, COMIC.CREAM)
+	# 標題條（顏色＝零件色）
+	ci.draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(r.size.x - 6, 27)), c, true)
+	ci.draw_line(Vector2(r.position.x + 3, r.position.y + 30), Vector2(r.end.x - 3, r.position.y + 30), COMIC.INK, 2.5)
+	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+	var title_col: Color = COMIC.INK if lum > 0.62 else COMIC.CREAM
+	COMIC.text(ci, font, r.position + Vector2(13, 21), String(d["name"]), 16, title_col, 0.0 if lum > 0.62 else 2.5)
+	# 右上角分類小標（奶油底黑字）
+	var chip := Rect2(r.end.x - cat_w - 9.0, r.position.y + 7.0, cat_w, 17.0)
+	ci.draw_rect(chip, COMIC.CREAM, true)
+	ci.draw_rect(chip, COMIC.INK, false, 2.0)
+	COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 12.5, cat, 10, COMIC.INK, 0.0)
 	var sub := "%s・%s・%s" % [DB.LAYER_NAME[int(d["layer"])], _shape_name(String(d["shape"]), d),
 		"%d×%d格" % [int(d["w"]), int(d["h"])]]
-	ci.draw_string(font, r.position + Vector2(14, 38), sub,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(c.lightened(0.35)))
-	ci.draw_string(font, r.position + Vector2(14, 56), _effect_summary(d),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#ffd98a"))
-	_wrap_ci(ci, font, desc, Rect2(r.position.x + 14.0, r.position.y + 64.0, r.size.x - 28.0, r.size.y - 68.0),
-		12, C_TEXT)
+	COMIC.text(ci, font, r.position + Vector2(13, 52), sub, 11, COMIC.INK, 0.0)
+	var eff_y := r.position.y + 62.0
+	_wrap_ci(ci, font, eff, Rect2(r.position.x + 13.0, eff_y, r.size.x - 26.0,
+		float(elines) * 16.0 + 4.0), 11, COMIC.RED)
+	_wrap_ci(ci, font, desc, Rect2(r.position.x + 13.0, eff_y + float(elines) * 16.0 + 9.0,
+		r.size.x - 26.0, r.size.y - 78.0), 12, COMIC.INK)
 
 
 # 效果摘要：把所有資料驅動的效果欄位翻成一句話，new part 不用寫程式
@@ -1989,9 +2187,10 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var fp: Vector2i = board.foot(id, rot)
 	var r := Rect2(G.FX0 + float(drag_cell.x) * G.CELL, G.FY0 + float(drag_cell.y) * G.CELL,
 		float(fp.x) * G.CELL, float(fp.y) * G.CELL)
-	var c := Color(0.35, 0.9, 0.65, 0.28) if drag_valid else Color(1.0, 0.35, 0.35, 0.28)
+	var c := Color(0.20, 0.85, 0.62, 0.26) if drag_valid else Color(1.0, 0.32, 0.30, 0.26)
 	ci.draw_rect(r, c, true)
-	ci.draw_rect(r, Color(c.r, c.g, c.b, 0.95), false, 2)
+	ci.draw_rect(r, COMIC.INK, false, 4.0)
+	ci.draw_rect(r.grow(-4.0), Color(1.0, 0.98, 0.90, 0.55) if drag_valid else Color(1.0, 0.85, 0.80, 0.5), false, 2.0)
 	var dc: Color = d["color"]
 	var ctr := r.get_center()
 	var fp0: Vector2i = board.foot(id, 0)
@@ -2037,72 +2236,112 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var ar := minf(r.size.x, r.size.y) * 0.5 - 6.0
 	var perp := Vector2(-dirv.y, dirv.x)
 	var atip := ctr + dirv * ar
-	ci.draw_colored_polygon(PackedVector2Array([atip, atip - dirv * 10.0 + perp * 6.0,
-		atip - dirv * 10.0 - perp * 6.0]), Color(1, 1, 1, 0.8))
-	ci.draw_string(font, Vector2(r.position.x + 2.0, r.position.y - 4.0),
-		"%s %d°" % [String(d["name"]), rot], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.9))
+	ci.draw_colored_polygon(PackedVector2Array([atip, atip - dirv * 12.0 + perp * 7.0,
+		atip - dirv * 12.0 - perp * 7.0]), COMIC.RED)
+	# 名稱小標：奶油底黑字
+	var gl := "%s %d°" % [String(d["name"]), rot]
+	var gw := font.get_string_size(gl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
+	var gr := Rect2(r.position.x, r.position.y - 19.0, gw, 17.0)
+	ci.draw_rect(gr, COMIC.CREAM, true)
+	ci.draw_rect(gr, COMIC.INK, false, 2.0)
+	ci.draw_string(font, Vector2(gr.position.x + 6.0, gr.position.y + 12.0), gl,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COMIC.INK)
 	if int(d["layer"]) == DB.L_BOTTOM:
-		ci.draw_rect(Rect2(r.position.x, G.LAND_Y, r.size.x, G.LAND_H), Color(c.r, c.g, c.b, 0.35), true)
+		ci.draw_rect(Rect2(r.position.x, G.LAND_Y, r.size.x, G.LAND_H), Color(c.r, c.g, c.b, 0.40), true)
+		ci.draw_rect(Rect2(r.position.x, G.LAND_Y, r.size.x, G.LAND_H), COMIC.INK, false, 2.5)
 
 
 func _draw_combo(ci: CanvasItem, font: Font) -> void:
-	if state == "select" or score.combo < 2 or state == "build":
+	if state == "select" or score.combo < 2 or state == "build" or state == "reward" or state == "levelclear" or state == "over" or state == "clear":
 		return
 	var t := Time.get_ticks_msec() / 1000.0
 	var grow := clampf(float(score.combo) / 40.0, 0.0, 1.0)
-	var sz := int(round(18.0 + 26.0 * grow))
-	var cx := 566.0
-	var cy := 212.0
-	var col := Color("#ffe9b0")
-	if score.combo >= 14:
-		col = Color("#ff8a1f")
+	var sz := int(round(16.0 + 20.0 * grow))
+	var cx := 486.0
+	var cy := 200.0
+	var col: Color = COMIC.YEL
+	if score.combo >= 20:
+		col = COMIC.ORANGE
 	if score.combo >= 30:
-		col = Color("#ff3b30")
-	ci.draw_circle(Vector2(cx, cy - float(sz) * 0.3), float(sz) * 0.92,
-		Color(col.r, col.g, col.b, 0.10 + 0.12 * grow))
-	var label := "連擊 %d" % score.combo
-	var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
-	ci.draw_string(font, Vector2(cx - tw * 0.5 + 1, cy + 2), label, HORIZONTAL_ALIGNMENT_LEFT, -1, sz,
-		Color(0, 0, 0, 0.55))
-	ci.draw_string(font, Vector2(cx - tw * 0.5, cy), label, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
-	_ctext_ci(ci, font, cx, cy + float(sz) * 0.62, "×%.2f" % score.combo_mul(),
-		maxi(10, int(float(sz) * 0.34)), Color(1.0, 0.86, 0.55, 0.9))
+		col = COMIC.RED
+	# 爆炸底＋旋轉
+	var spin := sin(t * 2.0) * 0.12
+	ci.draw_set_transform(Vector2(cx, cy), spin, Vector2.ONE)
+	var pts := COMIC.burst(Vector2.ZERO, 52.0 + 16.0 * grow, 10, 0.60, 0.08)
+	ci.draw_set_transform(Vector2(cx + 6, cy + 6), spin, Vector2.ONE)
+	ci.draw_colored_polygon(pts, Color(0.04, 0.03, 0.06, 0.45))
+	ci.draw_set_transform(Vector2(cx, cy), spin, Vector2.ONE)
+	COMIC.poly(ci, pts, col, 4.0)
+	COMIC.ctext(ci, font, 0, 4.0, "連擊 %d" % score.combo, sz, COMIC.CREAM, maxf(2.5, float(sz) * 0.14))
+	COMIC.ctext(ci, font, 0, float(sz) * 0.6 + 16.0, "×%.2f" % score.combo_mul(),
+		maxi(11, int(float(sz) * 0.42)), COMIC.INK, 0.0)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_floaters(ci: CanvasItem, font: Font) -> void:
 	for q in floaters:
 		var k := 1.0 - float(q["t"]) / float(q["life"])
 		var c: Color = q["c"]
-		_ctext_ci(ci, font, (q["p"] as Vector2).x, (q["p"] as Vector2).y, String(q["text"]), int(q["s"]),
-			Color(c.r, c.g, c.b, clampf(k * 1.6, 0.0, 1.0)))
+		var size := int(q["s"])
+		var pp: Vector2 = q["p"]
+		var pop := 1.0 + 0.5 * clampf((k - 0.82) / 0.18, 0.0, 1.0)
+		COMIC.ctext(ci, font, pp.x, pp.y, String(q["text"]), int(float(size) * pop),
+			Color(c.r, c.g, c.b, clampf(k * 1.6, 0.0, 1.0)), 2.5)
+
+
+func _draw_sfx(ci: CanvasItem, font: Font) -> void:
+	for q in sfx_words:
+		var k := 1.0 - float(q["t"]) / float(q["life"])
+		if k <= 0.0:
+			continue
+		var c: Color = q["c"]
+		var pp: Vector2 = q["p"]
+		var size := int(q["s"])
+		var pop := 1.0 + 0.55 * clampf((k - 0.72) / 0.28, 0.0, 1.0)
+		COMIC.sfx(ci, font, pp, String(q["w"]), int(float(size) * pop), c,
+			float(q["r"]) * (0.9 + 0.1 * k))
 
 
 func _draw_message(ci: CanvasItem, font: Font) -> void:
 	if message == "" or message_t <= 0.0:
 		return
 	var mw := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	ci.draw_rect(Rect2(G.VIEW_W * 0.5 - mw * 0.5 - 12.0, 118, mw + 24.0, 24), Color(0, 0, 0, 0.7), true)
-	ci.draw_string(font, Vector2(G.VIEW_W * 0.5 - mw * 0.5, 135), message,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffe19a"))
+	var r := Rect2(G.VIEW_W * 0.5 - mw * 0.5 - 16.0, 112, mw + 32.0, 28)
+	ci.draw_rect(Rect2(r.position + Vector2(5, 5), r.size), Color(0.04, 0.03, 0.06, 0.42), true)
+	ci.draw_rect(r, COMIC.YEL, true)
+	ci.draw_rect(r, COMIC.INK, false, 4.0)
+	COMIC.ctext(ci, font, r.get_center().x, r.position.y + 20.0, message, 13, COMIC.INK, 0.0)
 
 
 func _draw_select(ci: CanvasItem, font: Font) -> void:
-	ci.draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), Color(0.02, 0.03, 0.05, 0.94), true)
-	_ctext_ci(ci, font, 360, 150, "夜市彈珠台　BUILD-RUN", 32, Color("#ffe19a"))
-	_ctext_ci(ci, font, 360, 186, "v4 　一關 5 顆球．每顆球前重新抽 8 張零件牌", 14, C_DIM)
-	_ctext_ci(ci, font, 360, 214, "固定發射：位置、角度、力道都一樣，只靠你擺的機台決定分數", 12, C_DIMMER)
+	# 選流派：整頁奶油紙＋網點＋黃色爆星標題（美式漫畫封面）
+	ci.draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), C_BG, true)
+	COMIC.halftone(ci, Rect2(0, 0, G.VIEW_W, G.VIEW_H), Color(0.55, 0.35, 0.12, 0.10), 24.0, 2.4)
+	var burst_pts := COMIC.burst(Vector2(360, 150), 108.0, 12, 0.58, 0.05)
+	ci.draw_set_transform(Vector2(9, 9))
+	ci.draw_colored_polygon(burst_pts, Color(0.04, 0.03, 0.06, 0.30))
+	ci.draw_set_transform(Vector2.ZERO)
+	COMIC.poly(ci, burst_pts, COMIC.YEL, 5.0)
+	COMIC.ctext(ci, font, 360, 156, "夜市彈珠台", 36, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, 186, "BUILD-RUN　v4", 15, COMIC.RED, 2.2)
+	COMIC.ctext(ci, font, 360, 272, "一關 5 顆球．每顆球前重新抽 8 張零件牌", 13, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, 296, "固定發射：位置、角度、力道都一樣，只靠你擺的機台決定分數", 11, COMIC.BLUE, 0.0)
 	for i in DB.SCHOOLS.size():
 		var s: Dictionary = DB.SCHOOLS[i]
 		var r := _school_rect(i)
 		var c: Color = s["color"]
-		ci.draw_rect(r, Color("#0f1724"), true)
-		ci.draw_rect(r, c, false, 3)
-		_ctext_ci(ci, font, r.get_center().x, r.position.y + 42.0, String(s["name"]), 24, c)
-		ci.draw_string(font, Vector2(r.position.x + 12, r.position.y + 66),
-			"[%d]　%s" % [i + 1, String(s["tag"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, C_DIMMER)
-		_wrap_ci(ci, font, String(s["desc"]), Rect2(r.position.x + 12, r.position.y + 78,
-			r.size.x - 24, 100), 11, Color("#c3d2e0"))
-		var y := r.position.y + 186.0
+		# 卡片：奶油底＋粗黑框＋頂部彩色標題條
+		ci.draw_rect(Rect2(r.position + Vector2(8, 8), r.size), Color(0.04, 0.03, 0.06, 0.35), true)
+		ci.draw_rect(r, COMIC.CREAM, true)
+		ci.draw_rect(r, COMIC.INK, false, 5.0)
+		ci.draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(r.size.x - 6, 46)), c, true)
+		ci.draw_line(Vector2(r.position.x + 3, r.position.y + 49), Vector2(r.end.x - 3, r.position.y + 49), COMIC.INK, 3.0)
+		COMIC.ctext(ci, font, r.get_center().x, r.position.y + 36.0, String(s["name"]), 23, COMIC.CREAM, 2.6)
+		ci.draw_string(font, Vector2(r.position.x + 12, r.position.y + 70),
+			"[%d]　%s" % [i + 1, String(s["tag"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COMIC.RED)
+		_wrap_ci(ci, font, String(s["desc"]), Rect2(r.position.x + 12, r.position.y + 76,
+			r.size.x - 24, 100), 11, COMIC.INK)
+		var y := r.position.y + 172.0
 		var seen: Dictionary = {}
 		var shown := 0
 		var cards: Array = s["deck"]
@@ -2113,73 +2352,108 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 			seen[key] = true
 			var d: Dictionary = DB.def(key)
 			var row := y + float(shown) * 20.0
-			ci.draw_circle(Vector2(r.position.x + 22, row), 5.0, d["color"])
+			ci.draw_circle(Vector2(r.position.x + 22, row), 6.0, COMIC.INK)
+			ci.draw_circle(Vector2(r.position.x + 22, row), 4.0, d["color"])
 			ci.draw_string(font, Vector2(r.position.x + 34, row + 4), String(d["name"]),
-				HORIZONTAL_ALIGNMENT_LEFT, 110, 10, Color("#c3d2e0"))
+				HORIZONTAL_ALIGNMENT_LEFT, 110, 10, COMIC.INK)
 			_ctext_ci(ci, font, r.end.x - 20, row + 4, DB.LAYER_SHORT[int(d["layer"])], 9,
 				Color(DB.LAYER_COLOR[int(d["layer"])]))
 			shown += 1
 			if shown >= 8:
 				break
-	_ctext_ci(ci, font, 360, 780, "流程：抽 8 張 → 擺盤 → 確定發射 → 打一顆球 → 重新抽 8 張（機台保留）", 12, C_DIM)
-	_ctext_ci(ci, font, 360, 806, "總分達標就立刻過關（不用打完 5 顆），領獎勵、清空機台、進下一關（共 6 關）", 12, C_DIM)
-	_ctext_ci(ci, font, 360, 840, "上層＝輔助場（磁力／加速／聚光）　中層＝碰撞零件　下層＝結算洞口", 12, C_DIMMER)
-	_ctext_ci(ci, font, 360, 866, "滑鼠拖曳放置　滾輪／R 旋轉　右鍵丟棄　1／2／3 選流派　F1 除錯", 12, C_DIMMER)
+	# 底部說明：一張奶油便條
+	var note := Rect2(60, 770, 600, 120)
+	COMIC.panel(ci, note, COMIC.CREAM, 4.0, 7.0)
+	COMIC.ctext(ci, font, 360, 794, "流程：抽 8 張 → 擺盤 → 確定發射 → 打一顆球 → 重新抽 8 張（機台保留）", 11, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, 818, "總分達標就立刻過關（不用打完 5 顆），領獎勵、清空機台、進下一關（共 6 關）", 11, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, 844, "上層＝輔助場（磁力／加速／聚光）　中層＝碰撞零件　下層＝結算洞口", 11, COMIC.BLUE, 0.0)
+	COMIC.ctext(ci, font, 360, 868, "滑鼠拖曳放置　滾輪／R 旋轉　右鍵丟棄　1／2／3 選流派　F1 除錯", 11, COMIC.RED, 0.0)
 
 
 func _draw_reward(ci: CanvasItem, font: Font) -> void:
-	ci.draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), Color(0, 0, 0, 0.80), true)
-	_ctext_ci(ci, font, 360, 300, "第 %d 關 通過　選一個獎勵" % level, 24, C_NEON)
-	_ctext_ci(ci, font, 360, 330, "得分 %d ／ 目標 %d" % [int(level_score), int(target)], 14, C_DIM)
+	ci.draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), Color(0.05, 0.04, 0.07, 0.55), true)
+	var head := COMIC.burst(Vector2(360, 192), 112.0, 12, 0.58, 0.06)
+	ci.draw_set_transform(Vector2(8, 8))
+	ci.draw_colored_polygon(head, Color(0.03, 0.02, 0.05, 0.35))
+	ci.draw_set_transform(Vector2.ZERO)
+	COMIC.poly(ci, head, COMIC.YEL, 4.0)
+	COMIC.ctext(ci, font, 360, 178, "通 過 第 %d 關" % level, 26, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, 208, "選 一 個 獎 勵", 20, COMIC.RED, 1.6)
+	COMIC.panel(ci, Rect2(262, 306, 196, 30), COMIC.CREAM, 3.0, 4.0)
+	COMIC.ctext(ci, font, 360, 327, "得分 %d ／ 目標 %d" % [int(level_score), int(target)], 12, COMIC.INK, 0.0)
 	for i in reward_opts.size():
 		var o: Dictionary = reward_opts[i]
 		var r := _reward_rect(i)
-		ci.draw_rect(r, Color("#141c28"), true)
-		ci.draw_rect(r, C_WARM, false, 2)
-		ci.draw_string(font, Vector2(r.position.x + 22, r.position.y + 38),
-			"%d. %s" % [i + 1, String(o["name"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#ffe19a"))
-		_wrap_ci(ci, font, String(o["desc"]), Rect2(r.position.x + 22, r.position.y + 54,
-			r.size.x - 44, 70), 12, Color("#c3d2e0"))
-	_ctext_ci(ci, font, 360, 900, "（第一階段用三選一代替完整商店）", 11, C_DIMMER)
+		ci.draw_rect(Rect2(r.position + Vector2(9, 9), r.size), Color(0.04, 0.03, 0.06, 0.45), true)
+		ci.draw_rect(r, COMIC.CREAM, true)
+		ci.draw_rect(r, COMIC.INK, false, 5.0)
+		ci.draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(11, r.size.y - 6)), COMIC.YEL, true)
+		COMIC.disc(ci, Vector2(r.position.x + 46, r.get_center().y), 21.0, COMIC.RED, 3.5)
+		COMIC.ctext(ci, font, r.position.x + 46, r.get_center().y + 8.0, str(i + 1), 20, COMIC.CREAM, 1.4)
+		ci.draw_string(font, Vector2(r.position.x + 80, r.position.y + 38),
+			String(o["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, COMIC.INK)
+		ci.draw_line(Vector2(r.position.x + 80, r.position.y + 48), Vector2(r.end.x - 20, r.position.y + 48),
+			Color(0.08, 0.06, 0.10, 0.25), 1.5)
+		_wrap_ci(ci, font, String(o["desc"]), Rect2(r.position.x + 80, r.position.y + 56,
+			r.size.x - 100, 70), 12, COMIC.INK)
+	COMIC.ctext(ci, font, 360, 862, "點卡片選獎勵　（第一階段用三選一代替完整商店）", 11, COMIC.CREAM, 2.0)
 
 
 func _draw_levelclear(ci: CanvasItem, font: Font) -> void:
-	var box := Rect2(120, 420, 480, 220)
-	ci.draw_rect(box.grow(10), Color(0.02, 0.03, 0.06, 0.74), true)
-	ci.draw_rect(box, Color("#141c28"), true)
-	ci.draw_rect(box, C_NEON, false, 2)
-	_ctext_ci(ci, font, 360, box.position.y + 56, "第 %d 關 達 標" % level, 28, Color("#ffe19a"))
-	_ctext_ci(ci, font, 360, box.position.y + 98, "%d ／ %d" % [int(level_score), int(target)], 18,
-		Color("#c3d2e0"))
-	_ctext_ci(ci, font, 360, box.position.y + 138, "5 顆球：%s" % _scores_text(), 12, C_DIM)
-	_ctext_ci(ci, font, 360, box.position.y + 176, "最高連擊 %d" % score.combo_best, 13, C_WARM)
+	var box := Rect2(110, 400, 500, 250)
+	ci.draw_rect(box.grow(12), Color(0.04, 0.03, 0.06, 0.50), true)
+	ci.draw_rect(box, COMIC.CREAM, true)
+	ci.draw_rect(box, COMIC.INK, false, 6.0)
+	# 標題：黃色爆星
+	var bp := COMIC.burst(Vector2(360, box.position.y + 52), 104.0, 10, 0.58)
+	COMIC.poly(ci, bp, COMIC.YEL, 4.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 60, "第 %d 關 達 標" % level, 28, COMIC.INK, 0.0)
+	# 爆星下緣蓋一張奶油資訊牌，文字就不會被星角吃掉
+	var ip := Rect2(box.position.x + 14, box.position.y + 88, box.size.x - 28, box.size.y - 100)
+	ci.draw_rect(ip, COMIC.CREAM, true)
+	ci.draw_rect(ip, C_INK, false, 3.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 116, "%d ／ %d" % [int(level_score), int(target)],
+		20, COMIC.BLUE, 1.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 148, "5 顆球：%s" % _scores_text(), 12, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 182, "最高連擊 %d" % score.combo_best, 15, COMIC.RED, 1.5)
+	COMIC.ctext(ci, font, 360, box.position.y + 214, "點畫面領獎勵", 12, COMIC.INK, 0.6)
 
 
 func _draw_over(ci: CanvasItem, font: Font) -> void:
 	var box := Rect2(110, 420, 500, 250)
-	ci.draw_rect(box.grow(10), Color(0.02, 0.03, 0.06, 0.84), true)
-	ci.draw_rect(box, Color("#141c28"), true)
-	ci.draw_rect(box, C_MAGENTA, false, 2)
-	_ctext_ci(ci, font, 360, box.position.y + 56, "關 卡 失 敗", 30, Color("#ff9fbf"))
-	_ctext_ci(ci, font, 360, box.position.y + 98, "第 %d 關　%d ／ %d" % [level, int(level_score), int(target)],
-		16, Color("#c3d2e0"))
-	_ctext_ci(ci, font, 360, box.position.y + 136, "5 顆球：%s" % _scores_text(), 12, C_DIM)
-	_ctext_ci(ci, font, 360, box.position.y + 186, "歷關分數 %s" % str(level_scores), 11, C_DIMMER)
-	_ctext_ci(ci, font, 360, box.position.y + 220, "按 R 重新開始", 13, C_NEON)
+	ci.draw_rect(box.grow(12), Color(0.02, 0.02, 0.04, 0.55), true)
+	ci.draw_rect(box, COMIC.CREAM, true)
+	ci.draw_rect(box, COMIC.INK, false, 6.0)
+	var bp := COMIC.burst(Vector2(360, box.position.y + 52), 108.0, 9, 0.56)
+	COMIC.poly(ci, bp, COMIC.RED, 4.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 60, "關 卡 失 敗", 30, COMIC.CREAM, 3.0)
+	var ip := Rect2(box.position.x + 14, box.position.y + 88, box.size.x - 28, box.size.y - 100)
+	ci.draw_rect(ip, COMIC.CREAM, true)
+	ci.draw_rect(ip, C_INK, false, 3.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 114, "第 %d 關　%d ／ %d" % [level, int(level_score), int(target)],
+		17, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 146, "5 顆球：%s" % _scores_text(), 12, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 176, "歷關分數 %s" % str(level_scores), 11, COMIC.BLUE, 0.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 212, "按 R 重新開始", 15, COMIC.RED, 1.5)
 
 
 func _draw_allclear(ci: CanvasItem, font: Font) -> void:
 	var box := Rect2(100, 400, 520, 280)
-	ci.draw_rect(box.grow(12), Color(0.03, 0.02, 0.05, 0.86), true)
-	ci.draw_rect(box, Color("#141c28"), true)
-	ci.draw_rect(box, C_WARM, false, 3)
-	_ctext_ci(ci, font, 360, box.position.y + 62, "全 台 制 霸", 34, Color("#ffe19a"))
-	_ctext_ci(ci, font, 360, box.position.y + 106, "%d 關全破　最高連擊 %d" % [LEVELS, score.combo_best],
-		16, Color("#c3d2e0"))
-	_ctext_ci(ci, font, 360, box.position.y + 144, "機台強化 ×%.2f　牌庫 %d 張" %
-		[score.machine_mult, deck.draw_pile.size() + deck.discard_pile.size()], 13, C_NEON)
-	_ctext_ci(ci, font, 360, box.position.y + 190, "歷關分數 %s" % str(level_scores), 11, C_DIM)
-	_ctext_ci(ci, font, 360, box.position.y + 240, "按 R 再開一台", 14, C_NEON)
+	ci.draw_rect(box.grow(14), Color(0.02, 0.02, 0.04, 0.55), true)
+	ci.draw_rect(box, COMIC.CREAM, true)
+	ci.draw_rect(box, COMIC.INK, false, 6.0)
+	var bp := COMIC.burst(Vector2(360, box.position.y + 54), 114.0, 11, 0.58)
+	COMIC.poly(ci, bp, COMIC.YEL, 4.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 66, "全 台 制 霸", 34, COMIC.INK, 0.0)
+	var ip := Rect2(box.position.x + 16, box.position.y + 92, box.size.x - 32, box.size.y - 106)
+	ci.draw_rect(ip, COMIC.CREAM, true)
+	ci.draw_rect(ip, C_INK, false, 3.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 122, "%d 關全破　最高連擊 %d" % [LEVELS, score.combo_best],
+		16, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 154, "機台強化 ×%.2f　牌庫 %d 張" %
+		[score.machine_mult, deck.draw_pile.size() + deck.discard_pile.size()], 13, COMIC.BLUE, 0.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 188, "歷關分數 %s" % str(level_scores), 11, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, box.position.y + 240, "按 R 再開一台", 15, COMIC.RED, 1.5)
 
 
 func _scores_text() -> String:
@@ -2261,13 +2535,37 @@ func _add_fx(pos: Vector2, vel: Vector2, life: float, color: Color, size: float,
 func _add_float(pos: Vector2, text: String, color: Color, size: int) -> void:
 	if floaters.size() >= 70:
 		floaters.remove_at(0)
-	floaters.append({"p": pos, "text": text, "c": color, "s": size, "t": 0.0, "life": 0.9})
+	# 同一點的浮字往上疊，避免「+13／+22／+4」疊成一團
+	var stack := 0
+	for q in floaters:
+		if q["p"].distance_to(pos) < 42.0 and float(q["t"]) < 0.55:
+			stack += 1
+	floaters.append({"p": pos + Vector2(0, -14.0 * float(mini(stack, 3))), "text": text,
+		"c": color, "s": size, "t": 0.0, "life": 0.9})
+
+
+# 漫畫音效字：撞到零件時噴出的 POW!／BAM! 之類
+const SFX_WORDS := ["POW!", "BAM!", "ZAP!", "BONK!", "SMACK!", "BIFF!", "WHAM!"]
+
+func _add_sfx(pos: Vector2, word: String = "", color: Color = Color("#ffd23f"), size: int = 22) -> void:
+	if sfx_words.size() >= 24:
+		sfx_words.remove_at(0)
+	# 太靠近剛噴出的音效字就略過，避免兩個字疊在一起看不清
+	for q in sfx_words:
+		if q["p"].distance_to(pos) < 72.0 and float(q["t"]) < 0.30:
+			return
+	var w := word
+	if w == "":
+		w = String(SFX_WORDS[randi() % SFX_WORDS.size()])
+	sfx_words.append({"p": pos, "w": w, "c": color, "s": size,
+		"t": 0.0, "life": 0.55, "r": randf_range(-0.22, 0.22)})
 
 
 # =====================================================================
 # 內嵌節點
 # =====================================================================
 class FxLayer extends Node2D:
+	const C = preload("res://scripts/v4/comic.gd")
 	var items: Array = []
 
 	func _draw() -> void:
@@ -2276,22 +2574,41 @@ class FxLayer extends Node2D:
 			var k := clampf(1.0 - float(q["t"]) / life, 0.0, 1.0)
 			var c: Color = q["c"]
 			var col := Color(c.r, c.g, c.b, c.a * k)
+			var p: Vector2 = q["p"]
 			match String(q["k"]):
 				"ring":
 					var grow := 1.0 - k
-					draw_arc(q["p"], float(q["s"]) * (0.22 + grow), 0.0, TAU, 30, col, 1.5 + 2.5 * k)
+					draw_arc(p, float(q["s"]) * (0.22 + grow), 0.0, TAU, 30, col, 1.5 + 2.5 * k)
 				"spark":
-					var tail: Vector2 = (q["p"] as Vector2) - (q["v"] as Vector2) * 0.045
-					draw_line(q["p"], tail, Color(c.r, c.g, c.b, 0.75 * k), 1.6 + 1.4 * k)
-					draw_circle(q["p"], 2.0, Color(1, 1, 1, 0.8 * k))
+					var tail: Vector2 = p - (q["v"] as Vector2) * 0.045
+					draw_line(p, tail, Color(c.r, c.g, c.b, 0.75 * k), 1.6 + 1.4 * k)
+					draw_circle(p, 2.0, Color(1, 1, 1, 0.8 * k))
 				"flame":
 					var rr := float(q["s"]) * (0.34 + 0.55 * k)
-					draw_circle(q["p"], rr * 1.7, Color(c.r, c.g, c.b, 0.18 * k))
-					draw_circle(q["p"], rr, Color(c.r, c.g, c.b, 0.55 * k))
-					draw_circle(q["p"], rr * 0.42, Color(1.0, 0.96, 0.78, 0.62 * k))
+					draw_circle(p, rr * 1.7, Color(c.r, c.g, c.b, 0.18 * k))
+					draw_circle(p, rr, Color(c.r, c.g, c.b, 0.55 * k))
+					draw_circle(p, rr * 0.42, Color(1.0, 0.96, 0.78, 0.62 * k))
+				"burst":
+					# 漫畫爆炸：星形輪廓往外擴散
+					var pts := C.burst(p, float(q["s"]) * (0.35 + 0.65 * (1.0 - k)), 10, 0.58)
+					draw_polyline(pts, col, 3.0)
+				"star":
+					var st := C.star(p, float(q["s"]) * (0.3 + 0.7 * (1.0 - k)), float(q["s"]) * 0.45, 5)
+					draw_colored_polygon(st, col)
+					draw_polyline(st, Color(0.08, 0.05, 0.06, k), 2.0)
+				"speed":
+					# 速度線：沿撞擊反方向的三條長線
+					var d: Vector2 = (q["v"] as Vector2).normalized()
+					if d == Vector2.ZERO:
+						d = Vector2.UP
+					var nrm := Vector2(-d.y, d.x)
+					var l := float(q["s"])
+					for i in 3:
+						var off := nrm * (float(i) - 1.0) * 9.0
+						draw_line(p + off, p + d * l * k + off, Color(c.r, c.g, c.b, 0.85 * k), 2.4)
 				_:
-					draw_circle(q["p"], float(q["s"]) * (0.35 + 0.65 * k), Color(c.r, c.g, c.b, 0.5 * k))
-					draw_circle(q["p"], float(q["s"]) * 0.3, Color(1, 1, 1, 0.8 * k))
+					draw_circle(p, float(q["s"]) * (0.35 + 0.65 * k), Color(c.r, c.g, c.b, 0.5 * k))
+					draw_circle(p, float(q["s"]) * 0.3, Color(1, 1, 1, 0.8 * k))
 
 
 class Overlay extends Node2D:

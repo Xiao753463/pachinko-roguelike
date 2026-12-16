@@ -30,7 +30,7 @@ const SPECIALS := [OIL, FAT, BLADE, SPIDER, HIVE, RUBBER, EMBER, MULT, COIN, FUS
 
 const TYPES := {
 	"basic": {
-		"name": "基本珠", "tag": "基", "color": Color("#f2f7ff"),
+		"name": "基本珠", "tag": "基", "color": Color("#d9e6f8"),
 		"r": 25.0, "mass": 0.8, "eff": "",
 		"desc": "標準彈珠。沒有特殊能力，但最穩定。",
 	},
@@ -105,7 +105,7 @@ static func eff(id: String) -> String:
 
 
 static func tint(id: String) -> Color:
-	return (def(id).get("color", Color("#f2f7ff")) as Color)
+	return (def(id).get("color", Color("#d9e6f8")) as Color)
 
 
 static func gain_mul(id: String) -> float:

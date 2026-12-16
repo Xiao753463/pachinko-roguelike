@@ -683,6 +683,7 @@ func _process(_delta: float) -> void:
 
 
 class BallVisual extends Node2D:
+	const C = preload("res://scripts/v4/comic.gd")
 	var radius := 10.0
 	var tint := Color("#f2f7ff")
 	var btype := "basic"
@@ -698,10 +699,16 @@ class BallVisual extends Node2D:
 			draw_circle(Vector2.ZERO, radius + 8.0, Color(1.0, 0.82, 0.30, 0.16))
 		if btype == "fat":
 			draw_circle(Vector2.ZERO, radius + 5.0, Color(1.0, 0.55, 0.75, 0.18))
-		draw_circle(Vector2.ZERO, radius + 2.0, Color(tint.r, tint.g, tint.b, 0.12))
+		# 美式卡通彈珠：硬邊黑影＋粗黑輪廓＋金屬亮面（奶油色塊，不用漸層）
+		draw_circle(Vector2(6, 6), radius + 4.0, Color(0.05, 0.04, 0.07, 0.45))
+		draw_circle(Vector2.ZERO, radius + 4.0, C.INK)
 		draw_circle(Vector2.ZERO, radius, tint)
-		draw_circle(Vector2(-radius * 0.3, -radius * 0.34), radius * 0.34, Color(1, 1, 1, 0.9))
-		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 24, Color(1, 1, 1, 0.35), 1.5)
+		# 下緣硬陰影（暗一階的同色色塊）
+		draw_circle(Vector2(radius * 0.20, radius * 0.26), radius * 0.78, Color(tint.r * 0.62, tint.g * 0.62, tint.b * 0.68))
+		draw_circle(Vector2.ZERO, radius * 0.90, tint)
+		# 金屬高光：兩塊奶油白
+		draw_circle(Vector2(-radius * 0.32, -radius * 0.36), radius * 0.34, C.CREAM)
+		draw_circle(Vector2(-radius * 0.10, -radius * 0.55), radius * 0.10, Color(1, 1, 1, 1.0))
 		if btype == "blade":
 			# 刀輪：球外 3 片白色刃
 			for i in range(3):
