@@ -71,7 +71,7 @@ func _ready() -> void:
 	# 旋轉預覽：抓一張三角牌轉 90°，確認示意圖跟著轉
 	var tri_i := -1
 	for i in game.hand.size():
-		if String(DB.def(String(game.hand[i]["id"]))["shape"]) == "tri":
+		if String(DB.def(String(game.hand[i]["id"]))["shape"]) == "poly":
 			tri_i = i
 			break
 	if tri_i < 0:

@@ -220,6 +220,11 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			score.add_combo(2)
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
+		elif eff == "boost":
+			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.10)))
+			score.add_combo(1)
+			if host.has_method("on_ball_mult"):
+				host.on_ball_mult(b, score.ball_mult)
 		if host.has_method("on_field_trigger"):
 			host.on_field_trigger(b, ctr, d)
 
@@ -270,10 +275,57 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		if randf() < float(d["p"]) and int(ball.get_meta("splits")) < 2:
 			# 物理回呼中不能直接新增節點，延後到下一幀
 			call_deferred("_split_late", ball)
+	elif String(d["eff"]) == "kick" or String(d["eff"]) == "swing" or String(d["eff"]) == "wheel":
+		# 主動彈射／機械裝置：沿撞擊方向再給一股衝量，把球彈離原位
+		var dir: Vector2 = (ball.position - board.center_of(p))
+		if dir.length() < 4.0:
+			dir = Vector2(0.0, -1.0)
+		dir = dir.normalized()
+		if String(d["eff"]) == "swing":
+			var tan := Vector2(-dir.y, dir.x)
+			ball.linear_velocity += tan * 260.0 + dir * 120.0
+		elif String(d["eff"]) == "wheel":
+			var tan2 := Vector2(-dir.y, dir.x)
+			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
+			ball.linear_velocity += tan2 * 220.0 * sgn + dir * 90.0
+		else:
+			ball.linear_velocity += dir * float(d.get("kick", 400.0))
+	elif String(d["eff"]) == "portal":
+		call_deferred("_portal_late", ball, idx)
 	elif String(d["eff"]) == "rotor":
 		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
 		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
 		ball.linear_velocity += tangent * 210.0 * spin
+
+
+# 傳送門：傳到另一顆傳送門；沒有配對就隨機換一個盤面位置
+func _portal_late(src: RigidBody2D, from_idx: int) -> void:
+	if not is_instance_valid(src) or bool(src.get_meta("settled")):
+		return
+	if Time.get_ticks_msec() - int(src.get_meta("portal_lock", -9999)) < 260:
+		return
+	var dest: Dictionary = {}
+	for p in board.parts:
+		if int(p["idx"]) == from_idx or not board.alive(p):
+			continue
+		if String(DB.def(String(p["id"]))["eff"]) == "portal":
+			dest = p
+			break
+	var target: Vector2
+	if dest.is_empty():
+		target = Vector2(randf_range(G.FX0 + 80.0, G.FX1 - 80.0), randf_range(G.FY0 + 120.0, G.FY0 + 320.0))
+	else:
+		target = board.center_of(dest)
+	src.set_meta("portal_lock", Time.get_ticks_msec())
+	var spd: float = maxf(src.linear_velocity.length(), 700.0)
+	var ang := randf_range(deg_to_rad(60.0), deg_to_rad(120.0))
+	src.position = target - Vector2(0.0, 46.0)
+	src.linear_velocity = Vector2(cos(ang), sin(ang)) * spd
+	var used: Dictionary = src.get_meta("used")
+	used[from_idx] = true
+	src.set_meta("used", used)
+	if host.has_method("on_portal"):
+		host.on_portal(src.position, target)
 
 
 func _split_late(src: RigidBody2D) -> void:
@@ -291,6 +343,16 @@ func _split(src: RigidBody2D) -> void:
 		return
 	if host.has_method("on_ball_split"):
 		host.on_ball_split(src, child)
+
+
+# 複製洞：進洞後再掉一顆分身球
+func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary) -> void:
+	var child := spawn(Vector2(pos.x, G.FY0 + 40.0),
+		Vector2(randf_range(-220.0, 220.0), 600.0), Color("#8ee6c8"), splits, used)
+	if child == null:
+		return
+	if host.has_method("on_ball_split"):
+		host.on_ball_split(child, child)
 
 
 # =====================================================================
@@ -314,6 +376,14 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 	var total: float = (raw + base + extra) * score.ball_mult * pmul * score.machine_mult
 	# 分裂出來的分身只算 55%，避免分裂流滾出離譜分數
 	total *= pow(0.45, float(int(ball.get_meta("splits"))))
+	var peff := ""
+	if not pocket.is_empty():
+		peff = String(DB.def(String(pocket["id"]))["eff"])
+	if peff == "pocket_chain":
+		score.add_combo(6)
+	if peff == "pocket_copy" and int(ball.get_meta("splits")) < 2 and balls.size() < MAX_BALLS:
+		call_deferred("_copy_from_pocket", board.center_of(pocket), int(ball.get_meta("splits")) + 1,
+			(ball.get_meta("used") as Dictionary).duplicate())
 	if host != null and host.get("debug") == true:
 		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
 			[x, hits, raw, total, String(pocket.get("id", "none"))])

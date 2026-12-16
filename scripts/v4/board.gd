@@ -10,6 +10,7 @@ extends Node2D
 
 const DB = preload("res://scripts/v4/part_db.gd")
 const G = preload("res://scripts/v4/geom.gd")
+const PG = preload("res://scripts/v4/part_geom.gd")
 
 const ROTOR_OMEGA := 2.0
 
@@ -204,7 +205,13 @@ func _spawn_body(idx: int) -> void:
 	var d: Dictionary = DB.def(String(p["id"]))
 	var ctr := center_of(p)
 	var shape := String(d["shape"])
+	var fw := int(p["cw"])
+	var fh := int(p["ch"])
+	var rot := int(p["rot"])
+	if not PG.has_collider(d):
+		return
 	if shape == "rotor":
+		# 機械裝置：會動的實體（旋轉靶／擺動槓桿／轉盤）
 		var rb := AnimatableBody2D.new()
 		rb.position = ctr
 		rb.sync_to_physics = true
@@ -214,14 +221,22 @@ func _spawn_body(idx: int) -> void:
 		rb.physics_material_override = mat
 		rb.collision_layer = 2
 		rb.collision_mask = 0
-		var csr := CollisionShape2D.new()
-		var capr := CapsuleShape2D.new()
-		capr.radius = float(d.get("bar_r", 9.0))
-		capr.height = _bar_len(p, capr.radius)
-		csr.shape = capr
-		csr.rotation = _bar_rot(p)
-		rb.add_child(csr)
+		var blades := int(d.get("blades", 1))
+		for k in blades:
+			var csr := CollisionShape2D.new()
+			var capr := CapsuleShape2D.new()
+			capr.radius = minf(float(d.get("bar_r", 9.0)), 19.5)
+			if fw >= fh:
+				capr.height = maxf(2.0 * capr.radius + 4.0, float(fw - 1) * G.CELL + G.CELL * 0.72)
+			else:
+				capr.height = maxf(2.0 * capr.radius + 4.0, float(fh - 1) * G.CELL + G.CELL * 0.72)
+				csr.rotation = PI * 0.5
+			if blades > 1:
+				csr.rotation = csr.rotation + PI * float(k) / float(blades)
+			csr.shape = capr
+			rb.add_child(csr)
 		rb.set_meta("pi", idx)
+		rb.rotation = PG.rot_rad(rot)
 		add_child(rb)
 		bodies[idx] = rb
 		rotors.append(idx)
@@ -232,28 +247,26 @@ func _spawn_body(idx: int) -> void:
 	mat2.bounce = float(d["bounce"])
 	mat2.friction = 0.04
 	sb.physics_material_override = mat2
-	var cs2 := CollisionShape2D.new()
-	if shape == "bar":
-		var cap := CapsuleShape2D.new()
-		cap.radius = float(d.get("bar_r", 11.0))
-		cap.height = _bar_len(p, cap.radius)
-		cs2.shape = cap
-		cs2.rotation = _bar_rot(p)
-	elif shape == "tri":
-		var poly := ConvexPolygonShape2D.new()
-		var pts := _tri_points(p, d)
-		poly.points = pts
-		cs2.shape = poly
+	if shape == "arc":
+		# 弧形板：切成 4 段近似凸的弧形碰撞體，凹面才不會被當成凸包
+		for seg in PG.arc_slices(d, fw, fh, rot, 4):
+			var acs := CollisionShape2D.new()
+			var aps := ConvexPolygonShape2D.new()
+			aps.points = (seg as PackedVector2Array)
+			acs.shape = aps
+			sb.add_child(acs)
 	else:
-		var circle := CircleShape2D.new()
-		circle.radius = float(d["r"])
-		cs2.shape = circle
-	sb.add_child(cs2)
+		var cs2 := CollisionShape2D.new()
+		var sh: Shape2D = PG.collider(d, fw, fh, rot)
+		if sh != null:
+			cs2.shape = sh
+		sb.add_child(cs2)
 	sb.collision_layer = 2
 	sb.collision_mask = 0
 	sb.set_meta("pi", idx)
 	add_child(sb)
 	bodies[idx] = sb
+
 
 
 # 桿狀零件的碰撞長度（幾乎吃滿佔用的格子）與方向
@@ -266,33 +279,28 @@ func _bar_rot(p: Dictionary) -> float:
 	return 0.0 if int(p["ch"]) >= int(p["cw"]) else PI * 0.5
 
 
-# 三角形零件的碰撞多邊形（相對於零件中心，已依 rot 轉好）
-#   right：直角三角形（直角在左上，斜邊往右下）——把球集中往一個方向帶
-#   iso  ：等腰三角形（尖點朝上）——把球分向兩側
+# 三角形零件的碰撞多邊形（由 PartGeom 統一產生，形狀只在 part_db 描述）
 func _tri_points(p: Dictionary, d: Dictionary) -> PackedVector2Array:
-	var w := float(int(p["cw"])) * G.CELL * 0.5 - 2.0
-	var h := float(int(p["ch"])) * G.CELL * 0.5 - 2.0
-	var kind := String(d.get("tri", "right"))
-	var pts: Array = []
-	if kind == "iso":
-		pts = [Vector2(0.0, -h), Vector2(w, h), Vector2(-w, h)]
-	else:
-		pts = [Vector2(-w, -h), Vector2(w, -h), Vector2(-w, h)]
-	var rot := deg_to_rad(float(int(p["rot"])))
-	var out := PackedVector2Array()
-	for q in pts:
-		out.append((q as Vector2).rotated(rot))
-	return out
+	return PG.poly_points(d, Vector2.ZERO, int(p["rot"]))
 
 
 func _physics_process(delta: float) -> void:
+	var t := float(Time.get_ticks_msec()) * 0.001
 	for idx in rotors:
 		if not bodies.has(idx):
 			continue
 		var b = bodies[idx]
 		if is_instance_valid(b) and idx < parts.size():
 			var p: Dictionary = parts[idx]
-			b.rotation += ROTOR_OMEGA * float(p["spin"]) * delta
+			var d: Dictionary = DB.def(String(p["id"]))
+			if d.has("swing_amp"):
+				# 擺動槓桿：以正弦來回掃動
+				var amp := deg_to_rad(float(d["swing_amp"]))
+				var spd := float(d.get("swing_speed", 2.4))
+				b.rotation = PG.rot_rad(int(p["rot"])) + amp * sin(t * spd)
+			else:
+				b.rotation += ROTOR_OMEGA * float(p["spin"]) * delta
+
 
 
 # =====================================================================
@@ -321,19 +329,24 @@ func _overlap(a: Rect2, b: Rect2) -> bool:
 # =====================================================================
 # 查詢：場、洞口
 # =====================================================================
+# 場：上層（磁鐵／聚光燈）與下層（加速道／減速帶／倍率帶）都算，
+# 彈珠穿過就生效；中層是實體碰撞，不放進這裡。
 func fields() -> Array:
 	var out: Array = []
 	for p in parts:
-		if not alive(p) or int(p["layer"]) != DB.L_TOP:
+		if not alive(p) or int(p["layer"]) == DB.L_MID:
 			continue
 		if String(DB.def(String(p["id"]))["shape"]) == "field":
 			out.append(p)
 	return out
 
 
+# 洞口：只有「下層的 zone」才是洞口，效果帶（field）不算
 func pocket_at(x: float) -> Dictionary:
 	for p in parts:
 		if not alive(p) or int(p["layer"]) != DB.L_BOTTOM:
+			continue
+		if String(DB.def(String(p["id"]))["shape"]) != "zone":
 			continue
 		var r := rect_of(p)
 		if x >= r.position.x and x <= r.end.x:

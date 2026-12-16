@@ -3,155 +3,243 @@ extends RefCounted
 # =====================================================================
 # 零件資料庫（資料驅動，新增零件只要在這裡加一筆）
 #
-# 三層盤面（對應規格書的上／中／下三區）:
-#   L_TOP    上層・輔助區：不碰撞的「場」。彈珠通過時改變狀態
-#                        （加速／減速／磁力吸引），或強化中層零件（聚光燈）。
-#   L_MID    中層・碰撞區：真的會被彈珠撞到的釘子、彈力釘、旋轉葉片、
-#                        倍率釘、分裂器。分數與連擊主要來源。
-#   L_BOTTOM 下層・結算區：洞口帶。彈珠落在哪個 x，就吃那個洞口的點數與倍率。
+# 分層：
+#   上層（L_TOP   ）＝輔助圖層：不碰撞，磁力／聚光燈強化中層
+#   中層（L_MID   ）＝碰撞圖層：唯一會跟彈珠實體碰撞的圖層
+#   下層（L_BOTTOM）＝經過圖層：彈珠穿過時給加速／倍率／結算洞口
 #
-# 同層互卡（同一格只能放一個），跨層可疊；上層壓在中層上就是「強化」，
-# 中層壓在下層上就是「把球導進洞口」——這是本作主要的空間策略。
+# 通用零件系統：每一筆零件都只描述
+#   shape  形狀       circle 圓釘｜rect 長條｜poly 多邊形（三角板…）｜arc 弧形板
+#                     badge 大靶｜field 場｜zone 洞口帶｜rotor 機械旋轉體
+#   w,h    尺寸（格）   r 半徑｜bar_r 桿厚｜poly 輪廓點｜arc 圓弧參數
+#   rot    可旋轉角度   bounce 碰撞效果（反彈）
+#   eff    行為        得分／連擊／倍率／分裂／傳送／加速／倍率帶／洞口…
+# 形狀→碰撞體與外框都交給 PartGeom 算，所以加一筆資料就能多一種零件。
 # =====================================================================
 
 const L_BOTTOM := 0
 const L_MID := 1
 const L_TOP := 2
 
-const LAYER_NAME := ["下層", "中層", "上層"]
+const LAYER_NAME := ["下層・經過", "中層・碰撞", "上層・輔助"]
 const LAYER_SHORT := ["下", "中", "上"]
 const LAYER_COLOR := [Color("#4fd6c0"), Color("#dbe7f5"), Color("#c3a0ff")]
 
-# 形狀：circle 圓釘｜rotor 旋轉體｜zone 洞口帶｜field 場
+# 分類（給懸浮說明用）
+const CAT_FIXED := "固定碰撞件"
+const CAT_BUMPER := "主動彈射件"
+const CAT_MACHINE := "機械裝置"
+const CAT_SCORE := "得分裝置"
+const CAT_SPECIAL := "特殊裝置"
+const CAT_POCKET := "洞口裝置"
+const CAT_FIELD := "經過效果"
+
 const PARTS := {
-	# ---------------- 中層：碰撞區 ----------------
+	# ---------------- 中層：固定碰撞件 ----------------
 	"peg": {
-		"name": "釘子", "tag": "釘", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "", "p": 1.0,
+		"name": "圓釘", "tag": "釘", "cat": "固定碰撞件", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#cfe0f2"),
-		"desc": "基本釘。撞一次 +5 分、連擊 +1。鋪得越密，彈珠撞得越多。",
+		"desc": "最便宜的固定碰撞件。撞一次 +5 分、連擊 +1，鋪得越密撞得越多。",
 	},
 	"peg_big": {
-		"name": "大釘", "tag": "大", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 27.0, "bounce": 0.85, "pts": 11, "combo": 1, "eff": "", "p": 1.0,
+		"name": "大圓釘", "tag": "大", "cat": "固定碰撞件", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 27.0, "bounce": 0.85, "pts": 11, "combo": 1, "eff": "score", "p": 1.0,
 		"rarity": "common", "cost": 60,
 		"color": Color("#b9cde3"),
-		"desc": "又粗又彈。+11 分，反彈強，球路容易亂跳。",
+		"desc": "又粗又彈。+11 分，反彈強，球路容易被彈歪。",
 	},
-	"spring": {
-		"name": "彈力桿", "tag": "彈", "layer": 1, "w": 2, "h": 1, "shape": "bar",
-		"bar_r": 19.0, "r": 0.0, "bounce": 1.35, "pts": 10, "combo": 1, "eff": "", "p": 1.0,
-		"rarity": "common", "cost": 70,
-		"color": Color("#ff9f6b"),
-		"desc": "2 格長的彈力桿。+10 分，撞到會被彈很遠，用來把球送進指定區域。",
+	"plate": {
+		"name": "長條板", "tag": "條", "cat": "固定碰撞件", "layer": 1, "w": 3, "h": 1, "shape": "rect",
+		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 9, "combo": 1, "eff": "score", "p": 1.0,
+		"rarity": "common", "cost": 60,
+		"color": Color("#8fd3ff"),
+		"desc": "3 格長的平板。+9 分，擋球兼導流，旋轉 90° 就變直板。",
 	},
-	"rotor": {
-		"name": "旋轉葉片", "tag": "旋", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
-		"bar_r": 19.0, "r": 0.0, "bounce": 0.52, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
-		"rarity": "rare", "cost": 160,
-		"color": Color("#7fd4ff"),
-		"desc": "3 格長的葉片會持續旋轉（可轉 90° 放直的）。撞到時連擊 +2，還會把球往切線方向甩出去。",
-	},
-	"mult_peg": {
-		"name": "倍率釘", "tag": "倍", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.55, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
-		"mult_step": 1.18,
-		"rarity": "rare", "cost": 180,
-		"color": Color("#ffd166"),
-		"desc": "2×2 的大徽章。撞到時這顆彈珠的總分倍率 ×1.18（同一顆對同一顆球只算一次，最高 ×2.2）。",
-	},
-	"gold_peg": {
-		"name": "黃金桿", "tag": "金", "layer": 1, "w": 2, "h": 1, "shape": "bar",
-		"bar_r": 19.0, "r": 0.0, "bounce": 0.62, "pts": 16, "combo": 1, "eff": "", "p": 1.0,
-		"rarity": "epic", "cost": 220,
-		"color": Color("#ffe066"),
-		"desc": "一次 +16 分。橫著擺在球路交會處，一顆球可以撞好幾次。",
-	},
-	"combo_peg": {
-		"name": "連擊太陽", "tag": "連", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 3, "eff": "", "p": 1.0,
-		"rarity": "rare", "cost": 150,
-		"color": Color("#ff8fb1"),
-		"desc": "2×2 的太陽徽章。一撞連擊 +3。連擊倍率是全局的，越早撞到越划算。",
-	},
-	"splitter": {
-		"name": "分裂星", "tag": "分", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.72, "pts": 10, "combo": 1, "eff": "split", "p": 0.6,
-		"rarity": "epic", "cost": 260,
-		"color": Color("#8ee6c8"),
-		"desc": "2×2 的星芒。撞到時 60% 機率分裂出一顆分身球（每投最多 +2 顆，場上最多 6 顆）。",
-	},
-
 	"wedge": {
-		"name": "三角斜板", "tag": "斜", "layer": 1, "w": 2, "h": 2, "shape": "tri",
-		"tri": "right", "r": 0.0, "bounce": 0.92, "pts": 6, "combo": 1, "eff": "", "p": 1.0,
+		"name": "三角板", "tag": "角", "cat": "固定碰撞件", "layer": 1, "w": 2, "h": 2, "shape": "poly",
+		"poly": [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)],
+		"r": 0.0, "bounce": 0.92, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
 		"rarity": "common", "cost": 70,
 		"color": Color("#79c8ff"),
-		"desc": "2×2 直角三角形。斜邊把球往單一方向帶；旋轉 90° 就能換方向（四面都能放）。",
+		"desc": "2×2 直角三角形。斜邊把球往單一方向帶，旋轉 90° 就能換方向（四面都能放）。",
 	},
 	"pyramid": {
-		"name": "三角尖", "tag": "尖", "layer": 1, "w": 2, "h": 2, "shape": "tri",
-		"tri": "iso", "r": 0.0, "bounce": 1.0, "pts": 9, "combo": 2, "eff": "", "p": 1.0,
+		"name": "三角尖", "tag": "尖", "cat": "固定碰撞件", "layer": 1, "w": 2, "h": 2, "shape": "poly",
+		"poly": [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)],
+		"r": 0.0, "bounce": 1.0, "pts": 9, "combo": 2, "eff": "score", "p": 1.0,
 		"rarity": "rare", "cost": 140,
 		"color": Color("#ff9ed8"),
 		"desc": "2×2 等腰三角。尖點把球分向左右兩側，連擊 +2，適合擺在球道分流口。",
 	},
+	"arc_plate": {
+		"name": "弧形板", "tag": "弧", "cat": "固定碰撞件", "layer": 1, "w": 2, "h": 2, "shape": "arc",
+		"arc": {"r0": 0.52, "r1": 1.0, "deg": 150.0},
+		"r": 0.0, "bounce": 0.96, "pts": 8, "combo": 2, "eff": "score", "p": 1.0,
+		"rarity": "rare", "cost": 150,
+		"color": Color("#9d8bff"),
+		"desc": "2×2 圓弧導板。凹面會把球順著弧線甩出去，旋轉就能決定往哪邊掃（四方向皆可）。",
+	},
 
-	# ---------------- 下層：結算洞口 ----------------
+	# ---------------- 中層：主動彈射件 ----------------
+	"mushroom": {
+		"name": "蘑菇彈擊器", "tag": "菇", "cat": "主動彈射件", "layer": 1, "w": 1, "h": 1, "shape": "badge",
+		"r": 19.0, "bounce": 0.55, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0,
+		"rarity": "rare", "cost": 170,
+		"color": Color("#ff6b9d"),
+		"desc": "撞到會「彈」：額外推力把球推離圓心，連擊 +2。適合塞在狹縫把球踢回盤面。",
+	},
+	"spring_kick": {
+		"name": "彈簧彈射器", "tag": "彈", "cat": "主動彈射件", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 14.0, "r": 0.0, "bounce": 1.35, "kick": 620.0, "pts": 10, "combo": 1, "eff": "kick", "p": 1.0,
+		"rarity": "rare", "cost": 190,
+		"color": Color("#ff9f6b"),
+		"desc": "2 格彈簧。反彈係數最高、還額外彈射，撞一次就被彈很遠，用來把球送進指定區域。",
+	},
+
+	# ---------------- 中層：機械裝置 ----------------
+	"rotor": {
+		"name": "旋轉靶", "tag": "旋", "cat": "機械裝置", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.52, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
+		"spin": 1.0, "rarity": "rare", "cost": 160,
+		"color": Color("#7fd4ff"),
+		"desc": "3 格長、持續旋轉的靶（可轉 90° 放直的）。撞到連擊 +2，並把球往切線方向甩出去。",
+	},
+	"lever": {
+		"name": "擺動槓桿", "tag": "擺", "cat": "機械裝置", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
+		"bar_r": 13.0, "r": 0.0, "bounce": 0.60, "pts": 9, "combo": 2, "eff": "swing", "p": 1.0,
+		"spin": 1.0, "swing_amp": 42.0, "swing_speed": 2.4, "rarity": "epic", "cost": 210,
+		"color": Color("#ffd166"),
+		"desc": "3 格長、來回擺動的槓桿。擺動時把球掃向兩側，撞到額外彈射並 +9 分。",
+	},
+	"wheel": {
+		"name": "轉盤", "tag": "盤", "cat": "機械裝置", "layer": 1, "w": 2, "h": 2, "shape": "rotor",
+		"bar_r": 15.0, "blades": 2, "r": 0.0, "bounce": 0.70, "pts": 8, "combo": 2, "eff": "wheel", "p": 1.0,
+		"spin": -1.0, "rarity": "epic", "cost": 200,
+		"color": Color("#56d99a"),
+		"desc": "2×2 的旋轉圓盤。四片葉輪持續轉，撞到 +8 分、連擊 +2，還會沿切線帶球。",
+	},
+
+	# ---------------- 中層：得分裝置 ----------------
+	"score_target": {
+		"name": "得分靶", "tag": "靶", "cat": "得分裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 38.0, "bounce": 0.62, "pts": 18, "combo": 1, "eff": "score", "p": 1.0,
+		"rarity": "rare", "cost": 180,
+		"color": Color("#ffb4d1"),
+		"desc": "2×2 高分靶。撞一次 +18 分，擺在球路交會處一顆球能打好幾次。",
+	},
+	"mult_peg": {
+		"name": "倍率靶", "tag": "倍", "cat": "得分裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 40.0, "bounce": 0.55, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
+		"mult_step": 1.18,
+		"rarity": "rare", "cost": 180,
+		"color": Color("#ffd166"),
+		"desc": "2×2 倍率靶。撞到後這顆彈珠總分 ×1.18（同一顆靶對同一顆球只算一次，倍率上限 ×2.2）。",
+	},
+	"gold_peg": {
+		"name": "金幣靶", "tag": "金", "cat": "得分裝置", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.62, "pts": 16, "combo": 1, "eff": "score", "p": 1.0,
+		"rarity": "epic", "cost": 220,
+		"color": Color("#ffe066"),
+		"desc": "2 格金幣桿。一次 +16 分，橫擺在球路交會處最好用。",
+	},
+	"combo_peg": {
+		"name": "連擊太陽", "tag": "連", "cat": "得分裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 3, "eff": "score", "p": 1.0,
+		"rarity": "rare", "cost": 150,
+		"color": Color("#ff8fb1"),
+		"desc": "2×2 太陽徽章。一撞連擊 +3。連擊倍率是全局的，越早撞到越划算。",
+	},
+
+	# ---------------- 中層：特殊裝置 ----------------
+	"splitter": {
+		"name": "分裂器", "tag": "分", "cat": "特殊裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 40.0, "bounce": 0.72, "pts": 10, "combo": 1, "eff": "split", "p": 0.6,
+		"rarity": "epic", "cost": 260,
+		"color": Color("#8ee6c8"),
+		"desc": "2×2 分裂器。撞到時 60% 機率分裂出分身球（每投最多 +2 顆，場上最多 6 顆）。",
+	},
+	"portal": {
+		"name": "傳送門", "tag": "門", "cat": "特殊裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 36.0, "bounce": 0.30, "pts": 12, "combo": 2, "eff": "portal", "p": 1.0,
+		"rarity": "legend", "cost": 320,
+		"color": Color("#8bd0ff"),
+		"desc": "2×2 傳送門。球撞進來會被傳到另一顆傳送門（沒有的話隨機換位），逃離死角最好用。",
+	},
+
+	# ---------------- 上層：輔助圖層（不碰撞） ----------------
+	"magnet": {
+		"name": "磁鐵", "tag": "磁", "cat": "特殊裝置", "layer": 2, "w": 3, "h": 3, "shape": "field",
+		"r": 118.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "magnet", "p": 1500.0,
+		"rarity": "rare", "cost": 200,
+		"color": Color("#ff6b9d"),
+		"desc": "3×3 引力場（上層，不碰撞）：附近彈珠被持續吸過來，整條球路都會被拉彎。",
+	},
+	"focus": {
+		"name": "聚光燈", "tag": "照", "cat": "輔助裝置", "layer": 2, "w": 3, "h": 3, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "focus", "p": 1.8,
+		"rarity": "rare", "cost": 220,
+		"color": Color("#c3a0ff"),
+		"desc": "3×3 光環（上層）：與它重疊的中層零件分數 ×1.8。蓋在得分靶或倍率靶上最強。",
+	},
+
+	# ---------------- 下層：經過效果（球穿過就生效） ----------------
+	"accel": {
+		"name": "加速道", "tag": "速", "cat": "經過效果", "layer": 0, "w": 3, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 2, "eff": "accel", "p": 1.0,
+		"rarity": "common", "cost": 90,
+		"color": Color("#63e6ff"),
+		"desc": "下層 3 格加速帶。球穿過時往下加速、連擊 +2，把球壓進洞口。",
+	},
+	"decel": {
+		"name": "減速帶", "tag": "緩", "cat": "經過效果", "layer": 0, "w": 3, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "decel", "p": 1.0,
+		"rarity": "common", "cost": 90,
+		"color": Color("#9fb6cc"),
+		"desc": "下層 3 格阻力帶。球穿過時速度剩 62%，讓它在這區多撞幾顆釘子。",
+	},
+	"boost": {
+		"name": "倍率帶", "tag": "倍", "cat": "經過效果", "layer": 0, "w": 2, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "boost", "p": 1.0,
+		"mult_step": 1.10,
+		"rarity": "rare", "cost": 170,
+		"color": Color("#ffd166"),
+		"desc": "下層 2 格倍率帶。球穿過時這顆球的總分 ×1.10（上限 ×2.2），不用撞也會生效。",
+	},
+
+	# ---------------- 下層：洞口帶 ----------------
 	"hole_1": {
-		"name": "普通洞口", "tag": "洞", "layer": 0, "w": 2, "h": 1, "shape": "zone",
+		"name": "獎勵洞", "tag": "獎", "cat": "洞口裝置", "layer": 0, "w": 2, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 90, "combo": 0, "eff": "pocket", "p": 1.0,
 		"pocket_mult": 1.0,
 		"rarity": "common", "cost": 60,
 		"color": Color("#4fd6c0"),
-		"desc": "2 格寬。球落在這裡額外 +90 分，倍率 ×1。",
+		"desc": "2 格寬獎勵洞。球落在這裡額外 +90 分。",
+	},
+	"hole_copy": {
+		"name": "複製洞", "tag": "複", "cat": "洞口裝置", "layer": 0, "w": 2, "h": 1, "shape": "zone",
+		"r": 0.0, "bounce": 0.0, "pts": 60, "combo": 0, "eff": "pocket_copy", "p": 0.5,
+		"pocket_mult": 1.0,
+		"rarity": "epic", "cost": 260,
+		"color": Color("#8ee6c8"),
+		"desc": "2 格寬複製洞。球進洞後複製出一顆分身球重新落下（每投最多 +1 顆）。",
+	},
+	"hole_chain": {
+		"name": "連鎖洞", "tag": "鏈", "cat": "洞口裝置", "layer": 0, "w": 2, "h": 1, "shape": "zone",
+		"r": 0.0, "bounce": 0.0, "pts": 140, "combo": 0, "eff": "pocket_chain", "p": 1.0,
+		"pocket_mult": 1.5,
+		"rarity": "rare", "cost": 180,
+		"color": Color("#c3a0ff"),
+		"desc": "2 格寬連鎖洞。+140 分、總分 ×1.5，進洞時連擊 +6 繼續滾倍率。",
 	},
 	"hole_gold": {
-		"name": "黃金洞口", "tag": "金洞", "layer": 0, "w": 3, "h": 1, "shape": "zone",
+		"name": "黃金洞口", "tag": "金洞", "cat": "洞口裝置", "layer": 0, "w": 3, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 160, "combo": 0, "eff": "pocket", "p": 1.0,
 		"pocket_mult": 2.0,
 		"rarity": "legend", "cost": 320,
 		"color": Color("#ffc857"),
-		"desc": "3 格寬的大洞口，很難錯過。球落在這裡：整顆球總分 ×2，再加 160 分。",
-	},
-	"hole_chain": {
-		"name": "連鎖洞口", "tag": "鏈", "layer": 0, "w": 2, "h": 1, "shape": "zone",
-		"r": 0.0, "bounce": 0.0, "pts": 140, "combo": 0, "eff": "pocket", "p": 1.0,
-		"pocket_mult": 1.5,
-		"rarity": "rare", "cost": 180,
-		"color": Color("#c3a0ff"),
-		"desc": "2 格寬。+140 分、總分 ×1.5，適合把球導進來收尾。",
-	},
-
-	# ---------------- 上層：輔助場 ----------------
-	"magnet": {
-		"name": "磁鐵", "tag": "磁", "layer": 2, "w": 3, "h": 3, "shape": "field",
-		"r": 118.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "magnet", "p": 1500.0,
-		"rarity": "rare", "cost": 200,
-		"color": Color("#ff6b9d"),
-		"desc": "3×3 的大引力場：附近彈珠會被持續吸過來，整條球路都會被拉彎。",
-	},
-	"accel": {
-		"name": "加速道", "tag": "速", "layer": 2, "w": 3, "h": 1, "shape": "field",
-		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "accel", "p": 1.0,
-		"rarity": "common", "cost": 90,
-		"color": Color("#63e6ff"),
-		"desc": "3 格長的加速軌。球經過時往下加速、連擊 +2。用它把球壓進下層的洞口。",
-	},
-	"decel": {
-		"name": "減速帶", "tag": "緩", "layer": 2, "w": 3, "h": 1, "shape": "field",
-		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "decel", "p": 1.0,
-		"rarity": "common", "cost": 90,
-		"color": Color("#9fb6cc"),
-		"desc": "3 格長的阻力帶。球經過時速度剩 62%，讓它在這個區域多撞幾顆釘子。",
-	},
-	"focus": {
-		"name": "聚光燈", "tag": "照", "layer": 2, "w": 3, "h": 3, "shape": "field",
-		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "focus", "p": 1.8,
-		"rarity": "rare", "cost": 220,
-		"color": Color("#c3a0ff"),
-		"desc": "3×3 的光圈。與它重疊的中層零件分數變 ×1.8。蓋在黃金桿或倍率釘上最強。",
+		"desc": "3 格寬大洞口。球落在這裡：整顆球總分 ×2，再加 160 分。",
 	},
 }
 
@@ -160,43 +248,44 @@ const PARTS := {
 const SCHOOLS := [
 	{
 		"id": "nail", "name": "釘子流", "tag": "密度",
-		"desc": "牌庫以釘子為主，用密度換碰撞次數，靠連擊倍率慢慢滾大。",
+		"desc": "牌庫以固定碰撞件為主，用密度換碰撞次數，靠連擊倍率慢慢滾大。",
 		"color": Color("#dbe7f5"),
 		"deck": [
-			"peg", "peg", "peg", "peg", "peg", "peg", "peg", "peg", "peg",
+			"peg", "peg", "peg", "peg", "peg", "peg", "peg", "peg",
 			"peg_big", "peg_big", "peg_big",
-			"spring", "spring",
-			"combo_peg", "combo_peg",
-			"mult_peg", "mult_peg",
-			"focus", "focus",
-			"hole_1", "hole_1", "wedge",
+			"plate", "plate", "wedge",
+			"mushroom", "spring_kick",
+			"combo_peg", "mult_peg",
+			"accel", "focus",
+			"hole_1", "hole_chain", "arc_plate",
 		],
 	},
 	{
 		"id": "split", "name": "分裂流", "tag": "增殖",
-		"desc": "分裂星＋加速道把球灌滿盤面，用分身球製造大量碰撞事件。",
+		"desc": "分裂器＋複製洞把球灌滿盤面，用分身球製造大量碰撞事件。",
 		"color": Color("#8ee6c8"),
 		"deck": [
-			"splitter", "splitter", "splitter", "splitter", "splitter",
-			"peg", "peg", "peg", "peg",
-			"spring", "spring",
-			"accel", "accel",
+			"splitter", "splitter", "splitter", "splitter",
+			"peg", "peg", "peg",
+			"wheel", "mushroom",
+			"accel", "accel", "boost",
 			"magnet", "pyramid",
-			"gold_peg",
-			"hole_1", "hole_1", "wedge",
+			"hole_copy", "hole_copy", "hole_1",
+			"plate", "arc_plate",
 		],
 	},
 	{
 		"id": "mult", "name": "倍率流", "tag": "倍數",
-		"desc": "撞得不多，但每一分都被放大：倍率釘疊倍率，聚光燈再加乘。",
+		"desc": "撞得不多，但每一分都被放大：倍率靶疊倍率，聚光燈與倍率帶再加乘。",
 		"color": Color("#ffd166"),
 		"deck": [
-			"mult_peg", "mult_peg", "mult_peg", "mult_peg", "mult_peg",
-			"gold_peg", "gold_peg",
-			"focus", "focus", "focus",
+			"mult_peg", "mult_peg", "mult_peg", "mult_peg",
+			"gold_peg", "gold_peg", "score_target",
+			"focus", "focus", "boost", "boost",
 			"magnet", "magnet",
-			"peg", "peg", "peg", "pyramid", "pyramid",
-			"hole_gold", "hole_gold", "wedge",
+			"peg", "peg", "pyramid",
+			"lever", "portal",
+			"hole_gold", "hole_chain", "wedge",
 		],
 	},
 ]
@@ -217,14 +306,8 @@ static func pocket_mult(id: String) -> float:
 static func deck_for(school_id: String) -> Array:
 	for s in SCHOOLS:
 		if String(s["id"]) == school_id:
-			var out: Array = []
-			out.append_array(s["deck"])
-			return out
-	var fallback: Array = []
-	fallback.append_array(SCHOOLS[0]["deck"])
-	return fallback
-
-
+			return (s["deck"] as Array).duplicate()
+	return (SCHOOLS[0]["deck"] as Array).duplicate()
 static func school_def(school_id: String) -> Dictionary:
 	for s in SCHOOLS:
 		if String(s["id"]) == school_id:

@@ -1,0 +1,154 @@
+extends RefCounted
+
+# =====================================================================
+# PartGeom：通用零件幾何
+#
+# 一個零件只用六個欄位描述，任何模組都透過這裡算：
+#   shape  形狀：circle／rect／poly／arc／badge／field／zone
+#   w,h    尺寸（以格為單位）
+#   r      圓形半徑（circle／badge）
+#   bar_r  桿狀厚度（rect）
+#   poly   多邊形輪廓，單位座標（-1..1），例如三角板
+#   arc    圓弧帶：{"r0":內緣比例,"r1":外緣比例,"deg":張角}
+#   rot    旋轉角度（0／90／180／270）
+#
+# 新的「三角板」「弧形板」只要在 part_db 加一筆（shape=poly／arc），
+# 碰撞體、外框、繪製輪廓都由此產生，不需要改 board 或繪圖程式。
+# =====================================================================
+
+const G = preload("res://scripts/v4/geom.gd")
+
+# 預設多邊形（沒填 poly 時用）：直角三角形與等腰三角形
+const POLY_TRI := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)]
+const POLY_ISO := [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)]
+
+
+# 佔用格數（旋轉 90／270 時寬高互換）
+static func foot(d: Dictionary, rot: int) -> Vector2i:
+	var w := int(d.get("w", 1))
+	var h := int(d.get("h", 1))
+	if rot % 180 == 90:
+		return Vector2i(h, w)
+	return Vector2i(w, h)
+
+
+# 零件在盤面上的矩形（以格為單位）
+static func rect_at(cx: int, cy: int, fw: int, fh: int) -> Rect2:
+	return G.cell_rect(cx, cy, fw, fh)
+
+
+static func rot_rad(rot: int) -> float:
+	return deg_to_rad(float(rot))
+
+
+# 圓形半徑（依佔用格夾住，避免溢出格子太多）
+static func radius_of(d: Dictionary, fw: int, fh: int) -> float:
+	var r := float(d.get("r", 0.0))
+	var lim := minf(float(fw), float(fh)) * G.CELL * 0.5
+	if r <= 0.0:
+		r = lim
+	return minf(r, lim + 4.0)
+
+
+# 桿狀：半長與方向（沿著比較長的一邊）
+static func bar_axis(fw: int, fh: int) -> Dictionary:
+	var horizontal := fw >= fh
+	var half := (float(fw) if horizontal else float(fh)) * G.CELL * 0.5
+	return {"horizontal": horizontal, "half": half}
+
+
+# 多邊形輪廓（世界座標，已旋轉）：用未旋轉的尺寸造形再旋轉，旋轉後剛好貼合格子
+static func poly_points(d: Dictionary, ctr: Vector2, rot: int) -> PackedVector2Array:
+	var src: Array = d.get("poly", POLY_ISO if String(d.get("tri", "")) == "iso" else POLY_TRI)
+	var half := Vector2(float(int(d.get("w", 1))) * G.CELL * 0.5 - 2.0,
+		float(int(d.get("h", 1))) * G.CELL * 0.5 - 2.0)
+	var a := rot_rad(rot)
+	var out := PackedVector2Array()
+	for q in src:
+		var v: Vector2 = (q as Vector2) * half
+		out.append(ctr + v.rotated(a))
+	return out
+
+
+# 圓弧帶（弧形板）：回傳外緣、內緣兩串點，以及封閉輪廓
+static func arc_points(d: Dictionary, ctr: Vector2, rot: int, segs := 10) -> Dictionary:
+	var fw := int(d.get("w", 1))
+	var fh := int(d.get("h", 1))
+	var half := minf(float(fw), float(fh)) * G.CELL * 0.5 - 2.0
+	return arc_band(d, ctr, rot, half, segs)
+
+
+static func arc_band(d: Dictionary, ctr: Vector2, rot: int, half: float, segs: int) -> Dictionary:
+	var spec: Dictionary = d.get("arc", {})
+	var deg := float(spec.get("deg", 150.0))
+	var r0 := float(spec.get("r0", 0.55))
+	var r1 := float(spec.get("r1", 1.0))
+	var a := rot_rad(rot) - PI * 0.5
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for i in segs + 1:
+		var t := float(i) / float(segs)
+		var ang := a + deg_to_rad(-deg * 0.5 + deg * t)
+		outer.append(ctr + Vector2(cos(ang), sin(ang)) * (half * r1))
+		inner.append(ctr + Vector2(cos(ang), sin(ang)) * (half * r0))
+	var loop := PackedVector2Array()
+	for q in outer:
+		loop.append(q)
+	for i in range(inner.size() - 1, -1, -1):
+		loop.append(inner[i])
+	return {"outer": outer, "inner": inner, "loop": loop}
+
+
+# 弧形板的碰撞：把圓弧帶切成 n 段「近似凸」的四邊形，逐段掛碰撞體
+# （整條弧形帶是凹多邊形，直接丟給 ConvexPolygonShape2D 會出錯）
+static func arc_slices(d: Dictionary, fw: int, fh: int, rot: int, n := 4) -> Array:
+	var half := minf(float(fw), float(fh)) * G.CELL * 0.5 - 2.0
+	var spec: Dictionary = d.get("arc", {})
+	var deg := float(spec.get("deg", 150.0))
+	var r0 := float(spec.get("r0", 0.55))
+	var r1 := float(spec.get("r1", 1.0))
+	var a := rot_rad(rot) - PI * 0.5
+	var out: Array = []
+	var pts_per := 4
+	for k in n:
+		var a0 := a + deg_to_rad(-deg * 0.5 + deg * float(k) / float(n))
+		var a1 := a + deg_to_rad(-deg * 0.5 + deg * float(k + 1) / float(n))
+		var q := PackedVector2Array()
+		for i in pts_per + 1:
+			var t := float(i) / float(pts_per)
+			var ang := lerpf(a0, a1, t)
+			q.append(Vector2(cos(ang), sin(ang)) * (half * r1))
+		for i in range(pts_per, -1, -1):
+			var t2 := float(i) / float(pts_per)
+			var ang2 := lerpf(a0, a1, t2)
+			q.append(Vector2(cos(ang2), sin(ang2)) * (half * r0))
+		out.append(q)
+	return out
+
+
+# 碰撞輪廓：所有形狀都在這裡產生，board 只負責掛上去
+static func collider(d: Dictionary, fw: int, fh: int, rot: int) -> Shape2D:
+	match String(d.get("shape", "circle")):
+		"circle", "badge":
+			var c := CircleShape2D.new()
+			c.radius = radius_of(d, fw, fh)
+			return c
+		"rect":
+			var cap := CapsuleShape2D.new()
+			var axis := bar_axis(fw, fh)
+			cap.radius = minf(float(d.get("bar_r", 10.0)), 19.5)
+			cap.height = maxf(2.0 * cap.radius + 4.0,
+				float(maxi(fw, fh) - 1) * G.CELL + G.CELL * 0.72)
+			return cap
+		"poly", "arc":
+			var poly := ConvexPolygonShape2D.new()
+			if String(d.get("shape")) == "arc":
+				poly.points = (arc_slices(d, fw, fh, rot, 1)[0] as PackedVector2Array)
+			else:
+				poly.points = poly_points(d, Vector2.ZERO, rot)
+			return poly
+	return null
+
+
+static func has_collider(d: Dictionary) -> bool:
+	return String(d.get("shape", "")) in ["circle", "badge", "rect", "poly", "arc", "rotor"]

@@ -1,6 +1,6 @@
 extends Node2D
 
-# 零件型錄截圖：把每一種零件都擺一顆上去，用來檢查比例與形狀
+# 零件型錄截圖：把每一類零件都擺上去，用來檢查比例、形狀、分類與分層
 #   godot --path <proj> res://tests/showcase.tscn
 
 const OUT := "C:/Users/User/Doubao/chats/2026-12-14/new-chat/pachinko-roguelike/shots/"
@@ -22,34 +22,52 @@ func _ready() -> void:
 	game.start_run("nail")
 	game.board.reset()
 
-	# 上層・場
-	game.board.place("magnet", 1, 0, 0, -1)
-	game.board.place("focus", 5, 0, 0, -1)
-	game.board.place("accel", 9, 1, 0, -1)
-	game.board.place("decel", 9, 3, 0, -1)
+	# 上層・輔助（不碰撞）
+	game.board.place("magnet", 0, 0, 0, -1)
+	game.board.place("focus", 3, 0, 0, -1)
 
-	# 中層・碰撞
-	game.board.place("spring", 1, 6, 0, -1)
-	game.board.place("spring", 4, 6, 90, -1)
-	game.board.place("gold_peg", 5, 7, 0, -1)
-	game.board.place("rotor", 8, 6, 0, -1)
-	game.board.place("rotor", 12, 6, 90, -1)
-	game.board.place("mult_peg", 1, 9, 0, -1)
-	game.board.place("combo_peg", 4, 9, 0, -1)
-	game.board.place("splitter", 7, 9, 0, -1)
-	game.board.place("peg", 10, 9, 0, -1)
-	game.board.place("peg_big", 12, 9, 0, -1)
+	# 中層・固定碰撞件
+	game.board.place("peg", 0, 3, 0, -1)
+	game.board.place("peg_big", 1, 3, 0, -1)
+	game.board.place("plate", 2, 3, 0, -1)
+	game.board.place("plate", 5, 3, 90, -1)
+	game.board.place("wedge", 0, 5, 0, -1)
+	game.board.place("wedge", 2, 5, 90, -1)
+	game.board.place("pyramid", 4, 5, 0, -1)
+	game.board.place("arc_plate", 6, 5, 0, -1)
+	game.board.place("arc_plate", 8, 5, 180, -1)
 
-	# 三角形零件（新增）
-	game.board.place("wedge", 1, 13, 0, -1)
-	game.board.place("wedge", 5, 13, 90, -1)
-	game.board.place("pyramid", 9, 13, 0, -1)
-	game.board.place("pyramid", 12, 13, 0, -1)
+	# 中層・主動彈射件
+	game.board.place("mushroom", 10, 3, 0, -1)
+	game.board.place("spring_kick", 11, 3, 0, -1)
+	game.board.place("spring_kick", 11, 4, 90, -1)
 
-	# 下層・洞口
-	game.board.place("hole_1", 0, 16, 0, -1)
-	game.board.place("hole_chain", 3, 16, 0, -1)
-	game.board.place("hole_gold", 6, 16, 0, -1)
+	# 中層・機械裝置
+	game.board.place("rotor", 0, 8, 0, -1)
+	game.board.place("rotor", 3, 8, 90, -1)
+	game.board.place("lever", 5, 8, 0, -1)
+	game.board.place("wheel", 8, 8, 0, -1)
+
+	# 中層・得分／特殊
+	game.board.place("score_target", 10, 8, 0, -1)
+	game.board.place("mult_peg", 12, 8, 0, -1)
+	game.board.place("hole_1", 0, 11, 0, -1)
+	game.board.place("combo_peg", 2, 11, 0, -1)
+	game.board.place("splitter", 4, 11, 0, -1)
+	game.board.place("portal", 6, 11, 0, -1)
+	game.board.place("portal", 8, 11, 0, -1)
+	game.board.place("gold_peg", 10, 11, 0, -1)
+
+	# 下層・經過效果（球穿過即生效，可放盤面任意處）
+	game.board.place("accel", 0, 14, 0, -1)
+	game.board.place("decel", 3, 14, 0, -1)
+	game.board.place("boost", 6, 14, 0, -1)
+
+	# 下層・洞口（貼結算列）
+	game.board.place("hole_1", 0, 18, 0, -1)
+	game.board.place("hole_copy", 2, 18, 0, -1)
+	game.board.place("hole_chain", 4, 18, 0, -1)
+	game.board.place("hole_gold", 6, 18, 0, -1)
 
 	await _frames(6)
 	await _save("v4_0_showcase")
