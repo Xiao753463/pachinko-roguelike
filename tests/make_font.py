@@ -5,9 +5,11 @@ SRC = os.path.join(os.environ["TEMP"], "NotoSansCJKtc-Regular.otf")
 OUT = os.path.join(PROJ, "assets", "ui_font.otf")
 
 chars = set()
-for name in ("scripts/main.gd", "scripts/run_state.gd", "scripts/build_main.gd", "scripts/parts_db.gd"):
-    with open(os.path.join(PROJ, name), encoding="utf-8") as fh:
-        chars.update(fh.read())
+for root, _dirs, files in os.walk(os.path.join(PROJ, "scripts")):
+    for fn in files:
+        if fn.endswith(".gd"):
+            with open(os.path.join(root, fn), encoding="utf-8") as fh:
+                chars.update(fh.read())
 
 # Printable ASCII so numbers/latin labels never fall back.
 chars.update(chr(c) for c in range(0x20, 0x7F))
