@@ -16,9 +16,11 @@ const DeckScript = preload("res://scripts/v4/deck_mgr.gd")
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
 const HAND_SIZE := 8
+# 每顆球最多只能放 3 個零件（0～3 個自由決定，想少放就少放）
+const PLACE_PER_BALL := 3
 const LEVELS := 6
-const TARGET_BASE := 1400.0
-const TARGET_GROW := 1.14
+const TARGET_BASE := 950.0
+const TARGET_GROW := 1.12
 
 const C_BG := Color("#070a10")
 const C_CAB := Color("#111825")
@@ -72,6 +74,7 @@ var drag_idx := -1
 var drag_rot := 0
 var drag_cell := Vector2i(-1, -1)
 var drag_valid := false
+var place_left := PLACE_PER_BALL
 var move_idx := -1
 var move_rot := 0
 var move_origin := Vector2i(-1, -1)
@@ -171,12 +174,13 @@ func _begin_ball() -> void:
 	if not hand.is_empty():
 		_recycle_hand()
 	_refill_hand()
+	place_left = PLACE_PER_BALL
 	score.begin_shot()
 	combo_lv = 0
 	state = "build"
 	state_t = 0.0
-	message = "第 %d 關　第 %d/%d 顆球　拖曳擺盤、滾輪／R 旋轉、右鍵丟棄" % [
-		level, ball_index + 1, BALLS_PER_LEVEL]
+	message = "第 %d 關　第 %d/%d 顆球　本球可放 %d 個零件" % [
+		level, ball_index + 1, BALLS_PER_LEVEL, PLACE_PER_BALL]
 	message_t = 3.4
 	queue_redraw()
 
@@ -719,10 +723,13 @@ func _on_release(pos: Vector2) -> void:
 			var idx: int = board.place(id, drag_cell.x, drag_cell.y, drag_rot, -1)
 			hand[drag_idx]["placed"] = true
 			hand[drag_idx]["part"] = idx
+			place_left = maxi(0, place_left - 1)
 			var layer := int(board.parts[idx]["layer"])
 			_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
 				Color(DB.LAYER_COLOR[layer]), 26.0, "ring")
 			_add_shake(1.0)
+			message = "本球可放 %d/%d 個零件" % [place_left, PLACE_PER_BALL]
+			message_t = 1.4
 		drag_idx = -1
 		drag_valid = false
 		queue_redraw()
@@ -792,7 +799,10 @@ func _drag_update(pos: Vector2) -> void:
 	var layer := int(d["layer"])
 	if move_idx >= 0:
 		layer = int(board.parts[move_idx]["layer"])
-	drag_valid = board.cells_free(layer, cx, cy, fp.x, fp.y)
+	drag_valid = board.cells_free(layer, cx, cy, fp.x, fp.y) and place_left > 0
+	if place_left <= 0 and drag_idx >= 0 and message_t <= 0.0:
+		message = "本球 3 個零件已擺滿——直接發射吧"
+		message_t = 1.6
 	queue_redraw()
 
 
@@ -846,6 +856,8 @@ func on_ball_path(path: Array) -> void:
 # 測試用 AI：先沿著上一顆球實際走過的路線擺零件，沒有球路資料才用中央偏下的經驗位置
 func auto_build(limit := 99) -> void:
 	var done := 0
+	# 跟玩家一樣受「每顆球最多 3 個零件」限制
+	limit = mini(limit, place_left)
 	for hi in hand.size():
 		if done >= limit:
 			break
@@ -883,6 +895,7 @@ func auto_build(limit := 99) -> void:
 			var idx: int = board.place(id, best.x, best.y, best_rot, -1)
 			hand[hi]["placed"] = true
 			hand[hi]["part"] = idx
+			place_left = maxi(0, place_left - 1)
 			done += 1
 
 
@@ -1421,7 +1434,7 @@ func _draw_hud(font: Font) -> void:
 func _draw_hand(font: Font) -> void:
 	draw_rect(Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), Color("#0d1420"), true)
 	draw_rect(Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), Color("#2b3a4c"), false, 2)
-	draw_string(font, Vector2(42, HAND_Y - 6.0), "手牌 %d 張　（拖到盤面，右鍵丟棄，滾輪／R 旋轉）" % hand.size(),
+	draw_string(font, Vector2(42, HAND_Y - 6.0), "手牌 %d 張　本球可擺 %d/%d 個　（拖到盤面，右鍵丟棄，滾輪／R 旋轉）" % [hand.size(), place_left, PLACE_PER_BALL],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, C_DIMMER)
 	for i in hand.size():
 		var r := _hand_rect(i)
@@ -1472,7 +1485,7 @@ func _draw_hand(font: Font) -> void:
 			"poly", "arc":
 				var mini := PackedVector2Array()
 				if String(d["shape"]) == "arc":
-					var g := PG.arc_points(d, Vector2.ZERO, 0, 10)
+					var g := PG.arc_band(d, Vector2.ZERO, 0, 13.0, 10)
 					mini = g["loop"]
 				else:
 					var src: Array = d.get("poly", PG.POLY_ISO)
@@ -1530,7 +1543,9 @@ func _draw_status(font: Font) -> void:
 	_ctext(font, INFO_BOX.get_center().x, INFO_BOX.position.y + 18.0,
 		"抽牌堆 %d　棄牌 %d" % [deck.draw_pile.size(), deck.discard_pile.size()], 11, C_DIM)
 	_ctext(font, INFO_BOX.get_center().x, INFO_BOX.position.y + 37.0,
-		"機台 %d 個零件" % board.part_count(), 11, C_DIMMER)
+		"機台 %d 個・可擺 %d/%d" % [board.part_count(), place_left, PLACE_PER_BALL],
+		11, C_NEON if place_left > 0 else Color("#ff7a7a"))
+
 	draw_rect(SCORE_BOX, Color("#131c28"), true)
 	draw_rect(SCORE_BOX, Color("#5a4a24"), false, 2)
 	_ctext(font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 17.0,

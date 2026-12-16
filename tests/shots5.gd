@@ -55,7 +55,8 @@ func _ready() -> void:
 	game.pull = 0.0
 	game.pull_drag = false
 
-	# 拖曳預覽：抓第一張未放置的牌拖到盤面中間
+	# 拖曳預覽：抓第一張未放置的牌拖到盤面中間（先把本球額度還原成 3，示意圖才是綠的）
+	game.place_left = game.PLACE_PER_BALL
 	for i in game.hand.size():
 		if not bool(game.hand[i]["placed"]):
 			game.drag_idx = i
@@ -66,6 +67,24 @@ func _ready() -> void:
 		await _frames(3)
 		await _save("v4_4_drag")
 		game.drag_idx = -1
+		game._drag_update(Vector2(-200, -200))
+
+	# 額度用完：示意圖轉紅並提示「3 個零件已擺滿」
+	var qch := -1
+	for i in game.hand.size():
+		if not bool(game.hand[i]["placed"]):
+			qch = i
+			break
+	if qch >= 0:
+		game.place_left = 0
+		game.drag_idx = qch
+		game.drag_rot = 0
+		game.message_t = 0.0
+		game._drag_update(Vector2(360, 520))
+		await _frames(3)
+		await _save("v4_12_quota")
+		game.drag_idx = -1
+		game.place_left = game.PLACE_PER_BALL
 		game._drag_update(Vector2(-200, -200))
 
 	# 旋轉預覽：抓一張三角牌轉 90°，確認示意圖跟著轉
