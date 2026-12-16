@@ -18,6 +18,11 @@ var parts: Array = []
 var occ: Array = [{}, {}, {}]
 var bodies: Dictionary = {}
 var rotors: Array = []
+# 路障（可破壞）：佔中層格線，刀珠一次削 3 點、一般球削 1 點，爆掉就消失
+var obstacles: Array = []
+var ob_bodies: Dictionary = {}
+var ob_cells: Dictionary = {}
+const OB_HP := 10
 
 
 func _ready() -> void:
@@ -32,6 +37,103 @@ func reset() -> void:
 	rotors.clear()
 	parts.clear()
 	occ = [{}, {}, {}]
+	clear_obstacles()
+
+
+# =====================================================================
+# 路障：每關隨機撒幾塊耐久 10 的木箱，佔中層格線（零件不能蓋在上面）
+# 一般球撞一次 -1、刀珠 -3，爆掉就消失並給分（見 ball_mgr / game）
+# =====================================================================
+func clear_obstacles() -> void:
+	for b in ob_bodies.values():
+		if is_instance_valid(b):
+			b.queue_free()
+	ob_bodies.clear()
+	ob_cells.clear()
+	obstacles.clear()
+
+
+func seed_obstacles(count: int, rng_seed: int = -1) -> void:
+	clear_obstacles()
+	var rng := RandomNumberGenerator.new()
+	if rng_seed >= 0:
+		rng.seed = rng_seed
+	var want := maxi(0, count)
+	var tries := 0
+	while obstacles.size() < want and tries < want * 40:
+		tries += 1
+		var cx := rng.randi_range(0, G.COLS - 1)
+		var cy := rng.randi_range(2, G.ROWS - 6)
+		if blocked_cell(cx, cy):
+			continue
+		var key := Vector2i(cx, cy)
+		if ob_cells.has(key):
+			continue
+		if occ[DB.L_MID].has(key):
+			continue
+		# 不要貼在一起，留出球路
+		var crowded := false
+		for dx in [-1, 0, 1]:
+			for dy in [-1, 0, 1]:
+				if ob_cells.has(Vector2i(cx + dx, cy + dy)):
+					crowded = true
+		if crowded:
+			continue
+		var idx := obstacles.size()
+		var ob := {"idx": idx, "cx": cx, "cy": cy, "hp": OB_HP, "hp_max": OB_HP, "alive": true}
+		obstacles.append(ob)
+		ob_cells[key] = idx
+		_spawn_ob_body(idx)
+
+
+func _spawn_ob_body(idx: int) -> void:
+	var ob: Dictionary = obstacles[idx]
+	var ctr := Vector2(G.FX0 + (float(int(ob["cx"])) + 0.5) * G.CELL,
+		G.FY0 + (float(int(ob["cy"])) + 0.5) * G.CELL)
+	var sb := StaticBody2D.new()
+	sb.position = ctr
+	var mat := PhysicsMaterial.new()
+	mat.bounce = 0.30
+	mat.friction = 0.10
+	sb.physics_material_override = mat
+	var cs := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = Vector2(G.CELL * 0.86, G.CELL * 0.86)
+	cs.shape = box
+	sb.add_child(cs)
+	sb.collision_layer = 2
+	sb.collision_mask = 0
+	sb.set_meta("oi", idx)
+	add_child(sb)
+	ob_bodies[idx] = sb
+
+
+# 回傳剩餘耐久（0 表示這一擊把路障打爆了）
+func damage_obstacle(idx: int, amount: int) -> int:
+	if idx < 0 or idx >= obstacles.size():
+		return 0
+	var ob: Dictionary = obstacles[idx]
+	if not bool(ob["alive"]):
+		return 0
+	ob["hp"] = maxi(0, int(ob["hp"]) - maxi(1, amount))
+	if int(ob["hp"]) <= 0:
+		ob["alive"] = false
+		ob_cells.erase(Vector2i(int(ob["cx"]), int(ob["cy"])))
+		if ob_bodies.has(idx):
+			var b = ob_bodies[idx]
+			if is_instance_valid(b):
+				b.queue_free()
+			ob_bodies.erase(idx)
+		return 0
+	return int(ob["hp"])
+
+
+func center_of_ob(idx: int) -> Vector2:
+	if idx < 0 or idx >= obstacles.size():
+		return Vector2.ZERO
+	var ob: Dictionary = obstacles[idx]
+	return Vector2(G.FX0 + (float(int(ob["cx"])) + 0.5) * G.CELL,
+		G.FY0 + (float(int(ob["cy"])) + 0.5) * G.CELL)
 
 
 func alive(p: Dictionary) -> bool:
@@ -68,6 +170,8 @@ func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) 
 			if blocked_cell(x, y):
 				return false
 			var key := Vector2i(x, y)
+			if layer == DB.L_MID and ob_cells.has(key):
+				return false
 			if grid.has(key) and int(grid[key]) != ignore:
 				return false
 	return true

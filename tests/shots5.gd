@@ -123,6 +123,41 @@ func _ready() -> void:
 	await _frames(6)
 	await _save("v4_9_path")
 
+	# 特殊球種：HUD 球數列懸浮說明（5 顆球各自一種球種）
+	game.loadout = ["basic", "oil", "fat", "blade", "spider"]
+	game.hover_ball = 1
+	await _frames(3)
+	await _save("v4_13_balltip")
+	game.hover_ball = -1
+
+	# 油膩珠：邊飛邊滴油，盤面留下一條油痕
+	game.state = "flying"
+	game.state_t = 0.0
+	game.balls.spawn(Vector2(150, 250), Vector2(330, -25), Color("#ffd45e"), 0, {}, "oil")
+	await _physics(46)
+	await _save("v4_15_oil")
+
+	# 蜘蛛珠：射蜘蛛絲把球拉向指定方向
+	game.balls.spawn(Vector2(430, 690), Vector2(-260, -150), Color("#c9a6ff"), 0, {}, "spider")
+	game.balls.web_pull(Vector2(140, 420))
+	await _physics(5)
+	await _save("v4_16_spider")
+
+	# 大肥珠 vs 刀珠削路障
+	game.web_shots.clear()
+	if game.board.obstacles.size() > 0:
+		var oc: Vector2 = game.board.center_of_ob(0)
+		# 先讓這塊木箱吃兩次刀（10 → 4），耐久條變紅比較看得出來
+		game.board.damage_obstacle(0, 3)
+		game.board.damage_obstacle(0, 3)
+		game.balls.spawn(oc + Vector2(-2, -96), Vector2(0, 560), Color("#9fe8ff"), 0, {}, "blade")
+		game.balls.spawn(oc + Vector2(150, 150), Vector2(-110, 70), Color("#ff9ec2"), 0, {}, "fat")
+		await _physics(14)
+		await _save("v4_14_obstacles")
+	game.balls.clear_all()
+	game.state = "build"
+	await _frames(2)
+
 	# 高連擊燃燒：把 combo 拉到 32，直接放一顆球在盤面中段跑（純視覺展示火焰拖尾）
 	var guard := 0
 	while game.state != "build" and guard < 900:

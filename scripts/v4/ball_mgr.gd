@@ -11,6 +11,7 @@ extends Node2D
 const DB = preload("res://scripts/v4/part_db.gd")
 const G = preload("res://scripts/v4/geom.gd")
 const SC = preload("res://scripts/v4/score_mgr.gd")
+const BDB = preload("res://scripts/v4/ball_db.gd")
 
 const MAX_BALLS := 6
 const MAX_R := 17.0
@@ -38,12 +39,14 @@ func setup(host_node: Node2D, board_node, score_mgr) -> void:
 # 生成 / 清除
 # =====================================================================
 func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
-		splits: int = 0, used: Dictionary = {}) -> RigidBody2D:
+		splits: int = 0, used: Dictionary = {}, btype: String = "basic") -> RigidBody2D:
 	if balls.size() >= MAX_BALLS:
 		return null
+	var bdef: Dictionary = BDB.def(btype)
+	var br: float = float(bdef.get("r", G.BALL_R))
 	var ball := RigidBody2D.new()
 	ball.position = pos
-	ball.mass = 0.8
+	ball.mass = float(bdef.get("mass", 0.8))
 	ball.linear_damp = 0.02
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
@@ -52,15 +55,27 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.collision_mask = 2
 	ball.contact_monitor = true
 	ball.max_contacts_reported = 6
+	# 大肥珠很悶：把物理材質的彈性吃掉（其餘球種用預設）
+	var bounce_override: float = float(bdef.get("bounce", 0.0))
+	if bounce_override < 0.0:
+		var pm := PhysicsMaterial.new()
+		pm.bounce = clampf(0.55 + bounce_override, 0.05, 0.95)
+		pm.friction = 0.25
+		ball.physics_material_override = pm
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
-	c.radius = G.BALL_R
+	c.radius = br
 	cs.shape = c
 	ball.add_child(cs)
 	var vis := BallVisual.new()
-	vis.radius = G.BALL_R
+	vis.radius = br
 	vis.tint = tint
+	vis.btype = btype
 	ball.add_child(vis)
+	ball.set_meta("br", br)
+	ball.set_meta("btype", btype)
+	ball.set_meta("oil_last", Vector2(-999, -999))
+	ball.set_meta("web_used", false)
 	ball.set_meta("hits", 0)
 	ball.set_meta("raw", 0.0)
 	ball.set_meta("splits", splits)
@@ -139,10 +154,13 @@ func _physics_process(delta: float) -> void:
 			i -= 1
 			continue
 		_apply_fields(b, fields)
+		_apply_oil(b)
 		_track_path(b)
+		_drop_oil(b)
+		var br := float(b.get_meta("br"))
 		var t := float(b.get_meta("life")) + delta
 		b.set_meta("life", t)
-		if b.position.y >= G.LAND_Y - G.BALL_R and b.position.x < G.FX1 + 4.0:
+		if b.position.y >= G.LAND_Y - br and b.position.x < G.FX1 + 4.0:
 			_settle(b, "洞口")
 		elif b.position.y > G.LAUNCH_Y + 6.0 and absf(b.position.x - G.RAIL_CH_X) < 32.0 \
 				and b.linear_velocity.y > 40.0:
@@ -230,10 +248,71 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 
 
 # =====================================================================
+# 油膩珠：邊飛邊滴油，後面的球壓到油痕 → 變滑（+8% 速度）＋低機率亂彈
+# 油痕踩過一次就消失（呼應便條「碰到後就消失」）
+# =====================================================================
+func _drop_oil(b: RigidBody2D) -> void:
+	if String(b.get_meta("btype")) != BDB.OIL:
+		return
+	if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
+		return
+	var last: Vector2 = b.get_meta("oil_last")
+	if b.position.distance_to(last) < 46.0:
+		return
+	b.set_meta("oil_last", b.position)
+	if host.has_method("add_oil"):
+		host.add_oil(b.position)
+
+
+func _apply_oil(b: RigidBody2D) -> void:
+	# 油膩珠自己不會被自己的油影響（油是留給後面的球用的）
+	if String(b.get_meta("btype")) == BDB.OIL:
+		return
+	var raw = host.get("oil_marks")
+	if not (raw is Array):
+		return
+	var marks: Array = raw
+	if marks.size() == 0:
+		return
+	var br := float(b.get_meta("br"))
+	for m in marks:
+		if bool(m.get("used", false)):
+			continue
+		if b.position.distance_to(m["p"]) > br + 16.0:
+			continue
+		m["used"] = true
+		b.linear_velocity = b.linear_velocity * 1.08
+		if randf() < 0.22:
+			# 低機率亂彈：速度方向偏 ±(18~52) 度
+			var a := randf_range(18.0, 52.0) * (1.0 if randf() < 0.5 else -1.0)
+			b.linear_velocity = b.linear_velocity.rotated(deg_to_rad(a))
+		if host.has_method("on_oil_hit"):
+			host.on_oil_hit(b, m["p"])
+		return
+
+
+
+# =====================================================================
 # 碰撞
 # =====================================================================
 func _on_body(other: Node, ball: RigidBody2D) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
+		return
+	# 路障：一般球削 1 點耐久、刀珠削 3 點，爆掉就消失
+	if other.has_meta("oi"):
+		var oi := int(other.get_meta("oi"))
+		var olast: Dictionary = ball.get_meta("last_hit")
+		var onow := Time.get_ticks_msec()
+		var okey := 10000 + oi
+		if olast.has(okey) and onow - int(olast[okey]) < 160:
+			return
+		olast[okey] = onow
+		ball.set_meta("last_hit", olast)
+		var chip := 3 if String(ball.get_meta("btype")) == BDB.BLADE else 1
+		var hp: int = board.damage_obstacle(oi, chip)
+		var ctr: Vector2 = board.center_of_ob(oi)
+		if host.has_method("on_obstacle_hit"):
+			host.on_obstacle_hit(ball, ctr, hp, hp <= 0)
 		return
 	if not other.has_meta("pi"):
 		return
@@ -338,7 +417,7 @@ func _split(src: RigidBody2D) -> void:
 	var used2: Dictionary = (src.get_meta("used") as Dictionary).duplicate()
 	var child := spawn(src.position + Vector2(randf_range(-12, 12), -2),
 		src.linear_velocity * 0.72 + Vector2(randf_range(-160, 160), randf_range(-40, 90)),
-		Color("#8ee6c8"), int(src.get_meta("splits")) + 1, used2)
+		Color("#8ee6c8"), int(src.get_meta("splits")) + 1, used2, String(src.get_meta("btype")))
 	if child == null:
 		return
 	if host.has_method("on_ball_split"):
@@ -353,6 +432,42 @@ func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary) -> void:
 		return
 	if host.has_method("on_ball_split"):
 		host.on_ball_split(child, child)
+
+
+# =====================================================================
+# 蜘蛛珠：發射後可以指定一次方向，射出蜘蛛絲把球拉過去
+# =====================================================================
+func live_spider() -> RigidBody2D:
+	for b in balls:
+		if not is_instance_valid(b):
+			continue
+		if String(b.get_meta("btype")) != BDB.SPIDER:
+			continue
+		if bool(b.get_meta("settled")) or bool(b.get_meta("web_used")):
+			continue
+		# 還在軌道導引階段（球是凍住的）不算，避免白白浪費一次射絲
+		if (b.get_meta("gpath") as Array).size() > 0:
+			continue
+		return b
+	return null
+
+
+func web_pull(target: Vector2) -> bool:
+	var b := live_spider()
+	if b == null:
+		return false
+	var from: Vector2 = b.position
+	var dir: Vector2 = target - from
+	if dir.length() < 8.0:
+		dir = Vector2(0.0, 1.0)
+	dir = dir.normalized()
+	b.set_meta("web_used", true)
+	var spd: float = maxf(b.linear_velocity.length() * 0.9, 820.0)
+	b.linear_velocity = dir * spd
+	b.set_meta("path", (b.get_meta("path") as Array))
+	if host.has_method("on_web_shot"):
+		host.on_web_shot(from, target)
+	return true
 
 
 # =====================================================================
@@ -432,6 +547,7 @@ func _draw() -> void:
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
+		var rr := float(b.get_meta("br"))
 		var trail: Array = b.get_meta("trail")
 		var n := trail.size()
 		if n < 2:
@@ -439,7 +555,7 @@ func _draw() -> void:
 		# 外層：寬而淡的拖尾光暈（連擊越高越粗）
 		for k in range(1, n):
 			var f := float(k) / float(n)
-			var wdt := G.BALL_R * (0.5 + 0.6 * f) * (1.0 + 0.45 * float(tier))
+			var wdt := rr * (0.5 + 0.6 * f) * (1.0 + 0.45 * float(tier))
 			var a := (0.05 + 0.11 * f) * (1.0 + 0.30 * float(tier))
 			draw_line(trail[k - 1], trail[k], Color(col.r, col.g, col.b, a), wdt)
 		# 內層：細亮線
@@ -449,9 +565,9 @@ func _draw() -> void:
 		# 著火：球身外一圈脈動光
 		if tier >= 1:
 			var pulse := 0.5 + 0.5 * sin(now * (5.0 + 2.6 * float(tier)))
-			draw_circle(b.position, G.BALL_R * (1.3 + 0.4 * pulse) * (1.0 + 0.3 * float(tier)),
+			draw_circle(b.position, rr * (1.3 + 0.4 * pulse) * (1.0 + 0.3 * float(tier)),
 				Color(col.r, col.g, col.b, 0.10 + 0.12 * pulse))
-			draw_arc(b.position, G.BALL_R * (1.15 + 0.2 * pulse), 0.0, TAU, 20,
+			draw_arc(b.position, rr * (1.15 + 0.2 * pulse), 0.0, TAU, 20,
 				Color(col.r, col.g, col.b, 0.45 + 0.3 * pulse), 2.0)
 
 
@@ -481,9 +597,36 @@ func _process(_delta: float) -> void:
 class BallVisual extends Node2D:
 	var radius := 10.0
 	var tint := Color("#f2f7ff")
+	var btype := "basic"
+	var spin := 0.0
+
+	func _process(delta: float) -> void:
+		if btype == "blade" or btype == "spider":
+			spin += delta * (14.0 if btype == "blade" else 3.0)
+			queue_redraw()
 
 	func _draw() -> void:
+		if btype == "oil":
+			draw_circle(Vector2.ZERO, radius + 8.0, Color(1.0, 0.82, 0.30, 0.16))
+		if btype == "fat":
+			draw_circle(Vector2.ZERO, radius + 5.0, Color(1.0, 0.55, 0.75, 0.18))
 		draw_circle(Vector2.ZERO, radius + 2.0, Color(tint.r, tint.g, tint.b, 0.12))
 		draw_circle(Vector2.ZERO, radius, tint)
 		draw_circle(Vector2(-radius * 0.3, -radius * 0.34), radius * 0.34, Color(1, 1, 1, 0.9))
 		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 24, Color(1, 1, 1, 0.35), 1.5)
+		if btype == "blade":
+			# 刀輪：球外 3 片白色刃
+			for i in range(3):
+				var a := spin + float(i) * TAU / 3.0
+				var p0 := Vector2(cos(a), sin(a)) * (radius - 1.0)
+				var p1 := Vector2(cos(a + 0.55), sin(a + 0.55)) * (radius * 1.45)
+				draw_line(p0, p1, Color(0.85, 1.0, 1.0, 0.9), 3.0)
+		elif btype == "spider":
+			# 蛛網：四條細絲
+			for i in range(4):
+				var a2 := spin + float(i) * TAU / 4.0
+				draw_line(Vector2(cos(a2), sin(a2)) * radius, Vector2(cos(a2), sin(a2)) * (radius + 6.0),
+					Color(0.78, 0.63, 1.0, 0.55), 1.5)
+		elif btype == "fat":
+			# 肥珠：兩層同心暗環，看起來厚實
+			draw_arc(Vector2.ZERO, radius * 0.72, 0.0, TAU, 18, Color(0.75, 0.35, 0.5, 0.35), 3.0)

@@ -12,6 +12,7 @@ const BoardScript = preload("res://scripts/v4/board.gd")
 const BallScript = preload("res://scripts/v4/ball_mgr.gd")
 const ScoreScript = preload("res://scripts/v4/score_mgr.gd")
 const DeckScript = preload("res://scripts/v4/deck_mgr.gd")
+const BDB = preload("res://scripts/v4/ball_db.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -97,6 +98,13 @@ var shot_paths: Array = []
 var show_path := true          # 是否顯示前幾次球路（P 鍵切換）
 var combo_lv := 0              # 目前連擊燃燒階級（10／20／30／50）
 var flame_tick := 0
+# 特殊球種：每關擲出 5 顆球的球種組（基本＋special_slots 顆特殊）
+var loadout: Array = []
+var special_slots := 1
+var oil_marks: Array = []      # 油痕 {p, used, life}
+var web_shots: Array = []      # 蜘蛛絲殘影 {a, b, t}
+var hover_ball := -1           # 游標停在 HUD 球數列上（顯示球種說明）
+var ball_tip_pos := Vector2(-1, -1)
 
 
 func _ready() -> void:
@@ -138,12 +146,38 @@ func _start_level() -> void:
 	board.reset()
 	shot_paths.clear()
 	combo_lv = 0
+	oil_marks.clear()
+	web_shots.clear()
+	# 路障先撒（會佔中層格線），接著的起始釘會避開它們
+	board.seed_obstacles(mini(9, 5 + level), 4200 + level * 31)
 	_seed_base_pegs()
+	loadout = _roll_loadout()
 	target = roundf(TARGET_BASE * pow(TARGET_GROW, float(level - 1)))
 	level_score = 0.0
 	ball_index = 0
 	ball_scores.clear()
 	_begin_ball()
+
+
+# 每關的球種組：5 顆球，其中 special_slots 顆是特殊球（其餘基本）
+func _roll_loadout() -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9900 + level * 37 + int(special_slots) * 5
+	var arr: Array = []
+	for i in range(BALLS_PER_LEVEL):
+		arr.append(BDB.BASIC)
+	var n := mini(BALLS_PER_LEVEL, maxi(0, special_slots))
+	for i in range(n):
+		var id: String = String(BDB.SPECIALS[rng.randi_range(0, BDB.SPECIALS.size() - 1)])
+		var slot := rng.randi_range(0, BALLS_PER_LEVEL - 1)
+		arr[slot] = id
+	return arr
+
+
+func cur_ball_type() -> String:
+	if ball_index >= 0 and ball_index < loadout.size():
+		return String(loadout[ball_index])
+	return BDB.BASIC
 
 
 func _seed_base_pegs() -> void:
@@ -158,6 +192,8 @@ func _seed_base_pegs() -> void:
 		var cx := rng.randi_range(0, G.COLS - 1)
 		var cy := rng.randi_range(5, 14)
 		if board.blocked_cell(cx, cy):
+			continue
+		if board.ob_cells.has(Vector2i(cx, cy)):
 			continue
 		var ok := true
 		for q in placed:
@@ -179,8 +215,9 @@ func _begin_ball() -> void:
 	combo_lv = 0
 	state = "build"
 	state_t = 0.0
-	message = "第 %d 關　第 %d/%d 顆球　本球可放 %d 個零件" % [
-		level, ball_index + 1, BALLS_PER_LEVEL, PLACE_PER_BALL]
+	message = "第 %d 關　第 %d/%d 顆球｜%s　本球可放 %d 個零件" % [
+		level, ball_index + 1, BALLS_PER_LEVEL,
+		String(BDB.def(cur_ball_type()).get("name", "基本珠")), PLACE_PER_BALL]
 	message_t = 3.4
 	queue_redraw()
 
@@ -223,13 +260,18 @@ func fire() -> void:
 # 這樣力道只影響進場速度，不會出現球在通道裡亂彈卡住。
 func _launch(power: float) -> void:
 	power = clampf(power, 0.0, 1.0)
-	var ball = balls.spawn(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2.ZERO)
+	var btype := cur_ball_type()
+	var ball = balls.spawn(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2.ZERO,
+		BDB.tint(btype), 0, {}, btype)
 	state = "flying"
 	state_t = 0.0
 	pull_drag = false
 	_add_shake(SHAKE_FIRE * (0.45 + 0.55 * power))
 	if ball == null:
 		return
+	if BDB.eff(btype) == "spider":
+		message = "蜘蛛珠：飛行中點一下盤面，射蜘蛛絲拉一次"
+		message_t = 2.6
 	ball.freeze = true
 	var pth: Array = [Vector2(G.RAIL_CH_X, G.LAUNCH_Y)]
 	if power < 0.3:
@@ -284,7 +326,7 @@ func _open_reward() -> void:
 	state = "reward"
 	state_t = 0.0
 	reward_opts.clear()
-	var pool := ["part", "part", "mult", "hand", "remove"]
+	var pool := ["part", "part", "mult", "hand", "remove", "ball"]
 	for i in range(pool.size() - 1, 0, -1):
 		var j := randi() % (i + 1)
 		var tmp = pool[i]
@@ -308,6 +350,13 @@ func _open_reward() -> void:
 			"remove":
 				reward_opts.append({"kind": "remove", "id": "", "name": "牌庫瘦身",
 					"desc": "永久移除牌庫裡 1 張普通零件，之後更容易抽到核心零件"})
+			"ball":
+				var nm := "球種擴充"
+				var ds := "之後每關多 1 顆特殊球（目前每關 %d 顆，最多 4）" % special_slots
+				if special_slots >= 4:
+					nm = "特殊球庫"
+					ds = "特殊球已滿 4 顆：改為每關再多 1 顆特殊球機會（＋1 顆）"
+				reward_opts.append({"kind": "ball", "id": "", "name": nm, "desc": ds})
 	queue_redraw()
 
 
@@ -325,6 +374,8 @@ func _take_reward(i: int) -> void:
 			pass  # 手牌數量先固定 8（第一階段避免破壞抽牌節奏）
 		"remove":
 			_remove_common_card()
+		"ball":
+			special_slots = mini(4, special_slots + 1)
 	if level >= LEVELS:
 		state = "clear"
 		state_t = 0.0
@@ -350,6 +401,7 @@ func _process(delta: float) -> void:
 	_update_shake(delta)
 	_update_fx(delta)
 	_update_floaters(delta)
+	_update_special(delta)
 	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
 	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0:
 		_refill_hand()
@@ -373,6 +425,25 @@ func _process(delta: float) -> void:
 	queue_redraw()
 	if overlay != null:
 		overlay.queue_redraw()
+
+
+func _update_special(delta: float) -> void:
+	# 油痕：用掉或超時就淡出移除
+	var i := oil_marks.size() - 1
+	while i >= 0:
+		var m: Dictionary = oil_marks[i]
+		m["life"] = float(m["life"]) - delta
+		if bool(m.get("used", false)) or float(m["life"]) <= 0.0:
+			oil_marks.remove_at(i)
+		i -= 1
+	# 蜘蛛絲殘影
+	var j := web_shots.size() - 1
+	while j >= 0:
+		var w: Dictionary = web_shots[j]
+		w["t"] = float(w["t"]) - delta
+		if float(w["t"]) <= 0.0:
+			web_shots.remove_at(j)
+		j -= 1
 
 
 func _update_floaters(delta: float) -> void:
@@ -553,6 +624,46 @@ func on_ball_nudge(ball: RigidBody2D) -> void:
 	_add_fx(ball.position, Vector2.ZERO, 0.3, C_MAGENTA, 16.0, "ring")
 
 
+# =====================================================================
+# 特殊球種的表現：油膩珠滴油、刀珠削路障、蜘蛛絲
+# =====================================================================
+func add_oil(pos: Vector2) -> void:
+	oil_marks.append({"p": pos, "used": false, "life": 26.0})
+	if oil_marks.size() > 160:
+		oil_marks.remove_at(0)
+
+
+func on_oil_hit(ball: RigidBody2D, at: Vector2) -> void:
+	_add_fx(at, Vector2.ZERO, 0.3, Color("#ffd45e"), 16.0, "pop")
+	_add_float(at + Vector2(0, -8), "油滑", Color("#ffd45e"), 12)
+
+
+func on_obstacle_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
+	_add_fx(ctr, Vector2.ZERO, 0.24, Color("#ffb27a"), 12.0, "pop")
+	for i in 2:
+		_add_fx(ctr, Vector2(randf_range(-56, 56), randf_range(-56, 26)), 0.2, Color("#ffd0a0"), 3.0, "spark")
+	_add_shake(SHAKE_HIT * 0.35)
+	if destroyed:
+		ball.set_meta("raw", float(ball.get_meta("raw")) + 55.0)
+		score.add_combo(2)
+		_add_float(ctr + Vector2(0, -10), "路障擊破 +55", C_WARM, 15)
+		_add_fx(ctr, Vector2.ZERO, 0.55, C_WARM, 44.0, "ring")
+		for i in 8:
+			_add_fx(ctr, Vector2(randf_range(-120, 120), randf_range(-140, 40)), 0.55,
+				Color("#ffbe7a"), 6.0, "spark")
+		_add_shake(SHAKE_BIG)
+	elif hp <= 4:
+		_add_float(ctr + Vector2(0, -8), "路障 %d" % hp, C_MAGENTA.lightened(0.2), 12)
+
+
+func on_web_shot(from: Vector2, to: Vector2) -> void:
+	web_shots.append({"a": from, "b": to, "t": 0.75})
+	if web_shots.size() > 2:
+		web_shots.remove_at(0)
+	_add_fx(from, Vector2.ZERO, 0.4, Color("#c9a6ff"), 26.0, "ring")
+	_add_float(from + Vector2(0, -14), "蜘蛛絲！", Color("#c9a6ff"), 14)
+
+
 # 力道不足：球滾回拉把（ball_mgr 已把它移除）→ 回到擺盤階段重拉，不算一顆球
 func on_ball_returned() -> void:
 	state = "build"
@@ -647,14 +758,20 @@ func _plunger_rect() -> Rect2:
 func _update_hover(pos: Vector2) -> void:
 	var hp := -1
 	var hc := -1
+	var hb := -1
 	if state == "build":
 		if drag_idx < 0 and move_idx < 0:
 			hp = _part_at(pos)
 			if hp < 0:
 				hc = _hand_at(pos)
-	if hp != hover_idx or hc != hover_card:
+	if state != "select" and pos.y >= 84.0 and pos.y <= 114.0:
+		for i in range(loadout.size()):
+			if absf(pos.x - (252.0 + float(i) * 22.0)) <= 10.0:
+				hb = i
+	if hp != hover_idx or hc != hover_card or hb != hover_ball:
 		hover_idx = hp
 		hover_card = hc
+		hover_ball = hb
 		queue_redraw()
 		if overlay != null:
 			overlay.queue_redraw()
@@ -673,6 +790,11 @@ func _on_press(pos: Vector2) -> void:
 				_take_reward(i)
 				return
 		return
+	if state == "flying" and pos.x >= G.FX0 - 12.0 and pos.x <= G.FX1 + 12.0 \
+			and pos.y >= G.FY0 - 12.0 and pos.y <= G.LAND_Y:
+		if balls.web_pull(pos):
+			_add_fx(pos, Vector2.ZERO, 0.5, Color("#c9a6ff"), 34.0, "ring")
+			return
 	if state != "build":
 		return
 	if BTN_MAIN.has_point(pos):
@@ -932,7 +1054,9 @@ func _draw() -> void:
 	_draw_field()
 	_draw_prev_paths(font)
 	if state != "select":
+		_draw_oil()
 		_draw_parts(font)
+		_draw_obstacles(font)
 		_draw_landing(font)
 		_draw_hud(font)
 		_draw_hand(font)
@@ -998,6 +1122,55 @@ func _draw_field() -> void:
 	draw_string(font, Vector2(G.FX0 + 6, G.FY0 + 16), "上層・輔助", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#8fc4ff"))
 	draw_string(font, Vector2(G.FX0 + 6, y_top + 14), "中層・碰撞", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#ffd98a"))
 	draw_string(font, Vector2(G.FX0 + 6, y_mid + 14), "下層・經過", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#8ff0d6"))
+
+
+func _draw_obstacles(font: Font) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for ob in board.obstacles:
+		if not bool(ob.get("alive", false)):
+			continue
+		var ctr: Vector2 = board.center_of_ob(int(ob["idx"]))
+		var s := G.CELL * 0.86
+		var r := Rect2(ctr.x - s * 0.5, ctr.y - s * 0.5, s, s)
+		draw_rect(r, Color("#4a3320"), true)
+		draw_rect(r, Color("#c88a4a"), false, 2.0)
+		# 木板縫
+		draw_line(Vector2(r.position.x + 4, ctr.y - s * 0.16), Vector2(r.end.x - 4, ctr.y - s * 0.16),
+			Color(0, 0, 0, 0.35), 1.5)
+		draw_line(Vector2(r.position.x + 4, ctr.y + s * 0.18), Vector2(r.end.x - 4, ctr.y + s * 0.18),
+			Color(0, 0, 0, 0.35), 1.5)
+		# 耐久條
+		var hp := float(int(ob["hp"])) / float(int(ob["hp_max"]))
+		var bar := Rect2(r.position.x + 2, r.end.y - 5, (s - 4) * hp, 3)
+		var bar_col: Color = Color("#ff6a5a") if hp < 0.4 else Color("#ffc857")
+		draw_rect(bar, bar_col, true)
+		if hp <= 0.4:
+			draw_rect(r.grow(1.5), Color(1, 0.3, 0.25, 0.25 + 0.2 * sin(t * 9.0)), false, 2.0)
+		draw_string(font, ctr + Vector2(-4, 4), "障", HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
+			Color(1, 0.92, 0.8, 0.75))
+
+
+func _draw_oil() -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for m in oil_marks:
+		var p: Vector2 = m["p"]
+		if bool(m.get("used", false)):
+			continue
+		var a := 0.34 + 0.10 * sin(t * 2.4 + p.x * 0.05)
+		draw_circle(p, 21.0, Color(1.0, 0.84, 0.30, a * 0.32))
+		draw_circle(p, 15.0, Color(0.98, 0.80, 0.26, a))
+		draw_circle(p + Vector2(-4, -4), 5.0, Color(1.0, 0.97, 0.72, 0.75))
+		draw_arc(p, 15.0, 0.0, TAU, 16, Color(1.0, 0.88, 0.40, 0.65), 1.6)
+	# 蜘蛛絲殘影
+	for w in web_shots:
+		var f := clampf(float(w["t"]) / 0.75, 0.0, 1.0)
+		var col := Color(0.85, 0.72, 1.0, 0.9 * f)
+		var a2: Vector2 = w["a"]
+		var b2: Vector2 = w["b"]
+		draw_line(a2, b2, Color(0.72, 0.58, 1.0, 0.30 * f), 7.0)
+		draw_line(a2, b2, col, 2.2)
+		draw_line(b2 + Vector2(-8, -8) * f, b2 + Vector2(8, 8) * f, col, 1.8)
+		draw_line(b2 + Vector2(8, -8) * f, b2 + Vector2(-8, 8) * f, col, 1.8)
 
 
 func _draw_parts(font: Font) -> void:
@@ -1420,15 +1593,40 @@ func _draw_hud(font: Font) -> void:
 		var cx := 252.0 + float(i) * 22.0
 		var done := i < ball_index
 		var cur := i == ball_index and state != "levelclear"
-		draw_circle(Vector2(cx, 98), 8.0,
-			C_WARM if done else (Color("#e6eef7") if cur else Color(1, 1, 1, 0.12)))
-		draw_circle(Vector2(cx, 98), 8.0, Color("#9fb6cc"), false, 1)
+		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
+		var bc: Color = BDB.tint(bid)
+		if done:
+			bc = bc.darkened(0.45)
+		draw_circle(Vector2(cx, 98), 9.0, bc)
+		draw_circle(Vector2(cx, 98), 9.0,
+			Color("#e6eef7") if cur else Color(1, 1, 1, 0.18), false, 2.0 if cur else 1.0)
+		if not done:
+			_ctext(font, cx, 101.0, String(BDB.def(bid).get("tag", "")), 10,
+				Color(0.06, 0.08, 0.12, 0.9))
 	var sd: Dictionary = DB.school_def(school)
 	draw_string(font, Vector2(488, 104), String(sd["name"]), HORIZONTAL_ALIGNMENT_RIGHT, 200, 14,
 		sd["color"])
 	if score.combo >= 2:
 		draw_string(font, Vector2(488, 126), "連擊 %d　×%.2f" % [score.combo, score.combo_mul()],
 			HORIZONTAL_ALIGNMENT_RIGHT, 200, 12, C_WARM)
+	if hover_ball >= 0:
+		_draw_ball_tip(font)
+
+
+# 球種說明：滑過 HUD 的球數列就跳出（呼應「游標懸浮零件跳解釋」的做法）
+func _draw_ball_tip(font: Font) -> void:
+	var i := hover_ball
+	var bid := String(loadout[i]) if (i >= 0 and i < loadout.size()) else BDB.BASIC
+	var d: Dictionary = BDB.def(bid)
+	var c: Color = d["color"]
+	var head := "%s（第 %d 顆）" % [String(d["name"]), i + 1]
+	var body := String(d["desc"])
+	var box := Rect2(212.0, 148.0, 520.0, 52.0)
+	draw_rect(box, Color(0.03, 0.05, 0.08, 0.96), true)
+	draw_rect(box, Color(c.r, c.g, c.b, 0.85), false, 2.0)
+	draw_string(font, box.position + Vector2(12.0, 20.0), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c)
+	draw_string(font, box.position + Vector2(12.0, 40.0), body, HORIZONTAL_ALIGNMENT_LEFT, 496, 11,
+		Color(0.86, 0.91, 0.97, 0.92))
 
 
 func _draw_hand(font: Font) -> void:
