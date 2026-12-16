@@ -163,10 +163,9 @@ func _seed_base_pegs() -> void:
 
 
 func _begin_ball() -> void:
-	hand.clear()
-	var drawn: Array = deck.draw(HAND_SIZE)
-	for id in drawn:
-		hand.append({"id": String(id), "placed": false, "part": -1})
+	if not hand.is_empty():
+		_recycle_hand()
+	_refill_hand()
 	score.begin_shot()
 	state = "build"
 	state_t = 0.0
@@ -183,6 +182,16 @@ func _recycle_hand() -> void:
 	for h in hand:
 		deck.discard(String(h["id"]))
 	hand.clear()
+
+
+# 把手牌補到 HAND_SIZE：抽牌堆不夠時，deck.draw() 會先把棄牌堆洗回來再抽
+func _refill_hand() -> void:
+	var need := HAND_SIZE - hand.size()
+	if need <= 0:
+		return
+	var drawn: Array = deck.draw(need)
+	for id in drawn:
+		hand.append({"id": String(id), "placed": false, "part": -1})
 
 
 func fire() -> void:
@@ -331,6 +340,9 @@ func _process(delta: float) -> void:
 	_update_shake(delta)
 	_update_fx(delta)
 	_update_floaters(delta)
+	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
+	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0:
+		_refill_hand()
 	match state:
 		"aim":
 			if pull_auto:
@@ -446,7 +458,10 @@ func on_ball_returned() -> void:
 	state = "build"
 	state_t = 0.0
 	pull_drag = false
-	message = "力道不足，球滾回拉把——往下拉多一點再放"
+	# 力道不足退回來時，手牌已在發射前收進棄牌堆，這裡要重新補滿
+	# （抽牌堆空了就從棄牌堆洗回來），否則會變成空手無法擺盤
+	_refill_hand()
+	message = "力道不足，球滾回拉把——往下拉多一點再放（不消耗這顆球）"
 	message_t = 2.6
 	_add_float(Vector2(G.RAIL_CH_X, G.LAUNCH_Y - 40.0), "力道不足", C_MAGENTA, 14)
 	queue_redraw()
@@ -627,6 +642,8 @@ func _on_right_click(pos: Vector2) -> void:
 		if not bool(hand[hi]["placed"]):
 			deck.discard(String(hand[hi]["id"]))
 			hand.remove_at(hi)
+			# 丟一張就補一張（抽牌堆空了會自動從棄牌堆洗回來），手牌永遠維持滿版
+			_refill_hand()
 			_add_float(pos, "丟棄", C_MAGENTA, 13)
 			queue_redraw()
 		return
