@@ -40,6 +40,12 @@ func _ready() -> void:
 	game.board.place("peg", 10, 9, 0, -1)
 	game.board.place("peg_big", 12, 9, 0, -1)
 
+	# 三角形零件（新增）
+	game.board.place("wedge", 1, 13, 0, -1)
+	game.board.place("wedge", 5, 13, 90, -1)
+	game.board.place("pyramid", 9, 13, 0, -1)
+	game.board.place("pyramid", 12, 13, 0, -1)
+
 	# 下層・洞口
 	game.board.place("hole_1", 0, 16, 0, -1)
 	game.board.place("hole_chain", 3, 16, 0, -1)

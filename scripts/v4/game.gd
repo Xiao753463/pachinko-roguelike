@@ -16,8 +16,8 @@ const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
 const HAND_SIZE := 8
 const LEVELS := 6
-const TARGET_BASE := 1600.0
-const TARGET_GROW := 1.15
+const TARGET_BASE := 1400.0
+const TARGET_GROW := 1.14
 
 const C_BG := Color("#070a10")
 const C_CAB := Color("#111825")
@@ -76,6 +76,12 @@ var move_rot := 0
 var move_origin := Vector2i(-1, -1)
 
 var aim_t := 0.0
+var pull := 0.0          # 拉把拉伸量 0..1（力道）
+var pull_auto := true    # true = 程式自動拉到底（鍵盤／按鈕／測試）
+var pull_drag := false   # true = 玩家正在拖曳拉把
+var hover_idx := -1
+var hover_card := -1
+var tip_pos := Vector2(-1, -1)   # 截圖測試用：指定說明視窗的游標位置
 var state_t := 0.0
 var message := ""
 var message_t := 0.0
@@ -133,14 +139,27 @@ func _start_level() -> void:
 
 
 func _seed_base_pegs() -> void:
-	# 起始釘子林（疏的棋盤式交錯）：留白多、球路會自己找縫，
-	# 玩家把零件蓋上去時，被蓋到的釘子會自動讓位。
-	# 疏的棋盤式交錯：每列 5 顆、列距 2 格，交錯錯開半格，順便顧到最左/最右兩列（避免球貼牆滑落）
-	for cy in range(5, 15, 2):
-		var x0 := 2 if (cy % 4) == 1 else 0
-		for cx in range(x0, G.COLS, 3):
-			if not board.blocked_cell(cx, cy):
-				board.place_seed("peg", cx, cy)
+	# 起始只給 10 顆釘子：隨機分布、彼此至少隔一格，其餘全靠玩家自己蓋。
+	# 用關卡當亂數種子，同一關重跑時位置不變（方便測試重現）。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7100 + level * 13
+	var placed: Array = []
+	var tries := 0
+	while placed.size() < 10 and tries < 600:
+		tries += 1
+		var cx := rng.randi_range(0, G.COLS - 1)
+		var cy := rng.randi_range(5, 14)
+		if board.blocked_cell(cx, cy):
+			continue
+		var ok := true
+		for q in placed:
+			if absi(int(q.x) - cx) + absi(int(q.y) - cy) < 2:
+				ok = false
+				break
+		if not ok:
+			continue
+		placed.append(Vector2i(cx, cy))
+		board.place_seed("peg", cx, cy)
 
 
 func _begin_ball() -> void:
@@ -172,16 +191,45 @@ func fire() -> void:
 	_recycle_hand()
 	state = "aim"
 	aim_t = 0.0
+	pull = 0.0
+	pull_auto = true
+	pull_drag = false
 	state_t = 0.0
-	message = "發射！"
+	message = "拉把蓄力…"
 	message_t = 1.0
 
 
-func _launch() -> void:
-	balls.spawn(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2(0.0, -G.LAUNCH_SPEED))
+# 依拉把力道發射：power 0（最輕）～1（拉到底）
+# 球在軌道上是被「導引」著跑的（不靠通道裡的物理碰撞），到弧線出口才交給物理，
+# 這樣力道只影響進場速度，不會出現球在通道裡亂彈卡住。
+func _launch(power: float) -> void:
+	power = clampf(power, 0.0, 1.0)
+	var ball = balls.spawn(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2.ZERO)
 	state = "flying"
 	state_t = 0.0
-	_add_shake(SHAKE_FIRE)
+	pull_drag = false
+	_add_shake(SHAKE_FIRE * (0.45 + 0.55 * power))
+	if ball == null:
+		return
+	ball.freeze = true
+	var pth: Array = [Vector2(G.RAIL_CH_X, G.LAUNCH_Y)]
+	if power < 0.3:
+		# 力道不足：推到一半就滑回來，球滾回拉把重拉（不算一顆球）
+		pth.append(Vector2(G.RAIL_CH_X, G.LAUNCH_Y - 470.0 * (power / 0.3)))
+		ball.set_meta("gret", true)
+		ball.set_meta("gvel", Vector2(0, 160))
+	else:
+		pth.append(Vector2(G.RAIL_CH_X, G.ARC_CY + 6.0))
+		var rr := G.RAIL_CH_X - G.ARC_CX
+		var steps := 16
+		for i in range(1, steps + 1):
+			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
+			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
+		ball.set_meta("gret", false)
+		ball.set_meta("gvel", Vector2(-1.0, 0.10).normalized() * (640.0 + 620.0 * power))
+	ball.set_meta("gpath", pth)
+	ball.set_meta("gi", 0)
+	ball.set_meta("gspeed", 2400.0)
 
 
 func _after_shot() -> void:
@@ -285,9 +333,11 @@ func _process(delta: float) -> void:
 	_update_floaters(delta)
 	match state:
 		"aim":
-			aim_t += delta
-			if aim_t > 0.38:
-				_launch()
+			if pull_auto:
+				aim_t += delta
+				pull = clampf(aim_t / 0.22, 0.0, 1.0)
+				if aim_t >= 0.22:
+					_launch(1.0)
 		"flying":
 			if balls.alive_count() == 0:
 				state = "settle"
@@ -391,6 +441,17 @@ func on_ball_nudge(ball: RigidBody2D) -> void:
 	_add_fx(ball.position, Vector2.ZERO, 0.3, C_MAGENTA, 16.0, "ring")
 
 
+# 力道不足：球滾回拉把（ball_mgr 已把它移除）→ 回到擺盤階段重拉，不算一顆球
+func on_ball_returned() -> void:
+	state = "build"
+	state_t = 0.0
+	pull_drag = false
+	message = "力道不足，球滾回拉把——往下拉多一點再放"
+	message_t = 2.6
+	_add_float(Vector2(G.RAIL_CH_X, G.LAUNCH_Y - 40.0), "力道不足", C_MAGENTA, 14)
+	queue_redraw()
+
+
 func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float) -> void:
 	var col := C_NEON
 	var label := "+%d" % int(total)
@@ -448,7 +509,34 @@ func _unhandled_input(event: InputEvent) -> void:
 			if drag_idx >= 0 or move_idx >= 0:
 				_rotate()
 	elif event is InputEventMouseMotion:
-		_drag_update(get_global_mouse_position())
+		var mpos := get_global_mouse_position()
+		if pull_drag and state == "aim":
+			pull = clampf((mpos.y - G.KNOB_Y) / G.PULL_MAX, 0.0, 1.0)
+			queue_redraw()
+		_drag_update(mpos)
+		_update_hover(mpos)
+
+
+# 拉把的抓取範圍（比旋鈕大一點，比較好抓）
+func _plunger_rect() -> Rect2:
+	return Rect2(G.RAIL_CH_X - 42.0, G.KNOB_Y - 40.0, 84.0, 170.0)
+
+
+# 游標懸浮：找出滑鼠下的零件或手牌，用來跳功能說明
+func _update_hover(pos: Vector2) -> void:
+	var hp := -1
+	var hc := -1
+	if state == "build":
+		if drag_idx < 0 and move_idx < 0:
+			hp = _part_at(pos)
+			if hp < 0:
+				hc = _hand_at(pos)
+	if hp != hover_idx or hc != hover_card:
+		hover_idx = hp
+		hover_card = hc
+		queue_redraw()
+		if overlay != null:
+			overlay.queue_redraw()
 
 
 func _on_press(pos: Vector2) -> void:
@@ -469,6 +557,17 @@ func _on_press(pos: Vector2) -> void:
 	if BTN_MAIN.has_point(pos):
 		fire()
 		return
+	if _plunger_rect().has_point(pos):
+		# 抓拉把：往下拖決定力道，放開才發射
+		state = "aim"
+		aim_t = 0.0
+		pull = 0.0
+		pull_auto = false
+		pull_drag = true
+		message = "往下拉拉把決定力道，放手發射"
+		message_t = 2.2
+		queue_redraw()
+		return
 	var hi := _hand_at(pos)
 	if hi >= 0:
 		if not bool(hand[hi]["placed"]):
@@ -486,6 +585,17 @@ func _on_press(pos: Vector2) -> void:
 
 
 func _on_release(pos: Vector2) -> void:
+	if pull_drag and state == "aim":
+		var p := pull
+		pull_drag = false
+		if p > 0.03:
+			_launch(p)
+		else:
+			state = "build"
+			message = "拉把沒拉開——再抓一次拉把"
+			message_t = 1.8
+		queue_redraw()
+		return
 	if drag_idx >= 0:
 		if drag_valid:
 			var id := String(hand[drag_idx]["id"])
@@ -690,10 +800,10 @@ func _draw() -> void:
 	if state != "select":
 		_draw_parts(font)
 		_draw_landing(font)
-		_draw_rail(font)
 		_draw_hud(font)
 		_draw_hand(font)
 		_draw_status(font)
+		_draw_rail(font)
 
 
 func _draw_cabinet(font: Font) -> void:
@@ -774,6 +884,8 @@ func _draw_parts(font: Font) -> void:
 					_draw_field_part(p, d, t)
 				"rotor":
 					_draw_rotor_part(p, d, i)
+				"tri":
+					_draw_tri(p, d, font)
 				"zone":
 					continue  # 洞口畫在下面的結算帶（_draw_landing）
 				_:
@@ -889,6 +1001,38 @@ func _draw_badge(p: Dictionary, d: Dictionary, font: Font) -> void:
 		draw_arc(ctr, rad + 9.0, 0.0, TAU, 32, C_WARM, 2.0)
 
 
+# 三角形零件：三角斜板（直角三角形）／三角尖（等腰三角），依 rot 轉向
+func _draw_tri(p: Dictionary, d: Dictionary, font: Font) -> void:
+	var r: Rect2 = board.rect_of(p)
+	var c: Color = d["color"]
+	var ctr := r.get_center()
+	var w := r.size.x * 0.5 - 3.0
+	var h := r.size.y * 0.5 - 3.0
+	var base: Array = []
+	if String(d.get("tri", "right")) == "iso":
+		base = [Vector2(0.0, -h), Vector2(w, h), Vector2(-w, h)]
+	else:
+		base = [Vector2(-w, -h), Vector2(w, -h), Vector2(-w, h)]
+	var rot := deg_to_rad(float(int(p["rot"])))
+	var pts := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for q in base:
+		var v := (q as Vector2).rotated(rot)
+		pts.append(ctr + v)
+		inner.append(ctr + v * 0.80)
+	var socket := maxf(w, h) * 1.14
+	draw_circle(ctr, socket, Color("#0e1826"), true)
+	draw_circle(ctr, socket, Color(c.r, c.g, c.b, 0.20), false, 2)
+	draw_circle(ctr, socket - 4.0, Color(c.r, c.g, c.b, 0.06), true)
+	draw_colored_polygon(pts, Color(c.r * 0.45, c.g * 0.45, c.b * 0.5, 0.95))
+	draw_colored_polygon(inner, Color(c.r, c.g, c.b, 0.95))
+	for i in pts.size():
+		draw_line(pts[i], pts[(i + 1) % pts.size()], Color(c.lightened(0.45), 0.85), 2.0)
+	draw_circle(ctr, 5.0, Color(1, 1, 1, 0.45))
+	if float(p["boost"]) > 1.001:
+		draw_arc(ctr, maxf(w, h) * 1.18, 0.0, TAU, 30, C_WARM, 2.0)
+
+
 func _draw_rotor_part(p: Dictionary, d: Dictionary, idx: int) -> void:
 	var ctr: Vector2 = board.center_of(p)
 	var c: Color = d["color"]
@@ -1001,22 +1145,73 @@ func _draw_landing(font: Font) -> void:
 
 func _draw_rail(font: Font) -> void:
 	var rail := Color("#39536e")
-	# 側邊發射通道的底板，讓發射器和主要盤面視覺上分開
-	draw_rect(Rect2(G.FX1 + 1.0, G.ARC_CY + 6.0, 44.0, 900.0 - G.ARC_CY), Color("#0b1220"), true)
-	draw_rect(Rect2(G.FX1 + 1.0, G.ARC_CY + 6.0, 44.0, 900.0 - G.ARC_CY), Color("#22303f"), false, 1)
-	draw_line(Vector2(G.ARC_CX + G.RAIL_R_IN, 902.0), Vector2(G.ARC_CX + G.RAIL_R_IN, G.ARC_CY), rail, 4)
-	draw_line(Vector2(G.ARC_CX + G.RAIL_R_OUT, 906.0), Vector2(G.ARC_CX + G.RAIL_R_OUT, G.ARC_CY), rail, 4)
-	draw_arc(Vector2(G.ARC_CX, G.ARC_CY), G.RAIL_R_IN, -deg_to_rad(G.ARC_DEG), 0.0, 24, rail, 4)
-	draw_arc(Vector2(G.ARC_CX, G.ARC_CY), G.RAIL_R_OUT, -deg_to_rad(G.ARC_DEG), 0.0, 24, rail, 4)
+	# 側邊發射通道的底板（軌道加高到圓弧高度，球從更高處落下）
+	var mid := (G.RAIL_R_IN + G.RAIL_R_OUT) * 0.5
+	var band := G.RAIL_R_OUT - G.RAIL_R_IN
+	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
+	var a0 := -deg_to_rad(G.ARC_DEG)
+	# 底座（整條通道＋圓弧一起鋪，看得出是一條從高處落下的軌道）
+	var band_pts := PackedVector2Array()
+	var seg := 26
+	for i in seg + 1:
+		var a1 := a0 + (0.0 - a0) * float(i) / float(seg)
+		band_pts.append(ctr + Vector2(cos(a1), sin(a1)) * (G.RAIL_R_IN + 1.0))
+	for i in range(seg, -1, -1):
+		var a2 := a0 + (0.0 - a0) * float(i) / float(seg)
+		band_pts.append(ctr + Vector2(cos(a2), sin(a2)) * (G.RAIL_R_OUT - 1.0))
+	draw_colored_polygon(band_pts, Color("#101d2a"))
+	draw_rect(Rect2(ctr.x + G.RAIL_R_IN, G.ARC_CY - 2.0, band, 904.0 - G.ARC_CY),
+		Color("#101d2a"), true)
+	var steps_arc := 14
+	var prev_o := ctr + Vector2(cos(a0), sin(a0)) * (G.RAIL_R_OUT - 1.0)
+	var prev_i := ctr + Vector2(cos(a0), sin(a0)) * (G.RAIL_R_IN + 1.0)
+	for i in range(1, steps_arc + 1):
+		var aa := a0 + (0.0 - a0) * float(i) / float(steps_arc)
+		var po := ctr + Vector2(cos(aa), sin(aa)) * (G.RAIL_R_OUT - 1.0)
+		var pi2 := ctr + Vector2(cos(aa), sin(aa)) * (G.RAIL_R_IN + 1.0)
+		draw_line(prev_o, po, Color("#33465c"), 3.0)
+		draw_line(prev_i, pi2, Color("#33465c"), 3.0)
+		prev_o = po
+		prev_i = pi2
+	draw_line(Vector2(ctr.x + G.RAIL_R_IN, 904.0), Vector2(ctr.x + G.RAIL_R_IN, G.ARC_CY), rail, 4)
+	draw_line(Vector2(ctr.x + G.RAIL_R_OUT, 906.0), Vector2(ctr.x + G.RAIL_R_OUT, G.ARC_CY), rail, 4)
+	draw_arc(ctr, G.RAIL_R_IN, a0, 0.0, 32, rail, 4)
+	draw_arc(ctr, G.RAIL_R_OUT, a0, 0.0, 32, rail, 4)
+	# 通道內側的導軌亮線
+	draw_line(Vector2(ctr.x + mid - 8.0, 890.0), Vector2(ctr.x + mid - 8.0, G.ARC_CY + 4.0),
+		Color("#1b2a3a"), 1)
+	draw_line(Vector2(ctr.x + mid + 8.0, 890.0), Vector2(ctr.x + mid + 8.0, G.ARC_CY + 4.0),
+		Color("#2f4358"), 1)
 	var ang := -deg_to_rad(G.ARC_DEG)
 	draw_arc(Vector2(G.ARC_CX, G.ARC_CY), G.RAIL_R_OUT, ang - 0.16, ang + 0.04, 8, C_NEON, 3)
-	draw_rect(Rect2(G.RAIL_CH_X - 16.0, 878.0, 32.0, 24.0), Color("#243040"), true)
-	draw_rect(Rect2(G.RAIL_CH_X - 16.0, 878.0, 32.0, 24.0), Color("#6d8299"), false, 2)
-	var plunger := 0.0
+	# 彈簧：跟著拉把往下壓縮
+	var ky := G.KNOB_Y + (pull * G.PULL_MAX if state == "aim" else 0.0)
+	var y := ky + 14.0
+	while y < 898.0:
+		draw_line(Vector2(G.RAIL_CH_X - 9.0, y), Vector2(G.RAIL_CH_X + 9.0, y + 6.0), Color("#6d8299"), 3)
+		draw_line(Vector2(G.RAIL_CH_X + 9.0, y + 6.0), Vector2(G.RAIL_CH_X - 9.0, y + 12.0), Color("#6d8299"), 3)
+		y += 12.0
+	# 拉把旋鈕
+	var knob := Color("#9fb6cc")
 	if state == "aim":
-		plunger = clampf(aim_t / 0.38, 0.0, 1.0)
-	draw_circle(Vector2(G.RAIL_CH_X, 872.0 - plunger * 8.0), 7.0, Color("#9fb6cc"))
-	_ctext(font, G.RAIL_CH_X, 862.0, "發射", 9, C_DIMMER)
+		knob = Color("#ffd166").lerp(Color("#ff5f5f"), clampf(pull, 0.0, 1.0))
+	draw_circle(Vector2(G.RAIL_CH_X, ky), 14.0, Color("#0b1220"))
+	draw_circle(Vector2(G.RAIL_CH_X, ky), 12.0, knob)
+	draw_circle(Vector2(G.RAIL_CH_X - 3.0, ky - 3.0), 4.0, Color(1, 1, 1, 0.55))
+	draw_arc(Vector2(G.RAIL_CH_X, ky), 15.0, 0.0, TAU, 20,
+		Color(knob.r, knob.g, knob.b, 0.7 if state == "aim" else 0.25), 1.5)
+	# 力道錶（拉把旁邊）
+	if state == "aim":
+		var gx := G.ARC_CX + G.RAIL_R_IN + 5.0
+		draw_rect(Rect2(gx, 766.0, 7.0, 96.0), Color("#0b1220"), true)
+		draw_rect(Rect2(gx, 766.0, 7.0, 96.0), Color("#33465c"), false, 1)
+		var h := 94.0 * clampf(pull, 0.0, 1.0)
+		var pc := Color("#56d99a").lerp(Color("#ff5f5f"), clampf(pull, 0.0, 1.0))
+		draw_rect(Rect2(gx + 1.0, 860.0 - h, 5.0, h), pc, true)
+		_ctext(font, gx + 3.5, 758.0, "%d" % int(round(pull * 100.0)), 10, pc)
+	else:
+		draw_circle(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.55, Color("#dbe7f5"))
+	_ctext(font, G.RAIL_CH_X, 946.0, "拉把", 9, C_DIMMER)
 
 
 func _draw_hud(font: Font) -> void:
@@ -1092,9 +1287,15 @@ func _draw_hand(font: Font) -> void:
 					var a := float(k) * PI / 3.0
 					draw_line(ctr - Vector2(cos(a), sin(a)) * 13.0, ctr + Vector2(cos(a), sin(a)) * 13.0, c, 3.0)
 				draw_circle(ctr, 3.5, Color("#ffd166"))
+			"tri":
+				var tri := PackedVector2Array([ctr + Vector2(-14, 10), ctr + Vector2(14, 10), ctr + Vector2(-14, -10)])
+				if String(d.get("tri", "right")) == "iso":
+					tri = PackedVector2Array([ctr + Vector2(0, -12), ctr + Vector2(14, 10), ctr + Vector2(-14, 10)])
+				draw_colored_polygon(tri, c)
+				draw_circle(ctr, 3.0, Color(1, 1, 1, 0.6))
 			_:
-				draw_circle(ctr, 8.0, c)
-				draw_circle(ctr + Vector2(-3, -3), 3.0, Color(1, 1, 1, 0.7))
+				draw_circle(ctr, 10.0, c)
+				draw_circle(ctr + Vector2(-3, -3), 4.0, Color(1, 1, 1, 0.7))
 		draw_string(font, Vector2(r.position.x + 3.0, r.position.y + 12.0), DB.LAYER_SHORT[layer],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(DB.LAYER_COLOR[layer], 0.9))
 		var nm := String(d["name"])
@@ -1175,8 +1376,82 @@ func paint_overlay(ci: CanvasItem) -> void:
 		_draw_over(ci, font)
 	elif state == "clear":
 		_draw_allclear(ci, font)
+	_draw_tooltip(ci, font)
 	if debug:
 		_draw_debug(ci, font)
+
+
+# 游標懸浮說明：滑到盤面上的零件（或手牌）就跳出功能視窗
+func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
+	var id := ""
+	if hover_idx >= 0 and hover_idx < board.parts.size() and board.alive(board.parts[hover_idx]):
+		id = String(board.parts[hover_idx]["id"])
+	elif hover_card >= 0 and hover_card < hand.size():
+		id = String(hand[hover_card]["id"])
+	if id == "":
+		return
+	var d: Dictionary = DB.def(id)
+	var desc := String(d["desc"])
+	var box_w := 272.0
+	var lines := _count_lines(font, desc, box_w - 28.0, 12)
+	var box_h := 62.0 + float(lines) * 16.0
+	var mpos := get_global_mouse_position()
+	if tip_pos.x >= 0.0:
+		mpos = tip_pos
+	var x := clampf(mpos.x + 18.0, 8.0, G.VIEW_W - box_w - 8.0)
+	var y := clampf(mpos.y - box_h - 16.0, 8.0, G.VIEW_H - box_h - 8.0)
+	if y < 8.0:
+		y = 8.0
+	var r := Rect2(x, y, box_w, box_h)
+	var c: Color = d["color"]
+	ci.draw_rect(Rect2(r.position + Vector2(3, 4), r.size), Color(0, 0, 0, 0.35), true)
+	ci.draw_rect(r, Color(0.04, 0.07, 0.11, 0.97), true)
+	ci.draw_rect(r, Color(c.r, c.g, c.b, 0.85), false, 2)
+	ci.draw_rect(Rect2(r.position.x, r.position.y, 4.0, r.size.y), Color(c.r, c.g, c.b, 0.95), true)
+	ci.draw_string(font, r.position + Vector2(14, 20), String(d["name"]),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+	var sub := "%s・%s" % [DB.LAYER_NAME[int(d["layer"])], _shape_name(String(d["shape"]), d)]
+	var stat := "+%d 分" % int(d["pts"])
+	if String(d["eff"]) == "pocket":
+		stat = "+%d 分　總分 ×%.1f" % [int(d["pts"]), float(d.get("pocket_mult", 1.0))]
+	elif String(d["shape"]) == "field":
+		stat = "場效果"
+	ci.draw_string(font, r.position + Vector2(14, 40), "%s　%s" % [sub, stat],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(c.lightened(0.35)))
+	_wrap_ci(ci, font, desc, Rect2(r.position.x + 14.0, r.position.y + 46.0, r.size.x - 28.0, r.size.y - 50.0),
+		12, C_TEXT)
+
+
+func _count_lines(font: Font, text: String, width: float, size: int) -> int:
+	var n := 1
+	var line := ""
+	for ch in text:
+		var probe := line + ch
+		if font.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
+			n += 1
+			line = ch
+		else:
+			line = probe
+	return n
+
+
+func _shape_name(shape: String, d: Dictionary) -> String:
+	match shape:
+		"circle":
+			return "圓釘"
+		"bar":
+			return "長桿"
+		"badge":
+			return "大徽章"
+		"rotor":
+			return "旋轉長桿"
+		"field":
+			return "場零件"
+		"zone":
+			return "洞口"
+		"tri":
+			return "等腰三角" if String(d.get("tri", "right")) == "iso" else "直角三角形"
+	return "零件"
 
 
 func _draw_ghost(ci: CanvasItem, font: Font) -> void:
@@ -1210,6 +1485,14 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 			for k in 4:
 				var a := float(k) * PI / 2.0
 				ci.draw_line(ctr, ctr + Vector2(cos(a), sin(a)) * minf(r.size.x, r.size.y) * 0.6, dc, 4.0)
+		"tri":
+			var half := r.size * 0.5 - Vector2(3, 3)
+			var tri := PackedVector2Array([ctr + Vector2(-half.x, half.y), ctr + Vector2(half.x, half.y),
+				ctr + Vector2(-half.x, -half.y)])
+			if String(d.get("tri", "right")) == "iso":
+				tri = PackedVector2Array([ctr + Vector2(0, -half.y), ctr + Vector2(half.x, half.y),
+					ctr + Vector2(-half.x, half.y)])
+			ci.draw_colored_polygon(tri, Color(dc.r, dc.g, dc.b, 0.55))
 		_:
 			ci.draw_circle(ctr, 8.0, dc)
 	ci.draw_string(font, Vector2(r.position.x + 2.0, r.position.y - 4.0),

@@ -239,6 +239,11 @@ func _spawn_body(idx: int) -> void:
 		cap.height = _bar_len(p, cap.radius)
 		cs2.shape = cap
 		cs2.rotation = _bar_rot(p)
+	elif shape == "tri":
+		var poly := ConvexPolygonShape2D.new()
+		var pts := _tri_points(p, d)
+		poly.points = pts
+		cs2.shape = poly
 	else:
 		var circle := CircleShape2D.new()
 		circle.radius = float(d["r"])
@@ -259,6 +264,25 @@ func _bar_len(p: Dictionary, radius: float) -> float:
 
 func _bar_rot(p: Dictionary) -> float:
 	return 0.0 if int(p["ch"]) >= int(p["cw"]) else PI * 0.5
+
+
+# 三角形零件的碰撞多邊形（相對於零件中心，已依 rot 轉好）
+#   right：直角三角形（直角在左上，斜邊往右下）——把球集中往一個方向帶
+#   iso  ：等腰三角形（尖點朝上）——把球分向兩側
+func _tri_points(p: Dictionary, d: Dictionary) -> PackedVector2Array:
+	var w := float(int(p["cw"])) * G.CELL * 0.5 - 2.0
+	var h := float(int(p["ch"])) * G.CELL * 0.5 - 2.0
+	var kind := String(d.get("tri", "right"))
+	var pts: Array = []
+	if kind == "iso":
+		pts = [Vector2(0.0, -h), Vector2(w, h), Vector2(-w, h)]
+	else:
+		pts = [Vector2(-w, -h), Vector2(w, -h), Vector2(-w, h)]
+	var rot := deg_to_rad(float(int(p["rot"])))
+	var out := PackedVector2Array()
+	for q in pts:
+		out.append((q as Vector2).rotated(rot))
+	return out
 
 
 func _physics_process(delta: float) -> void:
@@ -335,25 +359,25 @@ func _build_frame() -> void:
 		Vector2(G.RAIL_CH_X + 20.0, G.FY0 - 2.0), 4.0, 0.30)                       # 天花板
 	_wall(Vector2(G.FX0 - 2.0, (G.FY0 + G.LAND_Y) * 0.5),
 		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, 0.40)                                  # 左牆
-	_wall(Vector2(G.FX1 + 2.0, (380.0 + G.LAND_Y) * 0.5),
-		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, 0.40)                                  # 右牆（留在弧線出口以下）
+	_wall(Vector2(G.FX1 + 2.0, (G.FY0 - 10.0 + G.LAND_Y) * 0.5),
+		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, 0.40)                                  # 右牆（軌道加高後整段補滿）
 	# 右上角導流板：分段做出來，避免膠囊兩端過長伸進發射軌道
 	var gp := [Vector2(G.FX1 - 3.0, 418.0), Vector2(G.FX1 - 25.0, 470.0),
 		Vector2(G.FX1 - 53.0, 510.0), Vector2(G.FX1 - 69.0, 540.0)]
 	for i in gp.size() - 1:
 		_wall(gp[i], gp[i + 1], 4.0, 0.45)
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + 902.0) * 0.5),
-		Vector2(G.ARC_CX + G.RAIL_R_IN, 902.0), 3.5, 0.18)                          # 通道內牆
+		Vector2(G.ARC_CX + G.RAIL_R_IN, 902.0), 3.5, 0.28)                          # 通道內牆
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + 906.0) * 0.5),
-		Vector2(G.ARC_CX + G.RAIL_R_OUT, 906.0), 3.5, 0.18)                         # 通道外牆
-	var steps := 12
+		Vector2(G.ARC_CX + G.RAIL_R_OUT, 906.0), 3.5, 0.28)                         # 通道外牆
+	var steps := 24
 	for ring_r in [G.RAIL_R_IN, G.RAIL_R_OUT]:
 		for i in steps:
 			var a0 := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
 			var a1 := deg_to_rad(G.ARC_DEG) * float(i + 1) / float(steps)
 			var p0 := Vector2(G.ARC_CX + ring_r * cos(a0), G.ARC_CY - ring_r * sin(a0))
 			var p1 := Vector2(G.ARC_CX + ring_r * cos(a1), G.ARC_CY - ring_r * sin(a1))
-			_wall((p0 + p1) * 0.5, p1, 3.5, 0.15)
+			_wall((p0 + p1) * 0.5, p1, 3.5, 0.62)
 	_wall(Vector2((G.FX0 + G.RAIL_CH_X + 24.0) * 0.5, G.LAND_Y + G.LAND_H + 6.0),
 		Vector2(G.RAIL_CH_X + 24.0, G.LAND_Y + G.LAND_H + 6.0), 4.0, 0.30)          # 底盤
 
