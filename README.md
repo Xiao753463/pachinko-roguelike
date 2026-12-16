@@ -107,6 +107,15 @@ v4.1 依此重做零件的尺寸與形狀：
 要新增零件：在 `part_db.gd` 的 `PARTS` 加一筆（`shape` 決定碰撞體與繪製方式：`circle`／`rect`／`poly`／`arc`／`badge`／`rotor`／`field`／`zone`，
 `eff` 決定觸發行為），再決定要不要放進某個 `SCHOOLS[i].deck`，遊戲流程不用改。
 
+## 達標即過關（v4.9）
+
+- `_after_shot()` 結算完這一顆球（`level_score += shot`）後，只要 `level_score >= target` 就**立刻**呼叫 `_finish_level()`，
+  不用把一關 5 顆球打完；沒達標才繼續下一顆，5 顆用完仍沒到門檻才判 OVER。
+- 提前過關的提示會寫「第 N 關 達標！用 3/5 顆球提前過關」，HUD 的球數圓點在 `levelclear` 時全部轉為已完成（琥珀色）。
+- 說明文字同步改成「最多 5 顆球／關　總分達標就立刻過關」。
+- 量測（三流派各 6 關）：釘子流 5 關 CLEAR、第 6 關 OVER；分裂流與倍率流全 CLEAR，
+  且出現「1 顆球就達標」（分裂流第 6 關 2708／目標 1674）——單球爆分現在可以直接跳過剩下的球，是刻意的設計後果。
+
 ## 特殊球種（v4.7 便條 5 種 ＋ v4.8 再擴充 7 種）
 
 球種庫 `scripts/v4/ball_db.gd` 用 `name／tag／color／r／mass／mat_bounce／gain_mul／settle_mul／eff／desc` 描述一顆球：

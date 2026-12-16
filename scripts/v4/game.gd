@@ -301,7 +301,8 @@ func _after_shot() -> void:
 	ball_scores.append(shot)
 	ball_index += 1
 	score.begin_shot()
-	if ball_index >= BALLS_PER_LEVEL:
+	# 只要這顆球結算完就已經達到門檻，直接過關，不用把 5 顆球打完
+	if level_score >= target or ball_index >= BALLS_PER_LEVEL:
 		_finish_level()
 	else:
 		_begin_ball()
@@ -312,8 +313,12 @@ func _finish_level() -> void:
 	if level_score >= target:
 		state = "levelclear"
 		state_t = 0.0
-		message = "第 %d 關 達標！" % level
-		message_t = 2.0
+		var early := ball_index < BALLS_PER_LEVEL
+		if early:
+			message = "第 %d 關 達標！用 %d/%d 顆球提前過關" % [level, ball_index, BALLS_PER_LEVEL]
+		else:
+			message = "第 %d 關 達標！" % level
+		message_t = 2.4 if early else 2.0
 		_add_shake(SHAKE_BIG)
 		_add_fx(Vector2(360, 520), Vector2.ZERO, 0.8, C_NEON, 90.0, "ring")
 	else:
@@ -1634,7 +1639,7 @@ func _draw_hud(font: Font) -> void:
 	draw_string(font, Vector2(228, 104), "球", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_DIM)
 	for i in BALLS_PER_LEVEL:
 		var cx := 252.0 + float(i) * 22.0
-		var done := i < ball_index
+		var done := i < ball_index or state == "levelclear"
 		var cur := i == ball_index and state != "levelclear"
 		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
 		var bc: Color = BDB.tint(bid)
@@ -1795,7 +1800,7 @@ func _draw_status(font: Font) -> void:
 	if state == "build":
 		shown = ball_scores[ball_scores.size() - 1] if ball_scores.size() > 0 else 0.0
 	_ctext(font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 39.0, "%d" % int(shown), 19, C_WARM)
-	_ctext(font, 360, 1160, "5 顆球／關　同關機台保留　過關才清空重擺", 10, C_DIMMER)
+	_ctext(font, 360, 1160, "最多 5 顆球／關　總分達標就立刻過關　同關機台保留", 10, C_DIMMER)
 
 
 # 即時分數：已結算 + 場上彈珠目前的碰撞累積 × 倍率
@@ -2117,7 +2122,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 			if shown >= 8:
 				break
 	_ctext_ci(ci, font, 360, 780, "流程：抽 8 張 → 擺盤 → 確定發射 → 打一顆球 → 重新抽 8 張（機台保留）", 12, C_DIM)
-	_ctext_ci(ci, font, 360, 806, "5 顆球總分達標就過關，領獎勵、清空機台、進下一關（共 6 關）", 12, C_DIM)
+	_ctext_ci(ci, font, 360, 806, "總分達標就立刻過關（不用打完 5 顆），領獎勵、清空機台、進下一關（共 6 關）", 12, C_DIM)
 	_ctext_ci(ci, font, 360, 840, "上層＝輔助場（磁力／加速／聚光）　中層＝碰撞零件　下層＝結算洞口", 12, C_DIMMER)
 	_ctext_ci(ci, font, 360, 866, "滑鼠拖曳放置　滾輪／R 旋轉　右鍵丟棄　1／2／3 選流派　F1 除錯", 12, C_DIMMER)
 
