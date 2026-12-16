@@ -16,8 +16,8 @@ const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
 const HAND_SIZE := 8
 const LEVELS := 6
-const TARGET_BASE := 2400.0
-const TARGET_GROW := 1.18
+const TARGET_BASE := 1600.0
+const TARGET_GROW := 1.15
 
 const C_BG := Color("#070a10")
 const C_CAB := Color("#111825")
@@ -83,6 +83,7 @@ var reward_opts: Array = []
 var debug := false
 var total_hits := 0
 var total_splits := 0
+var shot_paths: Array = []
 
 
 func _ready() -> void:
@@ -122,6 +123,7 @@ func start_run(school_id: String) -> void:
 
 func _start_level() -> void:
 	board.reset()
+	shot_paths.clear()
 	_seed_base_pegs()
 	target = roundf(TARGET_BASE * pow(TARGET_GROW, float(level - 1)))
 	level_score = 0.0
@@ -131,11 +133,13 @@ func _start_level() -> void:
 
 
 func _seed_base_pegs() -> void:
-	# 起始釘子林（棋盤式交錯）：球一開始就有密集碰撞，
+	# 起始釘子林（疏的棋盤式交錯）：留白多、球路會自己找縫，
 	# 玩家把零件蓋上去時，被蓋到的釘子會自動讓位。
-	for cy in range(4, 15):
-		for cx in range(0, G.COLS):
-			if (cx + cy) % 2 == 0 and not board.blocked_cell(cx, cy):
+	# 疏的棋盤式交錯：每列 5 顆、列距 2 格，交錯錯開半格，順便顧到最左/最右兩列（避免球貼牆滑落）
+	for cy in range(5, 15, 2):
+		var x0 := 2 if (cy % 4) == 1 else 0
+		for cx in range(x0, G.COLS, 3):
+			if not board.blocked_cell(cx, cy):
 				board.place_seed("peg", cx, cy)
 
 
@@ -602,6 +606,16 @@ func _reward_rect(i: int) -> Rect2:
 # =====================================================================
 # 自動擺盤（測試用貪心 AI）
 # =====================================================================
+# 記錄球路（ball_mgr 在結算時呼叫）
+func on_ball_path(path: Array) -> void:
+	if path.size() < 4:
+		return
+	shot_paths.append(path.duplicate())
+	if shot_paths.size() > 4:
+		shot_paths.remove_at(0)
+
+
+# 測試用 AI：先沿著上一顆球實際走過的路線擺零件，沒有球路資料才用中央偏下的經驗位置
 func auto_build(limit := 99) -> void:
 	var done := 0
 	for hi in hand.size():
@@ -614,29 +628,51 @@ func auto_build(limit := 99) -> void:
 		var layer := int(d["layer"])
 		var best := Vector2i(-1, -1)
 		var best_rot := 0
-		var best_score := -1e9
-		for rot in [0, 90]:
-			var fp: Vector2i = board.foot(id, rot)
-			for cy in range(0, G.ROWS - fp.y + 1):
-				for cx in range(0, G.COLS - fp.x + 1):
-					if not board.cells_free(layer, cx, cy, fp.x, fp.y):
-						continue
-					var sc := 0.0
-					if layer == DB.L_MID:
-						sc = -absf(float(cy) - 11.0) * 1.2 - absf(float(cx) - 7.0) * 0.6
-					elif layer == DB.L_BOTTOM:
-						sc = -absf(float(cx) - 5.0) * 1.4
-					else:
-						sc = -absf(float(cy) - 9.0) * 0.8 - absf(float(cx) - 7.0) * 0.3
-					if sc > best_score:
-						best_score = sc
-						best = Vector2i(cx, cy)
-						best_rot = rot
+		if layer == DB.L_MID and not shot_paths.is_empty():
+			best = _cell_on_path(id, d)
+		if best.x < 0:
+			var best_score := -1e9
+			for rot in [0, 90]:
+				var fp: Vector2i = board.foot(id, rot)
+				for cy in range(0, G.ROWS - fp.y + 1):
+					for cx in range(0, G.COLS - fp.x + 1):
+						if not board.cells_free(layer, cx, cy, fp.x, fp.y):
+							continue
+						var sc := 0.0
+						if layer == DB.L_MID:
+							sc = -absf(float(cy) - 11.0) * 1.2 - absf(float(cx) - 7.0) * 0.6
+						elif layer == DB.L_BOTTOM:
+							sc = -absf(float(cx) - 5.0) * 1.4
+						else:
+							sc = -absf(float(cy) - 9.0) * 0.8 - absf(float(cx) - 7.0) * 0.3
+						if sc > best_score:
+							best_score = sc
+							best = Vector2i(cx, cy)
+							best_rot = rot
 		if best.x >= 0:
 			var idx: int = board.place(id, best.x, best.y, best_rot, -1)
 			hand[hi]["placed"] = true
 			hand[hi]["part"] = idx
 			done += 1
+
+
+# 找一個「球最後走過、而且擺得下」的格子，優先擺在球速較慢（停留較久）的區段
+func _cell_on_path(id: String, d: Dictionary) -> Vector2i:
+	var layer := int(d["layer"])
+	var path: Array = shot_paths[shot_paths.size() - 1]
+	var step := maxi(1, path.size() / 14)
+	var k := path.size() - 1
+	while k >= 0:
+		var q: Vector2 = path[k]
+		var cell := Vector2i(int((q.x - G.FX0) / G.CELL), int((q.y - G.FY0) / G.CELL))
+		for rot in [0, 90]:
+			var fp: Vector2i = board.foot(id, rot)
+			var cx := cell.x - int((fp.x - 1) / 2)
+			var cy := cell.y - int((fp.y - 1) / 2)
+			if board.cells_free(layer, cx, cy, fp.x, fp.y):
+				return Vector2i(cx, cy)
+		k -= step
+	return Vector2i(-1, -1)
 
 
 func _current_part_count() -> int:
@@ -704,6 +740,20 @@ func _draw_field() -> void:
 				draw_line(Vector2(x, r.position.y), Vector2(minf(x + 10.0, r.end.x), r.position.y), Color(1, 1, 1, 0.10), 1)
 				x += 12.0
 	draw_rect(Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0), Color("#6d8299"), false, 2)
+	# 下層落球帶：把視線導進下面的結算帶（純裝飾，沒有碰撞）
+	var li := 0
+	while li <= G.LAND_CELLS:
+		var lx := G.FX0 + float(li) * (G.FX1 - G.FX0) / float(G.LAND_CELLS)
+		var ly := y_mid + 16.0
+		while ly < G.LAND_Y - 2.0:
+			draw_line(Vector2(lx, ly), Vector2(lx, minf(ly + 7.0, G.LAND_Y)), Color(1, 1, 1, 0.07), 1)
+			ly += 15.0
+		li += 1
+	# 右上角導流板（實體牆）：讓貼牆的球被導回場內
+	var guide := [Vector2(G.FX1 - 3.0, 418.0), Vector2(G.FX1 - 25.0, 470.0),
+		Vector2(G.FX1 - 53.0, 510.0), Vector2(G.FX1 - 69.0, 540.0)]
+	draw_polyline(PackedVector2Array(guide), Color("#4a6d94"), 6)
+	draw_polyline(PackedVector2Array(guide), Color("#20304010"), 6)
 	# 層標籤（貼在左邊界內側，垂直排列文字）
 	var font := _get_ui_font()
 	draw_string(font, Vector2(G.FX0 + 6, G.FY0 + 16), "上層・輔助", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#8fc4ff"))
@@ -724,62 +774,145 @@ func _draw_parts(font: Font) -> void:
 					_draw_field_part(p, d, t)
 				"rotor":
 					_draw_rotor_part(p, d, i)
+				"zone":
+					continue  # 洞口畫在下面的結算帶（_draw_landing）
 				_:
 					_draw_peg(p, d, font)
 
 
 func _draw_peg(p: Dictionary, d: Dictionary, font: Font) -> void:
+	var shape := String(d["shape"])
+	if shape == "bar":
+		_draw_bar(p, d, font)
+		return
+	if shape == "badge":
+		_draw_badge(p, d, font)
+		return
 	var ctr: Vector2 = board.center_of(p)
 	var c: Color = d["color"]
 	var rad := float(d["r"])
 	var boost := float(p["boost"])
 	var seed := bool(p.get("seed", false))
 	if seed:
-		# 起始釘子林：畫得比玩家放的零件小、暗、無高光，一眼就能分辨
-		rad *= 0.62
-		draw_circle(ctr, rad + 1.5, Color(c.r, c.g, c.b, 0.10))
-		draw_circle(ctr, rad, Color(c.r * 0.55, c.g * 0.55, c.b * 0.6, 0.72))
-		draw_arc(ctr, rad, 0.0, TAU, 14, Color(1, 1, 1, 0.10), 1.0)
+		# 起始釘子林：帶圈的金屬釘（看得出形狀，但比玩家放的零件暗一階）
+		draw_circle(ctr, rad + 2.5, Color(c.r, c.g, c.b, 0.10))
+		draw_arc(ctr, rad + 2.5, 0.0, TAU, 18, Color(c.r, c.g, c.b, 0.28), 1.5)
+		draw_circle(ctr, rad, Color(c.r * 0.70, c.g * 0.76, c.b * 0.86, 0.90))
+		draw_arc(ctr, rad, 0.0, TAU, 18, Color(1, 1, 1, 0.32), 1.2)
+		draw_circle(ctr + Vector2(-rad * 0.3, -rad * 0.34), rad * 0.26, Color(1, 1, 1, 0.5))
 		return
-	# 玩家放置的零件：底座光暈 + 白高光，和背景釘子清楚區隔
+	# 玩家放置的零件：底座光暈 + 對比外環，和背景釘子清楚區隔
 	draw_circle(ctr, rad + 5.0, Color(c.r, c.g, c.b, 0.20))
 	draw_arc(ctr, rad + 4.0, 0.0, TAU, 20, Color(c.r, c.g, c.b, 0.55), 1.5)
 	if boost > 1.001:
 		draw_arc(ctr, rad + 7.0, 0.0, TAU, 24, Color(C_WARM.r, C_WARM.g, C_WARM.b, 0.85), 2.0)
 	draw_circle(ctr, rad, c)
 	draw_circle(ctr + Vector2(-rad * 0.32, -rad * 0.34), rad * 0.30, Color(1, 1, 1, 0.8))
-	match String(p["id"]):
-		"splitter":
-			draw_circle(ctr, rad * 0.42, Color("#0b1220"))
-			draw_circle(ctr + Vector2(rad * 0.5, 0), rad * 0.22, Color("#8ee6c8"))
+	if String(p["id"]) == "peg_big":
+		draw_arc(ctr, rad * 0.62, 0.0, TAU, 18, Color(1, 1, 1, 0.22), 2.0)
+
+
+# 桿狀零件：像彈珠台裡的長條 bumper（兩端有鉚釘的厚金屬桿）
+func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
+	var r: Rect2 = board.rect_of(p).grow(-3.0)
+	var c: Color = d["color"]
+	var radius: float = maxf(4.0, minf(float(d.get("bar_r", 11.0)), minf(r.size.x, r.size.y) * 0.5 - 1.0))
+	var horizontal := r.size.x >= r.size.y
+	var ctr := r.get_center()
+	var half := (r.size.x if horizontal else r.size.y) * 0.5 - radius
+	var a := ctr - (Vector2(half, 0) if horizontal else Vector2(0, half))
+	var b := ctr + (Vector2(half, 0) if horizontal else Vector2(0, half))
+	draw_line(Vector2(a), Vector2(b), Color(c.r * 0.35, c.g * 0.35, c.b * 0.4, 0.95), radius * 2.0 + 4.0)
+	draw_line(Vector2(a), Vector2(b), Color(c.r, c.g, c.b, 0.95), radius * 2.0)
+	draw_line(Vector2(a) + Vector2(0, -radius * 0.25), Vector2(b) + Vector2(0, -radius * 0.25),
+		Color(c.lightened(0.4), 0.55), radius * 0.7)
+	draw_circle(a, radius, c.darkened(0.25))
+	draw_circle(b, radius, c.darkened(0.25))
+	draw_circle(a, radius * 0.3, Color(1, 1, 1, 0.7))
+	draw_circle(b, radius * 0.3, Color(1, 1, 1, 0.7))
+	var id := String(p["id"])
+	if id == "spring":
+		for k in 4:
+			var q := a.lerp(b, (float(k) + 0.5) / 4.0)
+			draw_arc(q, radius * 0.62, -PI * 0.7, PI * 0.7, 12, Color(1, 1, 1, 0.45), 1.6)
+	elif id == "gold_peg":
+		draw_line(Vector2(a) + Vector2(0, -radius * 0.45), Vector2(b) + Vector2(0, -radius * 0.45),
+			Color(1, 1, 1, 0.75), 2.0)
+	draw_arc(ctr, radius + 4.0, 0.0, TAU, 4, Color(c.r, c.g, c.b, 0.35), 2.0)
+
+
+# 徽章狀零件：像機台上的大型得分靶（圓盤＋放射光芒）
+func _draw_badge(p: Dictionary, d: Dictionary, font: Font) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	var c: Color = d["color"]
+	var rad := float(d["r"])
+	var t := Time.get_ticks_msec() / 1000.0
+	var boost := float(p["boost"])
+	# 放射光芒
+	var spikes := 12
+	var pts := PackedVector2Array()
+	for i in spikes * 2:
+		var a := float(i) * PI / float(spikes)
+		var rr := (rad + 11.0) if i % 2 == 0 else (rad + 3.0)
+		pts.append(ctr + Vector2(cos(a), sin(a)) * rr)
+	draw_colored_polygon(pts, Color(c.r, c.g, c.b, 0.18))
+	draw_circle(ctr, rad + 6.0, Color(c.r, c.g, c.b, 0.12))
+	draw_circle(ctr, rad, c.darkened(0.15))
+	draw_arc(ctr, rad, 0.0, TAU, 32, c.lightened(0.35), 2.5)
+	draw_arc(ctr, rad * 0.78, 0.0, TAU, 28, Color(1, 1, 1, 0.22), 1.5)
+	# 中心脈動
+	var pulse := 0.5 + 0.5 * sin(t * 2.4 + float(int(p["cx"])) * 0.4)
+	draw_circle(ctr, rad * 0.5, Color(0, 0, 0, 0.35))
+	draw_circle(ctr, rad * 0.5 * (0.9 + 0.12 * pulse), Color(c.lightened(0.2), 0.25))
+	var id := String(p["id"])
+	var icon := "×"
+	var fsz := int(rad * 1.1)
+	match id:
 		"mult_peg":
-			_ctext(font, ctr.x, ctr.y + 5.0, "×", 15, Color("#3b2a00"))
+			icon = "×"
+			fsz = int(rad * 1.15)
+			_ctext(font, ctr.x, ctr.y + fsz * 0.34, icon, fsz, Color("#4a3300"))
+			_ctext(font, ctr.x, ctr.y + rad + 12.0, "×1.4", 9, Color(1, 0.92, 0.6, 0.9))
 		"combo_peg":
-			_ctext(font, ctr.x, ctr.y + 4.0, "連", 10, Color("#3b1020"))
-		"spring":
-			for k in 3:
-				draw_arc(ctr, rad * (0.35 + 0.2 * float(k)), 0.0, TAU, 18, Color(1, 1, 1, 0.35), 1.2)
-		"gold_peg":
-			draw_arc(ctr, rad + 2.0, 0.0, TAU, 20, Color(1, 0.92, 0.55, 0.7), 1.5)
+			_ctext(font, ctr.x, ctr.y + rad * 0.34, "連", int(rad * 0.95), Color("#5c1430"))
+			_ctext(font, ctr.x, ctr.y + rad + 12.0, "+3 連擊", 9, Color(1, 0.8, 0.88, 0.9))
+		"splitter":
+			# 中央星形
+			var star := PackedVector2Array()
+			for i in 10:
+				var a2 := -PI * 0.5 + float(i) * PI / 5.0
+				var rr2 := rad * 0.5 if i % 2 == 0 else rad * 0.22
+				star.append(ctr + Vector2(cos(a2), sin(a2)) * rr2)
+			draw_colored_polygon(star, Color("#eafff8"))
+			_ctext(font, ctr.x, ctr.y + rad + 12.0, "分裂", 9, Color(0.8, 1, 0.94, 0.9))
+	if boost > 1.001:
+		draw_arc(ctr, rad + 9.0, 0.0, TAU, 32, C_WARM, 2.0)
 
 
 func _draw_rotor_part(p: Dictionary, d: Dictionary, idx: int) -> void:
 	var ctr: Vector2 = board.center_of(p)
 	var c: Color = d["color"]
 	var ang: float = board.rotor_angle(idx)
-	draw_circle(ctr, 12.0, Color("#101a28"))
-	draw_arc(ctr, 30.0, 0.0, TAU, 32, Color(c.r, c.g, c.b, 0.25), 2.0)
+	var rr: Rect2 = board.rect_of(p)
+	var long := maxf(rr.size.x, rr.size.y) - 6.0
+	var rad := float(d.get("bar_r", 9.0))
+	var half := long * 0.5 - rad
+	# 底座
+	draw_circle(ctr, rad + 4.0, Color("#101a28"))
+	draw_arc(ctr, long * 0.5 + 3.0, 0.0, TAU, 32, Color(c.r, c.g, c.b, 0.18), 2.0)
 	draw_set_transform(ctr, ang, Vector2.ONE)
-	for k in 3:
-		var a := float(k) * PI / 3.0
-		var dir := Vector2(cos(a), sin(a))
-		draw_line(-dir * 21.0, dir * 21.0, c, 9.0)
-		draw_circle(dir * 21.0, 5.0, c.lightened(0.25))
-		draw_circle(-dir * 21.0, 5.0, c.darkened(0.2))
+	draw_line(Vector2(-half, 0), Vector2(half, 0), Color(c.r * 0.3, c.g * 0.3, c.b * 0.35), rad * 2.0 + 4.0)
+	draw_line(Vector2(-half, 0), Vector2(half, 0), c, rad * 2.0)
+	draw_line(Vector2(-half, -rad * 0.3), Vector2(half, -rad * 0.3), Color(c.lightened(0.45), 0.55), rad * 0.7)
+	draw_circle(Vector2(-half, 0), rad, c.darkened(0.2))
+	draw_circle(Vector2(half, 0), rad, c.darkened(0.2))
+	draw_circle(Vector2(-half, -rad * 0.3), rad * 0.28, Color(1, 1, 1, 0.7))
+	draw_circle(Vector2(half, -rad * 0.3), rad * 0.28, Color(1, 1, 1, 0.7))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_circle(ctr, 6.5, Color("#ffd166"))
+	draw_circle(ctr, 7.0, Color("#0b1220"))
+	draw_circle(ctr, 5.0, Color("#ffd166"))
 	if float(p["boost"]) > 1.001:
-		draw_arc(ctr, 34.0, 0.0, TAU, 28, C_WARM, 2.0)
+		draw_arc(ctr, long * 0.5 + 6.0, 0.0, TAU, 28, C_WARM, 2.0)
 
 
 func _draw_field_part(p: Dictionary, d: Dictionary, t: float) -> void:
@@ -787,38 +920,55 @@ func _draw_field_part(p: Dictionary, d: Dictionary, t: float) -> void:
 	var c: Color = d["color"]
 	var eff := String(d["eff"])
 	var rad := float(d["r"])
+	var rect: Rect2 = board.rect_of(p)
+	var rr := rect.grow(-3.0)
 	if eff == "focus":
-		var r: Rect2 = board.rect_of(p).grow(-4)
-		draw_rect(r, Color(c.r, c.g, c.b, 0.10), true)
-		draw_rect(r, Color(c.r, c.g, c.b, 0.8), false, 2)
-		var k := 0
-		while k < 5:
-			var x: float = r.position.x + 8.0 + float(k) * 18.0
-			draw_line(Vector2(x, r.position.y), Vector2(x + 10.0, r.end.y), Color(c.r, c.g, c.b, 0.18), 6)
-			k += 1
+		draw_circle(ctr, rect.size.x * 0.5 + 6.0, Color(c.r, c.g, c.b, 0.10))
+		draw_rect(rr, Color(c.r, c.g, c.b, 0.08), true)
+		draw_rect(rr, Color(c.r, c.g, c.b, 0.75), false, 2)
+		# 光錐
+		var top := Vector2(rr.position.x + 10.0, rr.position.y + 6.0)
+		var wide := Rect2(rr.position.x + 4.0, rr.end.y - 18.0, rr.size.x - 8.0, 16.0)
+		draw_colored_polygon(PackedVector2Array([
+			top, Vector2(rr.end.x - 10.0, rr.position.y + 6.0),
+			Vector2(wide.end.x, wide.end.y), Vector2(wide.position.x, wide.position.y),
+		]), Color(c.r, c.g, c.b, 0.12))
 		_ctext(_get_ui_font(), ctr.x, ctr.y + 6.0, "照", 18, c)
 		return
-	draw_circle(ctr, rad, Color(c.r, c.g, c.b, 0.07))
-	draw_arc(ctr, rad, 0.0, TAU, 40, Color(c.r, c.g, c.b, 0.55), 2.0)
-	draw_arc(ctr, rad * 0.72, 0.0, TAU, 32, Color(c.r, c.g, c.b, 0.22), 1.0)
 	if eff == "magnet":
+		draw_circle(ctr, rad, Color(c.r, c.g, c.b, 0.06))
+		draw_arc(ctr, rad, 0.0, TAU, 40, Color(c.r, c.g, c.b, 0.45), 2.0)
+		draw_arc(ctr, rad * 0.72, 0.0, TAU, 32, Color(c.r, c.g, c.b, 0.18), 1.0)
 		for k in 3:
 			var ph := fmod(t * 1.1 + float(k) / 3.0, 1.0)
 			draw_arc(ctr, rad * (0.25 + 0.72 * ph), 0.0, TAU, 30,
-				Color(c.r, c.g, c.b, 0.45 * (1.0 - ph)), 2.0)
-		draw_circle(ctr, 9.0, Color("#ff6b9d"))
-		draw_circle(ctr, 5.0, Color("#0b1220"))
-		_ctext(_get_ui_font(), ctr.x, ctr.y + 40.0, "磁", 13, c)
-	else:
-		var arrows := 3
-		for k in arrows:
-			var yy := ctr.y - 16.0 + float(k) * 16.0 + 8.0 * sin(t * 2.0 + float(k))
-			var dx := 0.0
-			if eff == "accel":
-				dx = 1.0
-			draw_line(Vector2(ctr.x - 9.0, yy), Vector2(ctr.x + 9.0, yy + 7.0 * dx),
-				Color(c.r, c.g, c.b, 0.8), 2.0)
-		_ctext(_get_ui_font(), ctr.x, ctr.y - rad + 16.0, String(d["tag"]), 12, c)
+				Color(c.r, c.g, c.b, 0.40 * (1.0 - ph)), 2.0)
+		# 大 U 型磁鐵
+		draw_arc(ctr, rad * 0.42, PI, TAU, 24, c, rad * 0.26)
+		draw_rect(Rect2(ctr.x - rad * 0.42 - rad * 0.13, ctr.y, rad * 0.26, rad * 0.3),
+			c.darkened(0.15), true)
+		draw_rect(Rect2(ctr.x + rad * 0.42 - rad * 0.13, ctr.y, rad * 0.26, rad * 0.3),
+			c.darkened(0.15), true)
+		_ctext(_get_ui_font(), ctr.x, ctr.y + rad * 0.95, "磁", 13, c)
+		return
+	# 加速道／減速帶：長條軌道 + 流動箭頭
+	var horizontal := rr.size.x >= rr.size.y
+	var radius := minf(rr.size.x, rr.size.y) * 0.5 - 1.0
+	var ctr2 := rr.get_center()
+	var h := (rr.size.x if horizontal else rr.size.y) * 0.5 - radius
+	var a := ctr2 - (Vector2(h, 0) if horizontal else Vector2(0, h))
+	var b := ctr2 + (Vector2(h, 0) if horizontal else Vector2(0, h))
+	draw_line(a, b, Color(c.r, c.g, c.b, 0.16), radius * 2.0 + 6.0)
+	draw_line(a, b, Color(c.r * 0.3, c.g * 0.3, c.b * 0.35, 0.9), radius * 2.0 + 2.0)
+	draw_line(a, b, Color(c.r, c.g, c.b, 0.85), radius * 2.0 - 2.0)
+	for k in 4:
+		var ph := fmod(t * 0.9 + float(k) / 4.0, 1.0)
+		var q := a.lerp(b, ph)
+		if eff == "decel":
+			draw_circle(q, radius * 0.45, Color(0, 0, 0, 0.25))
+		else:
+			draw_line(q - Vector2(0, radius * 0.5), q + Vector2(0, radius * 0.5), Color(1, 1, 1, 0.55), 2.0)
+	_ctext(_get_ui_font(), ctr2.x, ctr2.y + 5.0, String(d["tag"]), 12, Color(1, 1, 1, 0.75))
 
 
 func _draw_landing(font: Font) -> void:
@@ -837,10 +987,12 @@ func _draw_landing(font: Font) -> void:
 		var d: Dictionary = DB.def(String(p["id"]))
 		var c: Color = d["color"]
 		var rr: Rect2 = board.rect_of(p)
-		var r := Rect2(rr.position.x + 2.0, G.LAND_Y + 3.0, rr.size.x - 4.0, G.LAND_H - 6.0)
-		draw_rect(r, Color(c.r, c.g, c.b, 0.20), true)
+		var r := Rect2(rr.position.x + 2.0, G.LAND_Y - 14.0, rr.size.x - 4.0, G.LAND_H + 14.0)
+		draw_rect(Rect2(r.position.x + 3.0, r.position.y + 3.0, r.size.x - 6.0, r.size.y - 6.0),
+			Color(c.r, c.g, c.b, 0.10), true)
+		draw_rect(r, Color(c.r, c.g, c.b, 0.22), true)
 		draw_rect(r, Color(c.r, c.g, c.b, 0.9), false, 2)
-		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 4.0), c, true)
+		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 5.0), c, true)
 		_ctext(font, r.get_center().x, r.get_center().y - 2.0,
 			"×%.1f" % float(d.get("pocket_mult", 1.0)), 15, c.lightened(0.2))
 		_ctext(font, r.get_center().x, r.get_center().y + 16.0, "+%d" % int(d["pts"]), 11, C_TEXT)
@@ -916,13 +1068,30 @@ func _draw_hand(font: Font) -> void:
 			"zone":
 				draw_rect(Rect2(ctr - Vector2(15, 8), Vector2(30, 16)), Color(c.r, c.g, c.b, 0.25), true)
 				draw_rect(Rect2(ctr - Vector2(15, 8), Vector2(30, 16)), c, false, 2)
+			"bar":
+				draw_circle(ctr - Vector2(13, 0), 5.0, c.darkened(0.2))
+				draw_circle(ctr + Vector2(13, 0), 5.0, c.darkened(0.2))
+				draw_line(ctr - Vector2(13, 0), ctr + Vector2(13, 0), c, 9.0)
+				draw_line(ctr - Vector2(6, -3), ctr + Vector2(6, -3), Color(1, 1, 1, 0.5), 2.5)
+			"badge":
+				for k in 8:
+					var a2 := float(k) * PI / 4.0
+					draw_line(ctr + Vector2(cos(a2), sin(a2)) * 10.0, ctr + Vector2(cos(a2), sin(a2)) * 14.0,
+						Color(c.r, c.g, c.b, 0.6), 2.0)
+				draw_circle(ctr, 10.0, c)
+				draw_circle(ctr, 4.0, Color(0, 0, 0, 0.4))
 			"field":
-				draw_arc(ctr, 13.0, 0.0, TAU, 22, c, 2.0)
-				draw_circle(ctr, 4.0, Color(c.r, c.g, c.b, 0.5))
+				if int(d["w"]) > int(d["h"]):
+					draw_rect(Rect2(ctr - Vector2(17, 6), Vector2(34, 12)), Color(c.r, c.g, c.b, 0.3), true)
+					draw_rect(Rect2(ctr - Vector2(17, 6), Vector2(34, 12)), c, false, 2)
+				else:
+					draw_arc(ctr, 12.0, 0.0, TAU, 22, c, 2.0)
+					draw_circle(ctr, 4.0, Color(c.r, c.g, c.b, 0.5))
 			"rotor":
 				for k in 3:
 					var a := float(k) * PI / 3.0
-					draw_line(ctr - Vector2(cos(a), sin(a)) * 9.0, ctr + Vector2(cos(a), sin(a)) * 9.0, c, 3.0)
+					draw_line(ctr - Vector2(cos(a), sin(a)) * 13.0, ctr + Vector2(cos(a), sin(a)) * 13.0, c, 3.0)
+				draw_circle(ctr, 3.5, Color("#ffd166"))
 			_:
 				draw_circle(ctr, 8.0, c)
 				draw_circle(ctr + Vector2(-3, -3), 3.0, Color(1, 1, 1, 0.7))
@@ -1028,7 +1197,21 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var c := Color(0.35, 0.9, 0.65, 0.28) if drag_valid else Color(1.0, 0.35, 0.35, 0.28)
 	ci.draw_rect(r, c, true)
 	ci.draw_rect(r, Color(c.r, c.g, c.b, 0.95), false, 2)
-	ci.draw_circle(r.get_center(), 8.0, d["color"])
+	var dc: Color = d["color"]
+	var ctr := r.get_center()
+	match String(d["shape"]):
+		"bar":
+			var half := (r.size.x * 0.5 if fp.x > fp.y else r.size.y * 0.5) - 10.0
+			ci.draw_line(ctr - (Vector2(half, 0) if fp.x > fp.y else Vector2(0, half)),
+				ctr + (Vector2(half, 0) if fp.x > fp.y else Vector2(0, half)), dc, 14.0)
+		"badge":
+			ci.draw_circle(ctr, minf(r.size.x, r.size.y) * 0.42, dc)
+		"rotor":
+			for k in 4:
+				var a := float(k) * PI / 2.0
+				ci.draw_line(ctr, ctr + Vector2(cos(a), sin(a)) * minf(r.size.x, r.size.y) * 0.6, dc, 4.0)
+		_:
+			ci.draw_circle(ctr, 8.0, dc)
 	ci.draw_string(font, Vector2(r.position.x + 2.0, r.position.y - 4.0),
 		"%s %d°" % [String(d["name"]), rot], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.9))
 	if int(d["layer"]) == DB.L_BOTTOM:

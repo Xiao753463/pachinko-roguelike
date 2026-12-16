@@ -70,6 +70,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("nudge", 0)
 	ball.set_meta("last_hit", {})
 	ball.set_meta("trail", [])
+	ball.set_meta("path", [])
 	ball.set_meta("settled", false)
 	ball.linear_velocity = vel
 	# 固定發射：首球不給隨機自旋，確保每次發射軌跡一致（可重現）
@@ -109,6 +110,7 @@ func _physics_process(delta: float) -> void:
 			i -= 1
 			continue
 		_apply_fields(b, fields)
+		_track_path(b)
 		var t := float(b.get_meta("life")) + delta
 		b.set_meta("life", t)
 		if b.position.y >= G.LAND_Y - G.BALL_R:
@@ -135,8 +137,20 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
-func _apply_fields(b: RigidBody2D, fields: Array) -> void:
-	for f in fields:
+# 記錄完整球路（每移動 10px 取一點，最多 220 點），供練習/測試 AI 與之後的路徑提示用
+func _track_path(b: RigidBody2D) -> void:
+	var path: Array = b.get_meta("path")
+	if path.size() > 0:
+		var lp: Vector2 = path[path.size() - 1]
+		if b.position.distance_to(lp) < 10.0:
+			return
+	path.append(b.position)
+	if path.size() > 220:
+		path.remove_at(0)
+	b.set_meta("path", path)
+
+
+func _apply_fields(b: RigidBody2D, fields: Array) -> void:	for f in fields:
 		var d: Dictionary = DB.def(String(f["id"]))
 		var ctr: Vector2 = board.center_of(f)
 		var rad := float(d["r"])
@@ -147,7 +161,9 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 				var pull := float(d["p"]) * (1.0 - dist / rad)
 				b.apply_central_force((ctr - b.position).normalized() * pull)
 			continue
-		if dist >= rad:
+		# 非磁力的場（加速／減速／聚光燈）用佔用格判定，所以桿狀場也能用
+		var rect: Rect2 = board.rect_of(f).grow(2.0)
+		if not rect.has_point(b.position):
 			continue
 		var used: Dictionary = b.get_meta("field_used")
 		var fi := int(f["idx"])
@@ -257,6 +273,8 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 			[x, hits, raw, total, String(pocket.get("id", "none"))])
 	score.shot_total += total
 	balls.erase(ball)
+	if host.has_method("on_ball_path"):
+		host.on_ball_path(ball.get_meta("path"))
 	if host.has_method("on_ball_landed"):
 		host.on_ball_landed(ball.position, total, pocket, pmul)
 	ball.queue_free()
