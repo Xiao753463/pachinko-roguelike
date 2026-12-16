@@ -11,11 +11,11 @@ extends RefCounted
 # 防止倍率爆炸：連擊倍率上限、倍率釘上限、同一零件對同一顆球只觸發一次。
 # =====================================================================
 
-const HIT_SCALE := 2.0
+const HIT_SCALE := 2.4
 const COMBO_STEP := 0.05
 const COMBO_CAP := 2.6
-const BALL_MULT_CAP := 5.0
-const MACHINE_CAP := 2.5
+const BALL_MULT_CAP := 2.2
+const MACHINE_CAP := 1.9
 
 # 每「投」（含所有分裂球）最多計算的碰撞次數，避免分裂流無限滾分
 const SHOT_HIT_CAP := 96

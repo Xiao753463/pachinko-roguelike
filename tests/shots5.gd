@@ -28,6 +28,32 @@ func _ready() -> void:
 	await _frames(6)
 	await _save("v4_3_build_parts")
 
+	# 懸浮說明：找一個分裂星，把說明視窗釘在盤面中間
+	for i in game.board.parts.size():
+		if String(game.board.parts[i]["id"]) == "splitter" and game.board.alive(game.board.parts[i]):
+			game.hover_idx = i
+			break
+	if game.hover_idx < 0:
+		for i in game.board.parts.size():
+			if game.board.alive(game.board.parts[i]):
+				game.hover_idx = i
+				break
+	game.tip_pos = Vector2(250, 700)
+	await _frames(4)
+	await _save("v4_3b_tooltip")
+	game.hover_idx = -1
+	game.tip_pos = Vector2(-1, -1)
+
+	# 拉把：把旋鈕往下拉到 85%
+	game.state = "aim"
+	game.pull = 0.85
+	game.pull_drag = true
+	await _frames(3)
+	await _save("v4_3c_pull")
+	game.state = "build"
+	game.pull = 0.0
+	game.pull_drag = false
+
 	# 拖曳預覽：抓第一張未放置的牌拖到盤面中間
 	for i in game.hand.size():
 		if not bool(game.hand[i]["placed"]):

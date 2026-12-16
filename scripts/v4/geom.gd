@@ -18,22 +18,27 @@ const LAND_Y := 936.0
 const LAND_H := 38.0
 const LAND_CELLS := 10
 
-const BALL_R := 10.0
+const BALL_R := 15.0
 const BALL_GRAVITY := 0.82
 
-# --- 發射軌道（右側，x 668..708） ---
-const RAIL_CH_X := 688.0
-const RAIL_R_IN := 10.0
-const RAIL_R_OUT := 50.0
+# --- 發射軌道（右側，x 670..714，軌道加高、球從更高處進場） ---
+const RAIL_CH_X := 691.0
+const RAIL_R_IN := 8.0
+const RAIL_R_OUT := 58.0
 const ARC_CX := 658.0
-const ARC_CY := 330.0
-const ARC_DEG := 100.0
+const ARC_CY := 245.0
+const ARC_DEG := 96.0
 const LAUNCH_Y := 888.0
-const LAUNCH_SPEED := 1600.0
 
-# 右上角被 100° 圓弧佔用的格子（不能蓋零件）
+# 拉把：拉到底 120 px，力道在最小與最大之間線性對應（太輕會上不去，球會滾回拉把）
+const LAUNCH_MIN := 1000.0
+const LAUNCH_MAX := 2150.0
+const PULL_MAX := 120.0
+const KNOB_Y := 862.0
+
+# 右上角被圓弧佔用的格子（不能蓋零件）
 const ARC_BLOCK_COLS := 1
-const ARC_BLOCK_ROWS := 6
+const ARC_BLOCK_ROWS := 4
 
 
 static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:

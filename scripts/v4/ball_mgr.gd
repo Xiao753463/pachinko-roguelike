@@ -100,6 +100,28 @@ func alive_count() -> int:
 # =====================================================================
 # 每物理幀：磁力、場效果、卡球救援、落地判定
 # =====================================================================
+# 軌道導引：球沿著預先算好的折線以固定速度前進，走完才解除凍結交給物理
+func _advance_guide(b, delta: float) -> void:
+	var pth: Array = b.get_meta("gpath")
+	var gi := int(b.get_meta("gi"))
+	var move := float(b.get_meta("gspeed")) * delta
+	while move > 0.0 and gi < pth.size() - 1:
+		var target: Vector2 = pth[gi + 1]
+		var d: float = b.position.distance_to(target)
+		if d <= move:
+			b.position = target
+			move -= d
+			gi += 1
+		else:
+			b.position += (target - b.position).normalized() * move
+			move = 0.0
+	b.set_meta("gi", gi)
+	if gi >= pth.size() - 1:
+		b.set_meta("gpath", [])
+		b.freeze = false
+		b.linear_velocity = b.get_meta("gvel")
+
+
 func _physics_process(delta: float) -> void:
 	var fields: Array = board.fields()
 	var i := balls.size() - 1
@@ -109,12 +131,25 @@ func _physics_process(delta: float) -> void:
 			balls.remove_at(i)
 			i -= 1
 			continue
+		if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
+			b.set_meta("life", float(b.get_meta("life")) + delta)
+			_advance_guide(b, delta)
+			queue_redraw()
+			i -= 1
+			continue
 		_apply_fields(b, fields)
 		_track_path(b)
 		var t := float(b.get_meta("life")) + delta
 		b.set_meta("life", t)
-		if b.position.y >= G.LAND_Y - G.BALL_R:
+		if b.position.y >= G.LAND_Y - G.BALL_R and b.position.x < G.FX1 + 4.0:
 			_settle(b, "洞口")
+		elif b.position.y > G.LAUNCH_Y + 6.0 and absf(b.position.x - G.RAIL_CH_X) < 32.0 \
+				and b.linear_velocity.y > 40.0:
+			# 力道不足：球沒過弧頂，滾回拉把 → 不算一顆球，讓玩家重拉
+			_return_to_plunger(b)
+			balls.remove_at(i)
+			i -= 1
+			continue
 		elif t > LIFE or b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
 				or b.position.y > G.VIEW_H + 40.0:
 			_settle(b, "出界")
@@ -137,6 +172,13 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
+# 回彈到拉把：直接移除（不結算、不算這顆球）
+func _return_to_plunger(ball: RigidBody2D) -> void:
+	if host.has_method("on_ball_returned"):
+		host.on_ball_returned()
+	ball.queue_free()
+
+
 # 記錄完整球路（每移動 10px 取一點，最多 220 點），供練習/測試 AI 與之後的路徑提示用
 func _track_path(b: RigidBody2D) -> void:
 	var path: Array = b.get_meta("path")
@@ -150,7 +192,8 @@ func _track_path(b: RigidBody2D) -> void:
 	b.set_meta("path", path)
 
 
-func _apply_fields(b: RigidBody2D, fields: Array) -> void:	for f in fields:
+func _apply_fields(b: RigidBody2D, fields: Array) -> void:
+	for f in fields:
 		var d: Dictionary = DB.def(String(f["id"]))
 		var ctr: Vector2 = board.center_of(f)
 		var rad := float(d["r"])
@@ -240,7 +283,7 @@ func _split_late(src: RigidBody2D) -> void:
 
 func _split(src: RigidBody2D) -> void:
 	var used2: Dictionary = (src.get_meta("used") as Dictionary).duplicate()
-	var child := spawn(src.position + Vector2(randf_range(-8, 8), -2),
+	var child := spawn(src.position + Vector2(randf_range(-12, 12), -2),
 		src.linear_velocity * 0.72 + Vector2(randf_range(-160, 160), randf_range(-40, 90)),
 		Color("#8ee6c8"), int(src.get_meta("splits")) + 1, used2)
 	if child == null:
@@ -259,7 +302,7 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 	var x := clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0)
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))
-	var base := 24.0 * (1.0 + 0.05 * float(hits))
+	var base := 70.0 * (1.0 + 0.06 * float(hits))
 	var pocket: Dictionary = board.pocket_at(x)
 	var extra := 0.0
 	var pmul := 1.0
@@ -268,6 +311,8 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 		extra = float(pd["pts"])
 		pmul = float(pd.get("pocket_mult", 1.0))
 	var total: float = (raw + base + extra) * score.ball_mult * pmul * score.machine_mult
+	# 分裂出來的分身只算 55%，避免分裂流滾出離譜分數
+	total *= pow(0.45, float(int(ball.get_meta("splits"))))
 	if host != null and host.get("debug") == true:
 		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
 			[x, hits, raw, total, String(pocket.get("id", "none"))])
