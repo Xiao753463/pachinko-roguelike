@@ -1386,43 +1386,52 @@ func _draw_hand(font: Font) -> void:
 			_ctext(font, r.get_center().x, r.get_center().y + 4.0, "已放", 12, Color(1, 1, 1, 0.22))
 			continue
 		var ctr := Vector2(r.get_center().x, r.position.y + 24.0)
+		# 正在拖的這張牌，圖示跟著目前角度一起轉
+		var irot := 0.0
+		if drag_idx == i:
+			irot = deg_to_rad(float(int(hand[i].get("rot", 0))))
+		draw_set_transform(ctr, irot, Vector2.ONE)
 		match String(d["shape"]):
 			"zone":
-				draw_rect(Rect2(ctr - Vector2(15, 8), Vector2(30, 16)), Color(c.r, c.g, c.b, 0.25), true)
-				draw_rect(Rect2(ctr - Vector2(15, 8), Vector2(30, 16)), c, false, 2)
+				draw_rect(Rect2(Vector2(-15, -8), Vector2(30, 16)), Color(c.r, c.g, c.b, 0.25), true)
+				draw_rect(Rect2(Vector2(-15, -8), Vector2(30, 16)), c, false, 2)
 			"bar":
-				draw_circle(ctr - Vector2(13, 0), 5.0, c.darkened(0.2))
-				draw_circle(ctr + Vector2(13, 0), 5.0, c.darkened(0.2))
-				draw_line(ctr - Vector2(13, 0), ctr + Vector2(13, 0), c, 9.0)
-				draw_line(ctr - Vector2(6, -3), ctr + Vector2(6, -3), Color(1, 1, 1, 0.5), 2.5)
+				draw_circle(Vector2(-13, 0), 5.0, c.darkened(0.2))
+				draw_circle(Vector2(13, 0), 5.0, c.darkened(0.2))
+				draw_line(Vector2(-13, 0), Vector2(13, 0), c, 9.0)
+				draw_line(Vector2(-6, -3), Vector2(6, -3), Color(1, 1, 1, 0.5), 2.5)
 			"badge":
 				for k in 8:
 					var a2 := float(k) * PI / 4.0
-					draw_line(ctr + Vector2(cos(a2), sin(a2)) * 10.0, ctr + Vector2(cos(a2), sin(a2)) * 14.0,
+					draw_line(Vector2(cos(a2), sin(a2)) * 10.0, Vector2(cos(a2), sin(a2)) * 14.0,
 						Color(c.r, c.g, c.b, 0.6), 2.0)
-				draw_circle(ctr, 10.0, c)
-				draw_circle(ctr, 4.0, Color(0, 0, 0, 0.4))
+				draw_circle(Vector2.ZERO, 10.0, c)
+				draw_circle(Vector2.ZERO, 4.0, Color(0, 0, 0, 0.4))
 			"field":
 				if int(d["w"]) > int(d["h"]):
-					draw_rect(Rect2(ctr - Vector2(17, 6), Vector2(34, 12)), Color(c.r, c.g, c.b, 0.3), true)
-					draw_rect(Rect2(ctr - Vector2(17, 6), Vector2(34, 12)), c, false, 2)
+					draw_rect(Rect2(Vector2(-17, -6), Vector2(34, 12)), Color(c.r, c.g, c.b, 0.3), true)
+					draw_rect(Rect2(Vector2(-17, -6), Vector2(34, 12)), c, false, 2)
 				else:
-					draw_arc(ctr, 12.0, 0.0, TAU, 22, c, 2.0)
-					draw_circle(ctr, 4.0, Color(c.r, c.g, c.b, 0.5))
+					draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 22, c, 2.0)
+					draw_circle(Vector2.ZERO, 4.0, Color(c.r, c.g, c.b, 0.5))
 			"rotor":
 				for k in 3:
 					var a := float(k) * PI / 3.0
-					draw_line(ctr - Vector2(cos(a), sin(a)) * 13.0, ctr + Vector2(cos(a), sin(a)) * 13.0, c, 3.0)
-				draw_circle(ctr, 3.5, Color("#ffd166"))
+					draw_line(-Vector2(cos(a), sin(a)) * 13.0, Vector2(cos(a), sin(a)) * 13.0, c, 3.0)
+				draw_circle(Vector2.ZERO, 3.5, Color("#ffd166"))
 			"tri":
-				var tri := PackedVector2Array([ctr + Vector2(-14, 10), ctr + Vector2(14, 10), ctr + Vector2(-14, -10)])
+				var tri := PackedVector2Array([Vector2(-14, 10), Vector2(14, 10), Vector2(-14, -10)])
 				if String(d.get("tri", "right")) == "iso":
-					tri = PackedVector2Array([ctr + Vector2(0, -12), ctr + Vector2(14, 10), ctr + Vector2(-14, 10)])
+					tri = PackedVector2Array([Vector2(0, -12), Vector2(14, 10), Vector2(-14, 10)])
 				draw_colored_polygon(tri, c)
-				draw_circle(ctr, 3.0, Color(1, 1, 1, 0.6))
+				draw_circle(Vector2.ZERO, 3.0, Color(1, 1, 1, 0.6))
 			_:
-				draw_circle(ctr, 10.0, c)
-				draw_circle(ctr + Vector2(-3, -3), 4.0, Color(1, 1, 1, 0.7))
+				draw_circle(Vector2.ZERO, 10.0, c)
+				draw_circle(Vector2(-3, -3), 4.0, Color(1, 1, 1, 0.7))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if drag_idx == i and int(hand[i].get("rot", 0)) != 0:
+			_ctext(font, r.position.x + r.size.x - 13.0, r.position.y + 13.0,
+				"%d°" % int(hand[i].get("rot", 0)), 10, C_WARM)
 		draw_string(font, Vector2(r.position.x + 3.0, r.position.y + 12.0), DB.LAYER_SHORT[layer],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(DB.LAYER_COLOR[layer], 0.9))
 		var nm := String(d["name"])
@@ -1601,27 +1610,54 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	ci.draw_rect(r, Color(c.r, c.g, c.b, 0.95), false, 2)
 	var dc: Color = d["color"]
 	var ctr := r.get_center()
+	var fp0: Vector2i = board.foot(id, 0)
+	var h0 := Vector2(float(fp0.x), float(fp0.y)) * G.CELL * 0.5 - Vector2(3.0, 3.0)
+	var ang := deg_to_rad(float(rot))
 	match String(d["shape"]):
 		"bar":
-			var half := (r.size.x * 0.5 if fp.x > fp.y else r.size.y * 0.5) - 10.0
-			ci.draw_line(ctr - (Vector2(half, 0) if fp.x > fp.y else Vector2(0, half)),
-				ctr + (Vector2(half, 0) if fp.x > fp.y else Vector2(0, half)), dc, 14.0)
+			var bar_h := (r.size.x if fp.x >= fp.y else r.size.y) * 0.5 - 12.0
+			var bdir := Vector2(1, 0) if fp.x >= fp.y else Vector2(0, 1)
+			ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h,
+				Color(dc.r * 0.4, dc.g * 0.4, dc.b * 0.45, 0.95), 18.0)
+			ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h, dc, 14.0)
+			ci.draw_circle(ctr - bdir * bar_h, 9.0, dc.darkened(0.3))
+			ci.draw_circle(ctr + bdir * bar_h, 9.0, dc.darkened(0.3))
 		"badge":
-			ci.draw_circle(ctr, minf(r.size.x, r.size.y) * 0.42, dc)
+			var brad := minf(r.size.x, r.size.y) * 0.42
+			ci.draw_circle(ctr, brad, Color(dc.r, dc.g, dc.b, 0.55))
+			ci.draw_arc(ctr, brad, 0.0, TAU, 28, Color(dc.lightened(0.35), 0.95), 2.0)
+			ci.draw_circle(ctr, brad * 0.35, Color(1, 1, 1, 0.35))
 		"rotor":
 			for k in 4:
-				var a := float(k) * PI / 2.0
+				var a := ang + float(k) * PI * 0.5
 				ci.draw_line(ctr, ctr + Vector2(cos(a), sin(a)) * minf(r.size.x, r.size.y) * 0.6, dc, 4.0)
 		"tri":
-			var half := r.size * 0.5 - Vector2(3, 3)
-			var tri := PackedVector2Array([ctr + Vector2(-half.x, half.y), ctr + Vector2(half.x, half.y),
-				ctr + Vector2(-half.x, -half.y)])
+			var base: Array = []
 			if String(d.get("tri", "right")) == "iso":
-				tri = PackedVector2Array([ctr + Vector2(0, -half.y), ctr + Vector2(half.x, half.y),
-					ctr + Vector2(-half.x, half.y)])
-			ci.draw_colored_polygon(tri, Color(dc.r, dc.g, dc.b, 0.55))
+				base = [Vector2(0.0, -h0.y), Vector2(h0.x, h0.y), Vector2(-h0.x, h0.y)]
+			else:
+				base = [Vector2(-h0.x, -h0.y), Vector2(h0.x, -h0.y), Vector2(-h0.x, h0.y)]
+			var tp := PackedVector2Array()
+			for q in base:
+				tp.append(ctr + (q as Vector2).rotated(ang))
+			ci.draw_colored_polygon(tp, Color(dc.r * 0.6, dc.g * 0.6, dc.b * 0.7, 0.40))
+			for i in tp.size():
+				ci.draw_line(tp[i], tp[(i + 1) % tp.size()], Color(dc.lightened(0.45), 0.95), 2.0)
+		"field", "zone":
+			var inner := r.grow(-4.0)
+			ci.draw_rect(inner, Color(dc.r, dc.g, dc.b, 0.16), true)
+			ci.draw_rect(inner, Color(dc.lightened(0.3), 0.8), false, 2.0)
 		_:
-			ci.draw_circle(ctr, 8.0, dc)
+			var peg_r := minf(float(d.get("r", 11.5)), minf(r.size.x, r.size.y) * 0.5 - 2.0)
+			ci.draw_circle(ctr, peg_r, Color(dc.r, dc.g, dc.b, 0.72))
+			ci.draw_arc(ctr, peg_r, 0.0, TAU, 18, Color(1, 1, 1, 0.4), 1.2)
+	# 方向箭頭：旋轉零件時一眼看出朝哪個方向（對稱零件也看得出來）
+	var dirv := Vector2(cos(ang - PI * 0.5), sin(ang - PI * 0.5))
+	var ar := minf(r.size.x, r.size.y) * 0.5 - 6.0
+	var perp := Vector2(-dirv.y, dirv.x)
+	var atip := ctr + dirv * ar
+	ci.draw_colored_polygon(PackedVector2Array([atip, atip - dirv * 10.0 + perp * 6.0,
+		atip - dirv * 10.0 - perp * 6.0]), Color(1, 1, 1, 0.8))
 	ci.draw_string(font, Vector2(r.position.x + 2.0, r.position.y - 4.0),
 		"%s %d°" % [String(d["name"]), rot], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.9))
 	if int(d["layer"]) == DB.L_BOTTOM:

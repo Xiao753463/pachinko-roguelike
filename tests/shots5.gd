@@ -3,6 +3,7 @@ extends Node2D
 # v4 截圖（1080×1920），不可 --headless
 #   godot --path <proj> res://tests/shots5.tscn
 
+const DB = preload("res://scripts/v4/part_db.gd")
 const OUT := "C:/Users/User/Doubao/chats/2026-12-14/new-chat/pachinko-roguelike/shots/"
 
 var vp: SubViewport
@@ -65,6 +66,27 @@ func _ready() -> void:
 		await _frames(3)
 		await _save("v4_4_drag")
 		game.drag_idx = -1
+		game._drag_update(Vector2(-200, -200))
+
+	# 旋轉預覽：抓一張三角牌轉 90°，確認示意圖跟著轉
+	var tri_i := -1
+	for i in game.hand.size():
+		if String(DB.def(String(game.hand[i]["id"]))["shape"]) == "tri":
+			tri_i = i
+			break
+	if tri_i < 0:
+		for i in game.hand.size():
+			if String(DB.def(String(game.hand[i]["id"]))["shape"]) != "circle":
+				tri_i = i
+				break
+	if tri_i >= 0:
+		game.drag_idx = tri_i
+		game.drag_rot = 90
+		game._drag_update(Vector2(360, 430))
+		await _frames(3)
+		await _save("v4_11_rotate")
+		game.drag_idx = -1
+		game.drag_rot = 0
 		game._drag_update(Vector2(-200, -200))
 
 	game.fire()
