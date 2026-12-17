@@ -3251,7 +3251,7 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect(ci, CDX_BACK, 15.0, COMIC.RED)
 	COMIC.rrect_outline(ci, CDX_BACK, 15.0, COMIC.INK, 4.0)
 	COMIC.ctext(ci, font, CDX_BACK.get_center().x, CDX_BACK.position.y + 32, "返回", 17, COMIC.CREAM, 0.0)
-	COMIC.ctext(ci, font, 360, 1210, "點分頁切換　ESC／C 返回　滑到零件上會有功能說明", 11, Color(1, 1, 1, 0.6), 1.2)
+	COMIC.ctext(ci, font, 360, 1210, "點分頁切換　ESC／C 返回　C 鍵在選流派／商店頁都能開圖鑑", 11, Color(1, 1, 1, 0.6), 1.2)
 
 
 class Overlay extends Node2D:
