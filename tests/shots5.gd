@@ -213,9 +213,14 @@ func _ready() -> void:
 	if demo_ball != null and is_instance_valid(demo_ball):
 		demo_ball.queue_free()
 
-	game._open_reward()
+	game.state = "levelclear"
+	game.state_t = 0.0
+	game.level_score = int(game.target)
+	game.coin_total = 150
+	game.shop_note = ""
+	game._open_shop()
 	await _frames(4)
-	await _save("v4_7_reward")
+	await _save("v4_7_shop")
 
 	game.level = 3
 	game.target = 3342.0

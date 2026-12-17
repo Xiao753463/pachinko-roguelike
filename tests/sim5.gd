@@ -44,10 +44,22 @@ func _run() -> void:
 				print("  ball %d/5  parts=%d  hand=%d" % [game.ball_index + 1,
 					game.board.part_count(), game.hand.size()])
 				game.fire()
-			"reward":
-				print("CLEAR level=%d score=%d target=%d  balls=%s" % [game.level,
-					int(game.level_score), int(game.target), str(game.ball_scores)])
-				game._take_reward(0)
+			"shop":
+				print("CLEAR level=%d score=%d target=%d coins=%d  balls=%s" % [game.level,
+					int(game.level_score), int(game.target), game.coin_total,
+					str(game.ball_scores)])
+				# 機器人買最便宜的零件就離開商店
+				var best := -1
+				for i in game.shop_items.size():
+					if bool(game.shop_items[i]["sold"]):
+						continue
+					if int(game.shop_items[i]["price"]) > game.coin_total:
+						continue
+					if best < 0 or int(game.shop_items[i]["price"]) < int(game.shop_items[best]["price"]):
+						best = i
+				if best >= 0:
+					game._buy_shop(best)
+				game._leave_shop()
 				if game.level > max_levels:
 					break
 			"over":

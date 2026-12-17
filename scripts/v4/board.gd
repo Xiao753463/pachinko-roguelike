@@ -372,9 +372,12 @@ func _spawn_body(idx: int) -> void:
 	if shape == "arc":
 		# 弧形板：切成 4 段近似凸的弧形碰撞體，凹面才不會被當成凸包
 		for seg in PG.arc_slices(d, fw, fh, rot, 4):
+			var pts := seg as PackedVector2Array
+			if pts.size() < 3:
+				continue  # 退化切片（凸包至少 3 點）
 			var acs := CollisionShape2D.new()
 			var aps := ConvexPolygonShape2D.new()
-			aps.points = (seg as PackedVector2Array)
+			aps.points = pts
 			acs.shape = aps
 			sb.add_child(acs)
 	else:

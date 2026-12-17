@@ -77,7 +77,7 @@ const TYPES := {
 	"coin": {
 		"name": "金幣珠", "tag": "幣", "color": Color("#ffcf3a"),
 		"r": 25.0, "mass": 0.85, "gain_mul": 0.6, "settle_mul": 2.0, "eff": "coin",
-		"desc": "撞擊分只有 60%，但落地結算 ×2.0：少碰撞也能靠落點賺一波。",
+		"desc": "撞擊分只有 60%，但落地結算 ×2.0、吃到金幣還雙倍：專門用來掃金幣存商店。",
 	},
 	"fuse": {
 		"name": "炸藥珠", "tag": "炸", "color": Color("#ff6b5a"),
