@@ -23,6 +23,8 @@ var obstacles: Array = []
 var ob_bodies: Dictionary = {}
 var ob_cells: Dictionary = {}
 const OB_HP := 10
+# 起始圓釘的耐久：一般球 -1、刀珠 -2，破掉就消失（舊的木箱路障已合併進來）
+const PEG_HP := 4
 
 
 func _ready() -> void:
@@ -205,17 +207,33 @@ func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
 
 
 func place_seed(id: String, cx: int, cy: int) -> int:
-	# 底層釘子林：不佔格線，玩家把零件蓋上去就會把它取代掉
+	# 起始釘子：不佔格線，玩家把零件蓋上去就會把它取代掉。
+	# 它是「可破壞的釘子」，一般球削 1 點、刀珠削 2 點，耐久歸零就碎掉。
 	var d: Dictionary = DB.def(id)
 	var idx := parts.size()
 	var p := {
 		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
 		"cw": 1, "ch": 1, "rot": 0, "card": -1, "seed": true,
-		"boost": 1.0, "spin": 1.0,
+		"boost": 1.0, "spin": 1.0, "hp": PEG_HP, "hp_max": PEG_HP, "hit_t": 0,
 	}
 	parts.append(p)
 	_spawn_body(idx)
 	return idx
+
+
+# 回傳剩餘耐久（0 表示釘子被打碎了）
+func damage_peg(idx: int, amount: int) -> int:
+	if idx < 0 or idx >= parts.size():
+		return 0
+	var p: Dictionary = parts[idx]
+	if not alive(p) or not p.has("hp"):
+		return 0
+	p["hp"] = maxi(0, int(p["hp"]) - maxi(1, amount))
+	p["hit_t"] = Time.get_ticks_msec()
+	if int(p["hp"]) <= 0:
+		remove_idx(idx)
+		return 0
+	return int(p["hp"])
 
 
 func _clear_seeds_at(cx: int, cy: int, w: int, h: int) -> void:

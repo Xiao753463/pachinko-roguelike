@@ -397,6 +397,13 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
 	if host.has_method("on_ball_hit"):
 		host.on_ball_hit(ball, p, d, gain)
+	# 起始圓釘是可破壞的：一般球削 1 點、刀珠削 2 點，耐久歸零就碎掉
+	if bool(p.get("seed", false)) and p.has("hp"):
+		var chip2 := 2 if bt == BDB.BLADE else 1
+		var pctr: Vector2 = board.center_of(p)
+		var php: int = board.damage_peg(idx, chip2)
+		if host.has_method("on_peg_hit"):
+			host.on_peg_hit(ball, pctr, php, php <= 0)
 
 	# 球種的每碰撞行為（不只觸發一次，每次撞擊都算）
 	if bt == BDB.HIVE:

@@ -17,11 +17,11 @@ const COMIC = preload("res://scripts/v4/comic.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
-const HAND_SIZE := 8
+const HAND_SIZE := 5
 # 每顆球最多只能放 3 個零件（0～3 個自由決定，想少放就少放）
-const PLACE_PER_BALL := 3
+const PLACE_PER_BALL := 1
 const LEVELS := 6
-const TARGET_BASE := 950.0
+const TARGET_BASE := 520.0
 const TARGET_GROW := 1.12
 
 # 平塗粗框（依設計提案）：墨紫黑外框、桃紅機台、冷光青只給可按的東西、深紫盤面
@@ -44,7 +44,7 @@ const C_DIMMER := Color("#8d84ad")
 const C_INK := Color("#17142b")
 
 const HAND_Y := 1000.0
-const TILE_H := 70.0
+const TILE_H := 74.0
 const BTN_MAIN := Rect2(250, 1086, 220, 50)
 const INFO_BOX := Rect2(40, 1086, 196, 50)
 const SCORE_BOX := Rect2(484, 1086, 196, 50)
@@ -85,6 +85,7 @@ var drag_rot := 0
 var drag_cell := Vector2i(-1, -1)
 var drag_valid := false
 var place_left := PLACE_PER_BALL
+var place_extra := 0   # 獎勵「加碼擺放」：每球可多擺 1 個（上限 2）
 var move_idx := -1
 var move_rot := 0
 var move_origin := Vector2i(-1, -1)
@@ -149,6 +150,7 @@ func start_run(school_id: String) -> void:
 	score.reset_run()
 	total_hits = 0
 	total_splits = 0
+	place_extra = 0
 	_start_level()
 
 
@@ -159,8 +161,7 @@ func _start_level() -> void:
 	oil_marks.clear()
 	ember_marks.clear()
 	web_shots.clear()
-	# 路障先撒（會佔中層格線），接著的起始釘會避開它們
-	board.seed_obstacles(mini(9, 5 + level), 4200 + level * 31)
+	# 起始釘子就是「可破壞的釘子」，不再另外撒木箱路障
 	_seed_base_pegs()
 	loadout = _roll_loadout()
 	target = roundf(TARGET_BASE * pow(TARGET_GROW, float(level - 1)))
@@ -192,23 +193,22 @@ func cur_ball_type() -> String:
 
 
 func _seed_base_pegs() -> void:
-	# 起始只給 10 顆釘子：隨機分布、彼此至少隔一格，其餘全靠玩家自己蓋。
+	# 起始只給 3～7 顆「可破壞的釘子」：隨機分布、彼此至少隔一格，其餘全靠玩家自己蓋。
 	# 用關卡當亂數種子，同一關重跑時位置不變（方便測試重現）。
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7100 + level * 13
+	var want := rng.randi_range(3, 7)
 	var placed: Array = []
 	var tries := 0
-	while placed.size() < 10 and tries < 600:
+	while placed.size() < want and tries < 600:
 		tries += 1
 		var cx := rng.randi_range(0, G.COLS - 1)
 		var cy := rng.randi_range(5, 14)
 		if board.blocked_cell(cx, cy):
 			continue
-		if board.ob_cells.has(Vector2i(cx, cy)):
-			continue
 		var ok := true
 		for q in placed:
-			if absi(int(q.x) - cx) + absi(int(q.y) - cy) < 2:
+			if absi(int(q.x) - cx) + absi(int(q.y) - cy) < 3:
 				ok = false
 				break
 		if not ok:
@@ -217,18 +217,22 @@ func _seed_base_pegs() -> void:
 		board.place_seed("peg", cx, cy)
 
 
+func place_cap() -> int:
+	return PLACE_PER_BALL + place_extra
+
+
 func _begin_ball() -> void:
 	if not hand.is_empty():
 		_recycle_hand()
 	_refill_hand()
-	place_left = PLACE_PER_BALL
+	place_left = place_cap()
 	score.begin_shot()
 	combo_lv = 0
 	state = "build"
 	state_t = 0.0
 	message = "第 %d 關　第 %d/%d 顆球｜%s　本球可放 %d 個零件" % [
 		level, ball_index + 1, BALLS_PER_LEVEL,
-		String(BDB.def(cur_ball_type()).get("name", "基本珠")), PLACE_PER_BALL]
+		String(BDB.def(cur_ball_type()).get("name", "基本珠")), place_cap()]
 	message_t = 3.4
 	queue_redraw()
 
@@ -361,8 +365,9 @@ func _open_reward() -> void:
 				reward_opts.append({"kind": "mult", "id": "", "name": "機台強化",
 					"desc": "之後所有得分 ×1.12（目前 ×%.2f）" % score.machine_mult})
 			"hand":
-				reward_opts.append({"kind": "hand", "id": "", "name": "加大托盤",
-					"desc": "每顆球多抽 1 張零件牌（目標：場上更好湊連段）"})
+				var now_cap := place_cap()
+				reward_opts.append({"kind": "place", "id": "", "name": "加碼擺放",
+					"desc": "每顆球可多擺 1 個零件（目前 %d 個，上限 2 個）" % now_cap})
 			"remove":
 				reward_opts.append({"kind": "remove", "id": "", "name": "牌庫瘦身",
 					"desc": "永久移除牌庫裡 1 張普通零件，之後更容易抽到核心零件"})
@@ -387,7 +392,9 @@ func _take_reward(i: int) -> void:
 		"mult":
 			score.machine_mult = minf(ScoreScript.MACHINE_CAP, score.machine_mult * 1.12)
 		"hand":
-			pass  # 手牌數量先固定 8（第一階段避免破壞抽牌節奏）
+			pass  # 手牌數量固定 5
+		"place":
+			place_extra = mini(1, place_extra + 1)
 		"remove":
 			_remove_common_card()
 		"ball":
@@ -730,6 +737,25 @@ func on_obstacle_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) 
 		_add_float(ctr + Vector2(0, -8), "路障 %d" % hp, C_MAGENTA.lightened(0.2), 12)
 
 
+func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
+	_add_fx(ctr, Vector2.ZERO, 0.20, Color("#dfe7f5"), 11.0, "pop")
+	for i in 2:
+		_add_fx(ctr, Vector2(randf_range(-40, 40), randf_range(-40, 20)), 0.18,
+			Color("#c9cede"), 3.0, "spark")
+	_add_shake(SHAKE_HIT * 0.25)
+	if destroyed:
+		ball.set_meta("raw", float(ball.get_meta("raw")) + 45.0)
+		score.add_combo(2)
+		_add_float(ctr + Vector2(0, -12), "釘碎 +45", C_WARM, 15)
+		_add_fx(ctr, Vector2.ZERO, 0.45, C_WARM, 34.0, "ring")
+		for i in 7:
+			_add_fx(ctr, Vector2(randf_range(-90, 90), randf_range(-110, 30)), 0.45,
+				Color("#c9cede"), 5.0, "spark")
+		_add_shake(SHAKE_BIG * 0.6)
+	elif hp <= 2:
+		_add_float(ctr + Vector2(0, -10), "釘 %d" % hp, Color("#b9c4d8"), 11)
+
+
 func on_web_shot(from: Vector2, to: Vector2) -> void:
 	web_shots.append({"a": from, "b": to, "t": 0.75})
 	if web_shots.size() > 2:
@@ -924,7 +950,7 @@ func _on_release(pos: Vector2) -> void:
 			_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
 				Color(DB.LAYER_COLOR[layer]), 26.0, "ring")
 			_add_shake(1.0)
-			message = "本球可放 %d/%d 個零件" % [place_left, PLACE_PER_BALL]
+			message = "本球可放 %d/%d 個零件" % [place_left, place_cap()]
 			message_t = 1.4
 		drag_idx = -1
 		drag_valid = false
@@ -1024,7 +1050,7 @@ func _part_at(pos: Vector2) -> int:
 
 func _hand_rect(i: int) -> Rect2:
 	var n := maxi(1, hand.size())
-	var tw: float = clampf((640.0 - float(n - 1) * 4.0) / float(n), 56.0, 78.0)
+	var tw: float = clampf((640.0 - float(n - 1) * 4.0) / float(n), 62.0, 112.0)
 	var total := tw * float(n) + 4.0 * float(n - 1)
 	var x0 := 40.0 + (640.0 - total) * 0.5
 	return Rect2(x0 + float(i) * (tw + 4.0), HAND_Y, tw, TILE_H)
@@ -1397,11 +1423,32 @@ func _draw_peg(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var boost := float(p["boost"])
 	var seed := bool(p.get("seed", false))
 	if seed:
-		# 起始釘子：鋼灰釘＋粗黑邊＋硬邊陰影（比玩家零件低調，但形狀一樣清楚）
+		# 起始釘子：鋼灰釘＋粗黑邊＋硬邊陰影；它是可破壞的，耐久見 hp/hp_max
+		var hp := int(p.get("hp", 4))
+		var hmax := maxi(1, int(p.get("hp_max", 4)))
+		var flash := 1.0 - clampf(float(Time.get_ticks_msec() - int(p.get("hit_t", 0))) / 220.0, 0.0, 1.0)
 		draw_circle(ctr + Vector2(5, 5), rad + 3.0, Color(0.06, 0.05, 0.08, 0.38))
 		COMIC.disc(self, ctr, rad, Color("#a9b8cd"), 3.0)
 		draw_circle(ctr, rad * 0.62, Color("#8c9cb4"))
 		draw_circle(ctr + Vector2(-rad * 0.30, -rad * 0.32), rad * 0.22, COMIC.CREAM)
+		if hp < hmax:
+			# 裂痕：剩下越少、裂得越開
+			var cr := clampf(1.0 - float(hp) / float(hmax), 0.0, 1.0)
+			draw_line(ctr + Vector2(-rad * 0.75, -rad * 0.35),
+				ctr + Vector2(rad * (0.15 + 0.45 * cr), rad * 0.30), COMIC.INK, 2.0)
+			draw_line(ctr + Vector2(rad * 0.10, -rad * 0.80),
+				ctr + Vector2(-rad * 0.35, rad * 0.55), COMIC.INK, 1.8)
+			if cr > 0.5:
+				draw_line(ctr + Vector2(rad * 0.55, -rad * 0.55),
+					ctr + Vector2(-rad * 0.20, -rad * 0.05), COMIC.INK, 1.6)
+		# 耐久小格：釘子下方 n 顆小點，越快破越少
+		for k in hmax:
+			var dot := ctr + Vector2((float(k) - float(hmax - 1) * 0.5) * 6.0, rad + 7.0)
+			draw_circle(dot, 2.0, COMIC.INK)
+			if k < hp:
+				draw_circle(dot, 1.3, Color("#e6ecf8"))
+		if flash > 0.02:
+			draw_arc(ctr, rad + 4.0, 0.0, TAU, 20, Color(1, 1, 1, 0.55 * flash), 3.0)
 		return
 	# 玩家零件：鮮明色塊＋粗黑邊＋奶油高光，份量明顯比背景釘子重
 	draw_circle(ctr + Vector2(6, 6), rad + 4.0, Color(0.06, 0.05, 0.08, 0.42))
@@ -1848,7 +1895,7 @@ func _draw_hand(font: Font) -> void:
 	# 手牌區：奶油面板＋粗黑框，卡片做成漫畫收藏卡
 	COMIC.panel(self, Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), COMIC.CREAM, 4.0, 7.0)
 	COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
-		"手牌 %d 張　本球可擺 %d/%d　（拖到盤面・右鍵丟棄・滾輪／R 旋轉）" % [hand.size(), place_left, PLACE_PER_BALL],
+		"手牌 %d 張　本球可擺 %d/%d　（拖到盤面・右鍵丟棄・滾輪／R 旋轉）" % [hand.size(), place_left, place_cap()],
 		11, COMIC.INK, 0.0)
 	for i in hand.size():
 		var r := _hand_rect(i)
@@ -1869,11 +1916,11 @@ func _draw_hand(font: Font) -> void:
 			COMIC.ctext(self, font, 0.0, 5.0, "已放", 12, COMIC.CREAM, 0.0)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			continue
-		var ctr := Vector2(r.get_center().x, r.position.y + 25.0)
+		var ctr := Vector2(r.get_center().x, r.position.y + 27.0)
 		var irot := 0.0
 		if drag_idx == i:
 			irot = deg_to_rad(float(int(hand[i].get("rot", 0))))
-		draw_set_transform(ctr, irot, Vector2.ONE)
+		draw_set_transform(ctr, irot, Vector2(1.15, 1.15))
 		match String(d["shape"]):
 			"zone":
 				draw_rect(Rect2(Vector2(-16, 1), Vector2(32, 14)), c, true)
@@ -1944,8 +1991,8 @@ func _draw_hand(font: Font) -> void:
 		var fs := 11
 		while fs > 7 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 10.0:
 			fs -= 1
-		COMIC.ctext(self, font, r.get_center().x, r.position.y + 52.0, nm, fs, COMIC.INK, 0.8)
-		COMIC.ctext(self, font, r.get_center().x, r.position.y + 64.0, sub, 8, COMIC.RED, 0.8)
+		COMIC.ctext(self, font, r.get_center().x, r.position.y + 55.0, nm, fs, COMIC.INK, 0.0)
+		COMIC.ctext(self, font, r.get_center().x, r.position.y + 67.0, sub, 8, COMIC.RED, 0.0)
 		if drag_idx == i:
 			draw_rect(r.grow(3), COMIC.YEL, false, 3.5)
 
@@ -1975,7 +2022,7 @@ func _draw_status(font: Font) -> void:
 	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 19.0,
 		"抽牌堆 %d　棄牌 %d" % [deck.draw_pile.size(), deck.discard_pile.size()], 11, C_SLATE, 0.0)
 	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 38.0,
-		"機台 %d 個・可擺 %d/%d" % [board.part_count(), place_left, PLACE_PER_BALL],
+		"機台 %d 個・可擺 %d/%d" % [board.part_count(), place_left, place_cap()],
 		11, COMIC.RED if place_left <= 0 else C_INK, 0.0)
 
 	COMIC.rrect(self, SCORE_BOX, 14.0, C_WHITE)
