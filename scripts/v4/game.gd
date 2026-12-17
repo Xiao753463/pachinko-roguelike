@@ -75,6 +75,8 @@ const CDX_TAB_PARTS := Rect2(40, 1126, 200, 50)
 const CDX_TAB_BALLS := Rect2(260, 1126, 200, 50)
 const CDX_BACK := Rect2(480, 1126, 200, 50)
 
+# 發射力道只有 10 個刻度（1～10 格），拉把會吸附到格子，比 0～100 好控制
+const POWER_STEPS := 10
 const SHAKE_FIRE := 1.2
 const SHAKE_HIT := 2.0
 const SHAKE_BIG := 3.6
@@ -455,6 +457,18 @@ func _refill_hand() -> void:
 		hand.append({"id": String(id), "placed": false, "part": -1})
 
 
+# =====================================================================
+# 發射
+# =====================================================================
+# 拉把吸附到 10 格：0＝沒拉、1＝最輕、10＝拉到底
+func pull_level() -> int:
+	return clampi(int(ceil(pull * float(POWER_STEPS) - 0.001)), 0, POWER_STEPS)
+
+
+func level_to_pull(lv: int) -> float:
+	return float(clampi(lv, 0, POWER_STEPS)) / float(POWER_STEPS)
+
+
 func fire() -> void:
 	if state != "build":
 		return
@@ -488,9 +502,9 @@ func _launch(power: float) -> void:
 		message_t = 2.6
 	ball.freeze = true
 	var pth: Array = [Vector2(G.RAIL_CH_X, G.LAUNCH_Y)]
-	if power < 0.3:
-		# 力道不足：推到一半就滑回來，球滾回拉把重拉（不算一顆球）
-		pth.append(Vector2(G.RAIL_CH_X, G.LAUNCH_Y - 470.0 * (power / 0.3)))
+	if power < 0.06:
+		# 力道不足（連 1 格都不到）：推到一半就滑回來，球滾回拉把重拉（不算一顆球）
+		pth.append(Vector2(G.RAIL_CH_X, G.LAUNCH_Y - 470.0 * (power / 0.06)))
 		ball.set_meta("gret", true)
 		ball.set_meta("gvel", Vector2(0, 160))
 	else:
@@ -593,13 +607,15 @@ func _roll_shop() -> void:
 
 
 func _ball_price(id: String) -> int:
-	return int(BALL_COST.get(id, 160))
+	# v4.16 全店售價下修 20%（取整數）
+	return int(round(float(BALL_COST.get(id, 160)) * 0.8))
 
 
 # 價格直接用零件表裡的 cost（40～320），取 5 的倍數讓數字好讀
 func _part_price(id: String) -> int:
 	var d: Dictionary = DB.def(id)
-	return maxi(10, int(round(float(d.get("cost", 100)) / 5.0) * 5.0))
+	# 用零件表 cost 打 8 折、取整數（40 → 32、320 → 256）
+	return maxi(8, int(round(float(d.get("cost", 100)) * 0.8)))
 
 
 func _buy_shop(i: int) -> void:
@@ -1110,7 +1126,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var mpos := get_global_mouse_position()
 		if pull_drag and state == "aim":
-			pull = clampf((mpos.y - G.KNOB_Y) / G.PULL_MAX, 0.0, 1.0)
+			# 拉把吸附成 10 格，玩家每拖一格就是一級力道
+			var raw := clampf((mpos.y - G.KNOB_Y) / G.PULL_MAX, 0.0, 1.0)
+			pull = level_to_pull(int(ceil(raw * float(POWER_STEPS) - 0.001)))
 			queue_redraw()
 		_drag_update(mpos)
 		_update_hover(mpos)
@@ -1195,7 +1213,7 @@ func _on_press(pos: Vector2) -> void:
 		pull = 0.0
 		pull_auto = false
 		pull_drag = true
-		message = "往下拉拉把決定力道，放手發射"
+		message = "往下拉拉把決定力道（1～10 格），放手發射"
 		message_t = 2.2
 		queue_redraw()
 		return
@@ -2124,9 +2142,14 @@ func _draw_rail(font: Font) -> void:
 		var fr := Rect2(gx, 762.0, 12.0, 100.0)
 		draw_rect(fr, C_CAB_IN, true)
 		draw_rect(fr, C_INK, false, 2.5)
-		var h := 94.0 * clampf(pull, 0.0, 1.0)
-		draw_rect(Rect2(gx + 3.0, 858.0 - h, 6.0, h), COMIC.RED.lerp(COMIC.YEL, clampf(pull, 0.0, 1.0)), true)
-		COMIC.ctext(self, font, gx + 6.0, 756.0, "%d" % int(round(pull * 100.0)), 11, COMIC.SKY, 2.0)
+		# 力道刻度只有 10 格：每格 9.4 px，亮了幾格就是幾格力
+		var lv := pull_level()
+		var cell := 94.0 / float(POWER_STEPS)
+		for i in POWER_STEPS:
+			var seg_r := Rect2(gx + 3.0, 858.0 - cell * float(i + 1) - 0.6, 6.0, cell - 1.2)
+			draw_rect(seg_r, COMIC.RED.lerp(COMIC.YEL, float(i + 1) / float(POWER_STEPS)) if i < lv
+				else Color(1, 1, 1, 0.16), true)
+		COMIC.ctext(self, font, gx + 6.0, 754.0, "%d格" % lv, 12, COMIC.SKY, 2.0)
 	else:
 		COMIC.disc(self, Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, COMIC.SILVER, 3.5)
 		draw_circle(Vector2(G.RAIL_CH_X - 8.0, G.LAUNCH_Y - 8.0), 6.0, Color(1, 1, 1, 0.9))

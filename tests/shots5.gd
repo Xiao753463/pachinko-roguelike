@@ -46,9 +46,10 @@ func _ready() -> void:
 	game.hover_idx = -1
 	game.tip_pos = Vector2(-1, -1)
 
-	# 拉把：把旋鈕往下拉到 85%
+	# 拉把：吸附到 8 格（示範刻度）
 	game.state = "aim"
-	game.pull = 0.85
+	game.pull_auto = false
+	game.pull = 0.8
 	game.pull_drag = true
 	await _frames(3)
 	await _save("v4_3c_pull")
