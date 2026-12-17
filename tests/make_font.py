@@ -1,8 +1,12 @@
 import os, sys, subprocess, tempfile
 
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(os.environ["TEMP"], "NotoSansCJKtc-Regular.otf")
 OUT = os.path.join(PROJ, "assets", "ui_font.otf")
+
+# 提案要求「厚重黑體」：優先拿系統的 Noto Sans TC 可變字重，實例化 wght=900；
+# 找不到才退回舊的 Regular 子集來源。
+VF = r"C:\Windows\Fonts\NotoSansTC-VF.ttf"
+REG = os.path.join(os.environ.get("TEMP", ""), "NotoSansCJKtc-Regular.otf")
 
 chars = set()
 for root, _dirs, files in os.walk(os.path.join(PROJ, "scripts")):
@@ -24,8 +28,18 @@ tmp = os.path.join(tempfile.gettempdir(), "pachinko_chars.txt")
 with open(tmp, "w", encoding="utf-8") as fh:
     fh.write(text)
 
+src = REG
+if os.path.exists(VF):
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib import instancer
+    f = TTFont(VF)
+    inst = instancer.instantiateVariableFont(f, {"wght": 900}, inplace=True, updateFontNames=False)
+    src = os.path.join(tempfile.gettempdir(), "pachinko_black900.ttf")
+    inst.save(src)
+    print("source: NotoSansTC-VF wght=900")
+
 cmd = [
-    sys.executable, "-m", "fontTools.subset", SRC,
+    sys.executable, "-m", "fontTools.subset", src,
     "--text-file=" + tmp,
     "--output-file=" + OUT,
     "--layout-features=*", "--name-IDs=*",

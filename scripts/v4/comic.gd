@@ -7,18 +7,22 @@ extends RefCounted
 # 所有函式第一個參數都是 CanvasItem（game 本体或 overlay）。
 # =====================================================================
 
-const INK := Color("#141018")
-const CREAM := Color("#fff4d9")
-const PAPER := Color("#f6e3bd")
+# 提案色票：墨紫黑 / 桃紅 / 冷光青 / 丹寧藍 / 鋼珠銀 / 霧白
+const INK := Color("#17142b")
+const CREAM := Color("#f6f4fb")
+const PAPER := Color("#e9e6f4")
 const YEL := Color("#ffd23f")
-const RED := Color("#e8352b")
-const BLUE := Color("#2f6fe4")
-const SKY := Color("#63c7ff")
-const PINK := Color("#ff5f9e")
-const TEAL := Color("#26c9a2")
-const VIOLET := Color("#8b5cf6")
+const RED := Color("#d81b70")
+const BLUE := Color("#3f5a7d")
+const SKY := Color("#5fe3e8")
+const PINK := Color("#d81b70")
+const TEAL := Color("#5fe3e8")
+const VIOLET := Color("#7b4bd8")
 const ORANGE := Color("#ff8a3d")
-const GRASS := Color("#57c94f")
+const GRASS := Color("#4ecb9a")
+const SILVER := Color("#c9cede")
+const DEEP := Color("#241d44")
+const ROSE := Color("#ff5c9b")
 
 
 # 圓：黑底盤＋填色，黑邊就是那層沒有被蓋到的部分
@@ -70,6 +74,73 @@ static func inflated(pts: PackedVector2Array, pad: float) -> PackedVector2Array:
 		var k := (l + pad) / maxf(l, 0.001)
 		out.append(c + d * k)
 	return out
+
+
+# 圓角矩形（平塗粗框）：內部先鋪十字矩形，再補四角圓
+static func rrect(ci: CanvasItem, r: Rect2, rad: float, fill: Color) -> void:
+	var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	ci.draw_rect(Rect2(r.position + Vector2(rr, 0), Vector2(r.size.x - rr * 2.0, r.size.y)), fill, true)
+	ci.draw_rect(Rect2(r.position + Vector2(0, rr), Vector2(r.size.x, r.size.y - rr * 2.0)), fill, true)
+	for c in [r.position + Vector2(rr, rr), Vector2(r.end.x - rr, r.position.y + rr),
+			Vector2(r.position.x + rr, r.end.y - rr), r.end - Vector2(rr, rr)]:
+		ci.draw_circle(c, rr, fill)
+
+
+# 圓角矩形的輪廓線（用折線逼近，draw_polyline 才能吃粗線）
+static func rrect_loop(r: Rect2, rad: float, seg: int = 5) -> PackedVector2Array:
+	var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	var out := PackedVector2Array()
+	var centers: Array = [Vector2(r.end.x - rr, r.position.y + rr), Vector2(r.end.x - rr, r.end.y - rr),
+		Vector2(r.position.x + rr, r.end.y - rr), Vector2(r.position.x + rr, r.position.y + rr)]
+	var starts: Array = [-PI * 0.5, 0.0, PI * 0.5, PI]
+	for k in 4:
+		var c: Vector2 = centers[k]
+		var a0: float = starts[k]
+		for i in seg + 1:
+			var a := a0 + (PI * 0.5) * float(i) / float(seg)
+			out.append(c + Vector2(cos(a), sin(a)) * rr)
+	return out
+
+
+static func rrect_outline(ci: CanvasItem, r: Rect2, rad: float, col: Color, w: float) -> void:
+	var loop := rrect_loop(r, rad)
+	var closed := loop.duplicate()
+	closed.append(loop[0])
+	ci.draw_polyline(closed, col, w, true)
+
+
+# 放射線（柏青哥盤面的光束底紋）：每個扇形都裁到矩形邊界，不會溢出盤面
+static func rays(ci: CanvasItem, clip: Rect2, c: Vector2, n: int, col: Color) -> void:
+	for i in n:
+		if i % 2 == 1:
+			continue
+		var a0 := TAU * float(i) / float(n)
+		var a1 := TAU * float(i + 1) / float(n)
+		var p0 := c + Vector2(cos(a0), sin(a0)) * _rect_hit(clip, c, a0)
+		var p2 := c + Vector2(cos(a1), sin(a1)) * _rect_hit(clip, c, a1)
+		var h0 := _rect_hit(clip, c, a0)
+		var h2 := _rect_hit(clip, c, a1)
+		if h0 > 3999.0 or h2 > 3999.0:
+			continue
+		var pts := PackedVector2Array([c, p0, p2])
+		var area := absf((p0 - c).cross(p2 - c)) * 0.5
+		if area < 60.0:
+			continue
+		ci.draw_colored_polygon(pts, col)
+
+
+static func _rect_hit(r: Rect2, c: Vector2, a: float) -> float:
+	var d := Vector2(cos(a), sin(a))
+	var best := 4000.0
+	if absf(d.x) > 0.0001:
+		var tx := (r.end.x - c.x) / d.x if d.x > 0.0 else (r.position.x - c.x) / d.x
+		if tx > 0.0:
+			best = minf(best, tx)
+	if absf(d.y) > 0.0001:
+		var ty := (r.end.y - c.y) / d.y if d.y > 0.0 else (r.position.y - c.y) / d.y
+		if ty > 0.0:
+			best = minf(best, ty)
+	return best + 2.0
 
 
 # 星形／爆炸形狀（漫畫 burst）
