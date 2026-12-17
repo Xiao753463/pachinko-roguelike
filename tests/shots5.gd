@@ -222,6 +222,16 @@ func _ready() -> void:
 	await _frames(4)
 	await _save("v4_7_shop")
 
+	# 圖鑑：零件頁與球種頁
+	game.codex_back = "select"
+	game.codex_tab = 0
+	game.state = "codex"
+	await _frames(4)
+	await _save("v4_20_codex_parts")
+	game.codex_tab = 1
+	await _frames(3)
+	await _save("v4_21_codex_balls")
+
 	game.level = 3
 	game.target = 3342.0
 	game.level_scores = [2710, 3055, 3241]
