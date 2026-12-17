@@ -263,7 +263,7 @@ func _seed_coins() -> void:
 		var cy := rng.randi_range(3, 15)
 		if board.blocked_cell(cx, cy):
 			continue
-		if board.occ[DB.L_MID].has(Vector2i(cx, cy)):
+		if _cell_has_part(cx, cy):
 			continue
 		var ok := true
 		for q in placed:
@@ -276,11 +276,71 @@ func _seed_coins() -> void:
 		var big := rng.randf() < COIN_BIG_RATE
 		coins.append({
 			"p": G.cell_center(float(cx), float(cy), 1.0, 1.0),
+			"cell": Vector2i(cx, cy),
 			"val": COIN_BIG if big else COIN_SMALL,
 			"big": big, "ph": rng.randf() * TAU, "taken": false,
 		})
 	if debug:
 		print("COINS %d value=%d" % [coins.size(), _coin_on_board()])
+
+
+# 這個格子有沒有活著的零件（含起始釘）
+func _cell_has_part(cx: int, cy: int) -> bool:
+	for p in board.parts:
+		if not board.alive(p):
+			continue
+		if cx >= int(p["cx"]) and cx < int(p["cx"]) + int(p["cw"]) \
+				and cy >= int(p["cy"]) and cy < int(p["cy"]) + int(p["ch"]):
+			return true
+	return false
+
+
+func _coin_at_cell(cx: int, cy: int, skip: int = -1) -> bool:
+	for i in coins.size():
+		if i == skip:
+			continue
+		var c: Dictionary = coins[i]
+		if bool(c["taken"]):
+			continue
+		var cel: Vector2i = c["cell"]
+		if cel.x == cx and cel.y == cy:
+			return true
+	return false
+
+
+# 玩家把零件蓋在硬幣上時，把金幣挪到最近的空格，不要讓它埋在零件裡
+func _relocate_coins_under(cx: int, cy: int, w: int, h: int) -> void:
+	for i in range(coins.size() - 1, -1, -1):
+		var c: Dictionary = coins[i]
+		if bool(c["taken"]):
+			continue
+		var cel: Vector2i = c["cell"]
+		if cel.x < cx or cel.x >= cx + w or cel.y < cy or cel.y >= cy + h:
+			continue
+		var spot := _coin_free_spot(cx + w / 2, cy + h / 2, i)
+		if spot.x < 0:
+			coins.remove_at(i)
+			continue
+		c["cell"] = spot
+		c["p"] = G.cell_center(float(spot.x), float(spot.y), 1.0, 1.0)
+
+
+func _coin_free_spot(near_x: int, near_y: int, skip: int = -1) -> Vector2i:
+	for r in range(1, 7):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var cx := near_x + dx
+				var cy := near_y + dy
+				if cx < 0 or cy < 0 or cx >= G.COLS or cy >= G.ROWS:
+					continue
+				if cy < 2 or board.blocked_cell(cx, cy):
+					continue
+				if _cell_has_part(cx, cy) or _coin_at_cell(cx, cy, skip):
+					continue
+				return Vector2i(cx, cy)
+	return Vector2i(-1, -1)
 
 
 func _coin_on_board() -> int:
@@ -1078,6 +1138,8 @@ func _on_release(pos: Vector2) -> void:
 		if drag_valid:
 			var id := String(hand[drag_idx]["id"])
 			var idx: int = board.place(id, drag_cell.x, drag_cell.y, drag_rot, -1)
+			_relocate_coins_under(drag_cell.x, drag_cell.y,
+				int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
 			hand[drag_idx]["placed"] = true
 			hand[drag_idx]["part"] = idx
 			place_left = maxi(0, place_left - 1)
@@ -1093,6 +1155,8 @@ func _on_release(pos: Vector2) -> void:
 	elif move_idx >= 0:
 		if drag_valid:
 			board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot)
+			var mp: Dictionary = board.parts[move_idx]
+			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]), int(mp["cw"]), int(mp["ch"]))
 		else:
 			board.move_to(move_idx, move_origin.x, move_origin.y, move_rot)
 		move_idx = -1
@@ -1253,6 +1317,8 @@ func auto_build(limit := 99) -> void:
 							best_rot = rot
 		if best.x >= 0:
 			var idx: int = board.place(id, best.x, best.y, best_rot, -1)
+			_relocate_coins_under(best.x, best.y,
+				int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
 			hand[hi]["placed"] = true
 			hand[hi]["part"] = idx
 			place_left = maxi(0, place_left - 1)
