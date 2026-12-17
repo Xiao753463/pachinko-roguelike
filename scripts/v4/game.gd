@@ -17,7 +17,7 @@ const COMIC = preload("res://scripts/v4/comic.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
-const HAND_SIZE := 5
+const DRAW_PER_BALL := 4
 # 每顆球最多只能放 3 個零件（0～3 個自由決定，想少放就少放）
 const PLACE_PER_BALL := 1
 const LEVELS := 6
@@ -431,8 +431,7 @@ func _collect_coins() -> void:
 
 
 func _begin_ball() -> void:
-	# v4.17：手牌就是「你擁有的全部零件牌」——不再抽 5 張、也不再丟棄，
-	# 玩家看得到整套收藏，自己決定這一球要消耗哪一張。
+	# v4.17：每回合從牌庫抽 4 張（不足 4 張就抽剩下的，再把棄牌洗回牌庫供下回合）
 	_refill_hand()
 	place_left = place_cap()
 	score.begin_shot()
@@ -447,17 +446,28 @@ func _begin_ball() -> void:
 
 
 func _recycle_hand() -> void:
-	# 發射時只是收起手牌畫面，沒用到的牌仍留在牌庫（不再進棄牌堆）
+	# 這回合沒放上機台的牌進棄牌區；放上機台的牌留在機台（這關不會再回來）
+	for h in hand:
+		if not bool(h["placed"]):
+			deck.discard(String(h["id"]))
 	hand.clear()
 
 
-# 手牌＝牌庫現有內容（放上機台的牌已被消耗，所以自然變少）
+# 從牌庫抽 DRAW_PER_BALL 張；牌庫不足就抽剩下的，並把棄牌區洗回牌庫（下一回合用）
 func _refill_hand() -> void:
-	hand.clear()
 	if deck == null:
+		hand.clear()
 		return
-	for id in deck.draw_pile:
-		hand.append({"id": String(id), "placed": false, "part": -1})
+	# 上一回合殘留的手牌（例如換關前那一張）也先歸到棄牌區，不會憑空消失
+	for h in hand:
+		if not bool(h["placed"]):
+			deck.discard(String(h["id"]))
+	hand.clear()
+	var n := mini(DRAW_PER_BALL, deck.draw_pile.size())
+	for i in n:
+		hand.append({"id": String(deck.draw_pile.pop_back()), "placed": false, "part": -1})
+	if n < DRAW_PER_BALL:
+		deck.reshuffle()
 
 
 # =====================================================================
@@ -1256,8 +1266,6 @@ func _on_release(pos: Vector2) -> void:
 				int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
 			hand[drag_idx]["placed"] = true
 			hand[drag_idx]["part"] = idx
-			# 放上機台＝消耗這張牌，之後這關不會再看到同一張（不會出現第二個分裂器）
-			deck.remove_one(id)
 			place_left = maxi(0, place_left - 1)
 			var layer := int(board.parts[idx]["layer"])
 			_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
@@ -1285,11 +1293,12 @@ func _on_right_click(pos: Vector2) -> void:
 		return
 		var hi := _hand_at(pos)
 		if hi >= 0:
-			# v4.17：牌庫的牌是收藏，不能丟；只有放上機台才會消耗
-			message = "牌庫的牌不能丟——想省下來就別放，它會留到下一顆球"
-			message_t = 1.8
-			_add_float(pos, "留著", C_MAGENTA, 13)
-			queue_redraw()
+			if not bool(hand[hi]["placed"]):
+				# 手動把這張丟進棄牌區（之後會隨洗牌回到牌庫）
+				deck.discard(String(hand[hi]["id"]))
+				hand.remove_at(hi)
+				_add_float(pos, "進棄牌區", C_MAGENTA, 13)
+				queue_redraw()
 			return
 		var pi := _part_at(pos)
 		if pi >= 0:
@@ -1444,7 +1453,6 @@ func auto_build(limit := 99) -> void:
 				int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
 			hand[hi]["placed"] = true
 			hand[hi]["part"] = idx
-			deck.remove_one(id)
 			place_left = maxi(0, place_left - 1)
 			done += 1
 
@@ -2315,7 +2323,7 @@ func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float =
 func _draw_hand(font: Font) -> void:
 	COMIC.panel(self, Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), COMIC.CREAM, 4.0, 7.0)
 	COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
-		"牌庫 %d 張　本球可擺 %d/%d　（放上機台就消耗・沒放的留到下一球）" % [deck.draw_pile.size(), place_left, place_cap()],
+		"手牌 %d　本球可擺 %d/%d　（放 1 張上機台・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap()],
 		10, COMIC.INK, 0.0)
 	for i in hand.size():
 		var r := _hand_rect(i)
@@ -2388,7 +2396,7 @@ func _draw_status(font: Font) -> void:
 	COMIC.rrect(self, INFO_BOX, 14.0, C_WHITE)
 	COMIC.rrect_outline(self, INFO_BOX, 14.0, C_INK, 4.0)
 	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 19.0,
-		"牌庫 %d 張" % deck.draw_pile.size(), 11, C_SLATE, 0.0)
+		"牌庫 %d　棄牌 %d" % [deck.draw_pile.size(), deck.discard_pile.size()], 11, C_SLATE, 0.0)
 	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 38.0,
 		"機台 %d 個・可擺 %d/%d" % [board.part_count(), place_left, place_cap()],
 		11, COMIC.RED if place_left <= 0 else C_INK, 0.0)
@@ -2750,7 +2758,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect_outline(ci, pill, 22.0, COMIC.INK, 5.0)
 	COMIC.ctext(ci, font, 360, 172, "ROGUELIKE", 26, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 226, "夜市彈珠台・平塗粗框版", 15, C_WHITE, 2.0)
-	COMIC.ctext(ci, font, 360, 264, "一關 5 顆球．牌庫就是你的收藏，每球挑 1 張擺上機台", 13, Color(1, 1, 1, 0.85), 0.0)
+	COMIC.ctext(ci, font, 360, 264, "一關 5 顆球．每球從牌庫抽 4 張，選 1 張擺上機台", 13, Color(1, 1, 1, 0.85), 0.0)
 	COMIC.ctext(ci, font, 360, 288, "拉把蓄力：往下拉越深球越快，鬆手從高處軌道衝出", 11,
 		Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.9), 0.0)
 	for i in DB.SCHOOLS.size():
@@ -2794,7 +2802,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect(ci, Rect2(note.position + Vector2(0, 8), note.size), 18.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, note, 18.0, C_WHITE)
 	COMIC.rrect_outline(ci, note, 18.0, COMIC.INK, 5.0)
-	COMIC.ctext(ci, font, 360, 880, "流程：看牌庫 → 挑 1 張擺盤（放上去才消耗）→ 拉把發射 → 打一顆球（機台保留）", 11, C_INK, 0.0)
+	COMIC.ctext(ci, font, 360, 880, "流程：抽 4 張 → 放 1 張 → 其餘進棄牌區 → 拉把發射；牌庫不足 4 張時把棄牌洗回牌庫", 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 904, "總分達標就立刻過關（不用打完 5 顆），進商店買零件／球種，共 6 關", 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "上層＝輔助場（磁力／加速／聚光）　中層＝碰撞零件　下層＝結算洞口", 11, COMIC.RED, 0.0)
 	COMIC.ctext(ci, font, 360, 952, "拖曳放置　滾輪／R 旋轉　右鍵丟棄　拉把發射　1／2／3 選流派　C 圖鑑", 11, C_SLATE, 0.0)

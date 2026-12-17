@@ -1,15 +1,13 @@
 extends RefCounted
 
 # =====================================================================
-# DeckManager：牌庫（v4.17 起沒有抽牌堆／棄牌堆之分）
+# DeckManager：牌庫 / 手牌 / 棄牌區（v4.17 重新定義）
 #
 # 一張卡的生命週期：
-#   draw_pile（＝玩家擁有的收藏，全部顯示在下方手牌列）
-#     └──放上機台──> 從 draw_pile 移除（這關不能再看到同一張，不會出現第二個分裂器）
-#   進新關卡：機台上的零件圖紙回到 draw_pile（跨關不會少牌）
-#   商店買牌：直接加進 draw_pile
-#
-# discard_pile 只為舊介面相容而保留，正常情況永遠是空的。
+#   牌庫 ──每回合抽──> 手牌（一次抽 4 張，不足 4 張就抽剩下的）
+#      ├──選來放上機台──> 留在機台（這關不再回到牌庫；進新關才回收）
+#      └──沒放的──> 棄牌區
+#   牌庫不足 4 張：抽完剩下的之後，把棄牌區洗回牌庫，下一回合再抽 4 張。
 # =====================================================================
 
 var draw_pile: Array = []
@@ -31,11 +29,16 @@ func draw(n: int) -> Array:
 	var hand: Array = []
 	for i in n:
 		if draw_pile.is_empty():
-			_reshuffle()
+			reshuffle()
 		if draw_pile.is_empty():
 			break
 		hand.append(String(draw_pile.pop_back()))
 	return hand
+
+
+# 把棄牌區洗回牌庫（牌不夠 4 張時呼叫，讓下一回合有牌可抽）
+func reshuffle() -> void:
+	_reshuffle()
 
 
 func discard(id: String) -> void:
