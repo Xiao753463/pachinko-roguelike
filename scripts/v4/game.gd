@@ -210,6 +210,8 @@ func _start_level() -> void:
 				back.append(String(p["id"]))
 		if back.size() > 0:
 			deck.add(back)
+		# 進新關卡也把棄牌區洗回牌庫：換關後每個零件都回到抽牌循環
+		deck.reshuffle()
 	board.reset()
 	shot_paths.clear()
 	combo_lv = 0
