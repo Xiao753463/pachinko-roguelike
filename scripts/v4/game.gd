@@ -2922,14 +2922,43 @@ func _draw_combo(ci: CanvasItem, font: Font) -> void:
 		return
 	var t := Time.get_ticks_msec() / 1000.0
 	var grow := clampf(float(score.combo) / 40.0, 0.0, 1.0)
-	var sz := int(round(16.0 + 20.0 * grow))
-	var cx := 486.0
-	var cy := 200.0
 	var col: Color = COMIC.YEL
 	if score.combo >= 20:
 		col = COMIC.ORANGE
 	if score.combo >= 30:
 		col = COMIC.RED
+	# 鏡頭放大時：連擊牌固定在放大視窗右上角，跟球一起移動（跟分數牌對稱）
+	if cam_zoom >= 1.05:
+			var u := 1.0 / maxf(cam_zoom, 0.01)
+			var sz := maxi(6, int(round((22.0 + 16.0 * grow) * u)))
+			var s2 := maxi(5, int(round(13.0 * u)))
+			var t1 := "連擊 %d" % score.combo
+			var t2 := "×%.2f" % score.combo_mul()
+			var w1 := font.get_string_size(t1, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+			var w2 := font.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, s2).x
+			var pad := 15.0 * u
+			var pw := maxf(w1, w2) + pad * 2.0
+			var ph := float(sz) * 1.5 + float(s2) * 1.35
+			var top := _flight_topleft()
+			var right := top.x + G.VIEW_W * u - 16.0 * u
+			var plate := Rect2(right - pw, top.y + 40.0 * u, pw, ph)
+			var pc := plate.get_center()
+			# 20 連以上加一層旋轉星形爆閃
+			if score.combo >= 20:
+				var pts := COMIC.burst(Vector2.ZERO, maxf(pw, ph) * 0.72, 12, 0.6, 0.08)
+				ci.draw_set_transform(pc, sin(t * 1.6) * 0.15, Vector2.ONE)
+				ci.draw_colored_polygon(pts, Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, 0.28))
+			ci.draw_set_transform(Vector2.ZERO)
+			COMIC.rrect(ci, Rect2(plate.position + Vector2(0, 6.0) * u, plate.size), 12.0 * u, Color(0.04, 0.03, 0.06, 0.5))
+			COMIC.rrect(ci, plate, 12.0 * u, col)
+			COMIC.rrect_outline(ci, plate, 12.0 * u, COMIC.INK, 3.0 * u)
+			COMIC.ctext(ci, font, pc.x, plate.position.y + float(sz) * 0.98, t1, sz, COMIC.CREAM, 2.6 * u)
+			COMIC.ctext(ci, font, pc.x, plate.end.y - float(s2) * 0.42, t2, s2, COMIC.CREAM, 2.0 * u)
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			return
+	var sz := int(round(16.0 + 20.0 * grow))
+	var cx := 486.0
+	var cy := 200.0
 	# 爆炸底＋旋轉
 	var spin := sin(t * 2.0) * 0.12
 	ci.draw_set_transform(Vector2(cx, cy), spin, Vector2.ONE)

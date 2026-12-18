@@ -28,6 +28,11 @@ func _ready() -> void:
 	game.level_score = 1180.0
 	await _frames(4)
 	await _save("v4_25_flight_score_hi")
+	# 連擊牌固定在放大視窗右上角
+	game.score.combo = 26
+	await _frames(3)
+	await _save("v4_29_flight_combo")
+	game.score.combo = 0
 	game.level_score = 2400.0
 	await _frames(4)
 	await _save("v4_25_flight_score_top")
