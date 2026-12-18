@@ -1,6 +1,6 @@
 extends Node2D
 
-# 魔王關截圖：直接跳到第 3／6／9 關，看禁放區、球數限制、得分稅長什麼樣
+# 魔王關截圖：直接跳到第 3／6／9 關，看魔王主題場地、限制列、禁放區
 #   godot --path <proj> res://tests/boss_test.tscn
 
 const OUT := "C:/Users/User/Doubao/chats/2026-12-14/new-chat/pachinko-roguelike/shots/"
@@ -23,20 +23,22 @@ func _ready() -> void:
 	game.level = 3
 	game._start_level()
 	await _frames(10)
+	await _save("v4_35_boss_splash")
+	await _frames(130)
 	print("L3 boss=%s balls=%d tax=%.2f target=%d bun=%d mods=%s" % [
 		game.boss, game.balls_max, game.score_tax, int(game.target), game.ban_rects.size(),
 		str(game.boss_mods)])
 	await _save("v4_30_boss_l3")
 	game.level = 6
 	game._start_level()
-	await _frames(10)
+	await _frames(140)
 	print("L6 boss=%s balls=%d tax=%.2f target=%d bun=%d mods=%s" % [
 		game.boss, game.balls_max, game.score_tax, int(game.target), game.ban_rects.size(),
 		str(game.boss_mods)])
 	await _save("v4_30_boss_l6")
 	game.level = 9
 	game._start_level()
-	await _frames(10)
+	await _frames(140)
 	print("L9 boss=%s balls=%d tax=%.2f target=%d bun=%d mods=%s" % [
 		game.boss, game.balls_max, game.score_tax, int(game.target), game.ban_rects.size(),
 		str(game.boss_mods)])

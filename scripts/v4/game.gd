@@ -45,6 +45,12 @@ const C_CAB := Color("#d81b70")
 const C_CAB_IN := Color("#17142b")
 const C_FIELD := Color("#2b2456")
 const C_GRID := Color(0.9, 0.86, 1.0, 0.07)
+# 魔王關配色：暗酒紅底、火紅光、血紅斜線
+const C_BOSS_BG := Color("#300b18")
+const C_BOSS_RAY := Color(1.0, 0.30, 0.28, 0.14)
+const C_BOSS_GRID := Color(1.0, 0.44, 0.44, 0.12)
+const C_BOSS_RED := Color("#e8273a")
+const C_BOSS_DEEP := Color("#46040f")
 const C_NEON := Color("#5fe3e8")
 const C_WARM := Color("#ffd23f")
 const C_MAGENTA := Color("#d81b70")
@@ -234,6 +240,7 @@ var cam_zoom := 1.0
 var cam_focus := Vector2(360.0, 640.0)
 # 達標爆牌：-1 表示沒觸發，>=0 是經過秒數
 var gate_t := -1.0
+var boss_t := 0.0    # 魔王關進場警報（秒）
 # 擊中頓幀：把時間放慢 50～80 毫秒，打擊感更重
 const HIT_STOP_SCALE := 0.30
 var hit_stop_until := 0
@@ -299,6 +306,7 @@ func _start_level() -> void:
 	web_shots.clear()
 	# 魔王關：先決定本關的限制，再撒釘子與金幣
 	_roll_boss()
+	boss_t = 1.6 if boss else 0.0
 	# 起始釘子就是「可破壞的釘子」，不再另外撒木箱路障
 	_seed_base_pegs()
 	_seed_coins()
@@ -805,6 +813,7 @@ func _leave_shop() -> void:
 # =====================================================================
 func _process(delta: float) -> void:
 	message_t = maxf(0.0, message_t - delta)
+	boss_t = maxf(0.0, boss_t - delta)
 	state_t += delta
 	_update_hit_stop()
 	_update_knockback(delta)
@@ -1850,71 +1859,146 @@ func _crystal(c: Vector2, w: float, h: float, col: Color) -> void:
 		Color(1.0, 1.0, 1.0, 0.55), 3.0)
 
 
-# 魔王關「禁放區」：紅底＋每格斜線＋粗紅框＋禁放標籤
+# 魔王關「禁放區」：血紅底＋整片斜紋＋粗紅框＋大白字禁放標籤
 func _draw_ban_zones(font: Font) -> void:
 	if ban_rects.is_empty():
 		return
 	var now := float(Time.get_ticks_msec()) * 0.001
-	var pulse := 0.16 + 0.05 * sin(now * 2.6)
+	var pulse := 0.5 + 0.5 * sin(now * 2.2)
 	for rr0 in ban_rects:
 		var rr: Rect2 = rr0
 		var wr := Rect2(G.FX0 + rr.position.x * G.CELL, G.FY0 + rr.position.y * G.CELL,
 			rr.size.x * G.CELL, rr.size.y * G.CELL)
-		COMIC.rrect(self, wr, 10.0, Color(0.55, 0.05, 0.12, pulse))
-		for cy in range(int(rr.position.y), int(rr.end.y)):
-			for cx in range(int(rr.position.x), int(rr.end.x)):
-				var x0 := G.FX0 + float(cx) * G.CELL
-				var y0 := G.FY0 + float(cy) * G.CELL
-				draw_line(Vector2(x0 + 3.0, y0 + G.CELL - 3.0), Vector2(x0 + G.CELL - 3.0, y0 + 3.0),
-					Color(0.95, 0.30, 0.36, 0.55), 2.5)
-		COMIC.rrect_outline(self, wr, 10.0, Color(0.85, 0.12, 0.22), 3.5)
-		var lr := Rect2(wr.position + Vector2(6, 6), Vector2(74, 22))
-		COMIC.rrect(self, lr, 8.0, Color(0.06, 0.03, 0.07, 0.92))
-		COMIC.rrect_outline(self, lr, 8.0, Color(0.95, 0.30, 0.36), 2.0)
-		COMIC.text(self, font, lr.position + Vector2(7, 16), "禁放區", 13, Color(1, 0.86, 0.86), 0.0)
+		# 底色：越接近整片封鎖越紅，會呼吸
+		COMIC.rrect(self, wr, 10.0, Color(0.52, 0.03, 0.10, 0.26 + 0.12 * pulse))
+		COMIC.rrect(self, wr.grow(-4.0), 8.0, Color(0.72, 0.05, 0.14, 0.20 + 0.10 * pulse))
+		# 整片斜紋（不是一格一條，看起來才像封鎖線）
+		var step := 16.0
+		var x := wr.position.x - wr.size.y
+		while x < wr.end.x:
+			var p0 := Vector2(maxf(x, wr.position.x), wr.position.y + (maxf(x, wr.position.x) - x))
+			var p1 := Vector2(minf(x + wr.size.y, wr.end.x),
+				wr.position.y + (minf(x + wr.size.y, wr.end.x) - x))
+			if p0.x < p1.x:
+				draw_line(p0, p1, Color(0.98, 0.24, 0.28, 0.42), 3.0)
+			x += step
+		# 框：黑底＋紅框，脈動
+		COMIC.rrect_outline(self, wr, 10.0, C_INK, 6.0)
+		COMIC.rrect_outline(self, wr.grow(-3.0), 9.0, C_BOSS_RED, 3.0)
+		COMIC.rrect_outline(self, wr.grow(-7.0), 7.0, Color(1, 0.35, 0.38, 0.30 + 0.30 * pulse), 2.0)
+		# 大標籤：黑底白字「禁 放 區」＋第二行說明
+		var cap := Vector2(136.0, 46.0)
+		var lr := Rect2(wr.get_center().x - cap.x * 0.5, wr.get_center().y - cap.y * 0.5, cap.x, cap.y)
+		COMIC.rrect(self, Rect2(lr.position + Vector2(0, 4), lr.size), 10.0, Color(0.03, 0.01, 0.03, 0.55))
+		COMIC.rrect(self, lr, 10.0, Color(0.10, 0.02, 0.05, 0.94))
+		COMIC.rrect_outline(self, lr, 10.0, C_BOSS_RED, 3.5)
+		COMIC.ctext(self, font, lr.get_center().x, lr.position.y + 21.0, "禁 放 區", 19,
+			Color(1, 0.90, 0.90), 0.0)
+		COMIC.ctext(self, font, lr.get_center().x, lr.position.y + 38.0, "禁止放置零件", 10,
+			Color(1, 0.55, 0.58), 0.0)
 
 
-# 魔王關限制膠囊列：畫在盤面最上緣，整關都看得到
+# 魔王關限制列：畫在盤面上方（HUD 下方的空位），一眼看到有哪些規則
 func _draw_boss_chips(font: Font) -> void:
 	if not boss:
 		return
-	var x := G.FX0 + 5.0
-	var y := G.FY0 + 7.0
-	var items: Array = ["魔王關"]
+	# 發射中鏡頭放大時收起，畫面只留盤面
+	if state == "flying" or cam_zoom >= 1.05:
+		return
+	var now := float(Time.get_ticks_msec()) * 0.001
+	var pulse := 0.5 + 0.5 * sin(now * 3.2)
+	var rr := Rect2(152.0, 90.0, 544.0, 74.0)
+	COMIC.rrect(self, Rect2(rr.position + Vector2(0, 5), rr.size), 16.0, Color(0.03, 0.01, 0.03, 0.58))
+	COMIC.rrect(self, rr, 16.0, Color(0.26, 0.03, 0.09, 0.96))
+	COMIC.rrect_outline(self, rr, 16.0, C_INK, 4.5)
+	COMIC.rrect_outline(self, rr.grow(-3.0), 13.0, Color(0.95, 0.18, 0.24, 0.45 + 0.35 * pulse), 2.0)
+	# 左側：魔王關章
+	var badge := Rect2(rr.position.x + 6.0, rr.position.y + 8.0, 104.0, 58.0)
+	COMIC.rrect(self, badge, 10.0, C_BOSS_RED)
+	COMIC.rrect_outline(self, badge, 10.0, C_INK, 3.5)
+	COMIC.ctext(self, font, badge.get_center().x, badge.position.y + 27.0, "魔王關", 22, COMIC.CREAM, 0.0)
+	COMIC.ctext(self, font, badge.get_center().x, badge.position.y + 45.0,
+		"第 %d 關・BOSS" % level, 9, Color(1, 0.88, 0.88), 0.0)
+	COMIC.ctext(self, font, badge.get_center().x, badge.position.y + 55.0,
+		"BOSS STAGE", 7, Color(1, 0.72, 0.72), 0.0)
+	# 目標分數
+	COMIC.text(self, font, Vector2(rr.position.x + 118.0, rr.position.y + 28.0), "目標", 10, Color(1, 0.72, 0.74), 0.0)
+	COMIC.text(self, font, Vector2(rr.position.x + 118.0, rr.position.y + 54.0), "%d" % int(target), 20, COMIC.YEL, 3.0)
+	# 右側：限制清單（一句話寫清楚效果，自動換行最多三列）
+	var area_x := rr.position.x + 208.0
+	var area_w := rr.end.x - 10.0 - area_x
+	COMIC.text(self, font, Vector2(area_x, rr.position.y + 18.0), "本關限制", 10, Color(1, 0.74, 0.76), 0.0)
+	var cx := area_x
+	var cy := rr.position.y + 22.0
 	for m in boss_mods:
-		items.append(String(m["name"]))
-	for it0 in items:
-		var it := String(it0)
-		var w := font.get_string_size(it, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 24.0
-		var rr := Rect2(x, y, w, 22.0)
-		var col := Color(0.80, 0.10, 0.18, 0.92) if it == "魔王關" else Color(0.08, 0.05, 0.12, 0.92)
-		COMIC.rrect(self, rr, 11.0, col)
-		COMIC.rrect_outline(self, rr, 11.0, COMIC.INK, 2.2)
-		COMIC.text(self, font, Vector2(x + 9.0, y + 16.0), it, 12, COMIC.CREAM, 0.0)
-		x += w + 6.0
+		var label := _boss_chip_text(m)
+		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var cw := tw + 26.0
+		if cx + cw > area_x + area_w:
+			cx = area_x
+			cy += 18.0
+			if cy > rr.position.y + 56.0:
+				break
+		var chip := Rect2(cx, cy, cw, 16.0)
+		COMIC.rrect(self, chip, 8.0, Color(0.08, 0.02, 0.05, 0.94))
+		COMIC.rrect_outline(self, chip, 8.0, Color(0.95, 0.30, 0.34, 0.9), 1.6)
+		draw_circle(Vector2(chip.position.x + 8.0, chip.get_center().y), 3.2, C_BOSS_RED)
+		COMIC.text(self, font, Vector2(chip.position.x + 14.0, chip.position.y + 11.5), label, 12,
+			Color(1, 0.92, 0.92), 0.0)
+		cx += cw + 6.0
+
+
+# 限制的短句：直接寫出「這條規則做什麼」，不要只給名稱
+func _boss_chip_text(m: Dictionary) -> String:
+	match String(m.get("id", "")):
+		"ban":
+			return "紅色斜線區塊禁放"
+		"fewballs":
+			return "本關只有 %d 顆球" % balls_max
+		"tax":
+			return "全關得分 ×%.2f（少 %d%%）" % [score_tax, int(round((1.0 - score_tax) * 100.0))]
+		"pegs":
+			return "起始釘子多 %d 顆" % peg_extra
+	return String(m.get("desc", m.get("name", "")))
 
 
 func _draw_field() -> void:
 	var fr := Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0)
+	var now := float(Time.get_ticks_msec()) * 0.001
+	var bz := boss
+	var pulse := 0.5 + 0.5 * sin(now * 2.4)
+	# 魔王關：盤面外圍先墊一圈會呼吸的紅光，整台機器的氣壓都變了
+	if bz:
+		for k in 3:
+			var grow := 10.0 + float(k) * 7.0 + pulse * 4.0
+			COMIC.rrect(self, fr.grow(grow), 24.0 + grow,
+				Color(0.92, 0.10, 0.18, (0.30 - float(k) * 0.09) * (0.55 + pulse * 0.45)))
 	COMIC.rrect(self, fr.grow(9.0), 24.0, C_INK)
-	COMIC.rrect(self, fr, 20.0, C_FIELD)
+	COMIC.rrect(self, fr, 20.0, C_BOSS_BG if bz else C_FIELD)
 	COMIC.rays(self, Rect2(fr.position + Vector2(10, 10), fr.size - Vector2(20, 20)),
-		Vector2(fr.get_center().x, fr.position.y + fr.size.y * 0.32), 24, Color(0.78, 0.72, 1.0, 0.10))
+		Vector2(fr.get_center().x, fr.position.y + fr.size.y * 0.32), 24,
+		C_BOSS_RAY if bz else Color(0.78, 0.72, 1.0, 0.10))
+	# 魔王關：盤面中央一枚半透明巨大「魔王關」印章，墊在零件後面
+	if bz:
+		COMIC.ctext(self, _get_ui_font(), fr.get_center().x, fr.get_center().y + 30.0,
+			"魔 王 關", 96, Color(1.0, 0.24, 0.30, 0.11 + 0.03 * pulse), 0.0)
 	# 細格線（很淡，只當對位用）
+	var gc := C_BOSS_GRID if bz else C_GRID
 	for cx in range(G.COLS + 1):
 		var x := G.FX0 + float(cx) * G.CELL
-		draw_line(Vector2(x, G.FY0), Vector2(x, G.FIELD_BOTTOM), C_GRID, 1.0)
+		draw_line(Vector2(x, G.FY0), Vector2(x, G.FIELD_BOTTOM), gc, 1.0)
 	for cy in range(G.ROWS + 1):
 		var y := G.FY0 + float(cy) * G.CELL
-		draw_line(Vector2(G.FX0, y), Vector2(G.FX1, y), C_GRID, 1.0)
-	# 三層分隔：冷光青細虛線
+		draw_line(Vector2(G.FX0, y), Vector2(G.FX1, y), gc, 1.0)
+	# 三層分隔：冷光青細虛線（魔王關換成血紅）
 	var y_top := G.FY0 + float(G.ROWS) * G.CELL * 0.24
 	var y_mid := G.FY0 + float(G.ROWS) * G.CELL * 0.72
+	var sep_col := (Color(COMIC.RED.r, 0.16, 0.22, 0.55) if bz else
+		Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.28))
 	for yy in [y_top, y_mid]:
 		var x2 := G.FX0 + 6.0
 		while x2 < G.FX1 - 6.0:
-			draw_line(Vector2(x2, yy), Vector2(minf(x2 + 9.0, G.FX1 - 6.0), yy),
-				Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.28), 2.0)
+			draw_line(Vector2(x2, yy), Vector2(minf(x2 + 9.0, G.FX1 - 6.0), yy), sep_col, 2.0)
 			x2 += 19.0
 	# 佈署區虛線框（提案裡的綠色虛線改成冷光青）
 	var zone := fr.grow(-12.0)
@@ -1940,6 +2024,10 @@ func _draw_field() -> void:
 			draw_rect(r, Color(0.04, 0.02, 0.08, 0.22), true)
 	# 盤面外框
 	COMIC.rrect_outline(self, fr, 20.0, C_INK, 5.0)
+	# 魔王關：內圈紅色警戒框＋四角斜紋警戒塊，像被圍起來的危險場地
+	if bz:
+		COMIC.rrect_outline(self, fr.grow(-6.0), 16.0, Color(0.95, 0.16, 0.22, 0.35 + 0.35 * pulse), 3.0)
+		_hazard_corners(fr, pulse)
 	# 左側白色導軌（提案機台左邊那條細白線）
 	draw_line(Vector2(G.FX0 + 7.0, G.FY0 + 14.0), Vector2(G.FX0 + 7.0, G.FIELD_BOTTOM - 12.0),
 		Color(1, 1, 1, 0.85), 3.0)
@@ -1951,7 +2039,8 @@ func _draw_field() -> void:
 		li += 1
 	# 層標籤：淡白小字，不搶畫面
 	var font := _get_ui_font()
-	_layer_tag(font, G.FY0 + 12.0, "上層・輔助", COMIC.SKY)
+	if not bz:
+		_layer_tag(font, G.FY0 + 12.0, "上層・輔助", COMIC.SKY)
 	_layer_tag(font, y_top + 10.0, "中層・碰撞", C_WARM)
 	_layer_tag(font, y_mid + 10.0, "下層・經過", COMIC.SKY)
 
@@ -1961,6 +2050,23 @@ func _layer_tag(font: Font, y: float, s: String, accent: Color) -> void:
 	COMIC.text(self, font, Vector2(G.FX0 + 18.0, y + 4.0), s, 9, C_INK, 1.4)
 	draw_string(font, Vector2(G.FX0 + 18.0, y + 4.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9,
 		Color(1, 1, 1, 0.72))
+
+
+# 魔王關四角的紅色 L 形警戒框（會呼吸），讓場地看起來「被鎖住」
+func _hazard_corners(fr: Rect2, pulse: float) -> void:
+	var col := Color(0.98, 0.20, 0.26, 0.50 + 0.40 * pulse)
+	var l := 46.0
+	var o := 7.0
+	var xs := [fr.position.x + o, fr.end.x - o - l]
+	var ys := [fr.position.y + o, fr.end.y - o - l]
+	for i in 2:
+		var x0 := float(xs[i])
+		var y0 := float(ys[i])
+		# 每個角兩條：水平與垂直
+		draw_line(Vector2(x0, y0), Vector2(x0 + l, y0), col, 5.0)
+		draw_line(Vector2(x0, y0), Vector2(x0, y0 + l), col, 5.0)
+		draw_line(Vector2(x0 + l, y0), Vector2(x0 + l, y0 + 10.0), Color(1, 1, 1, 0.35), 2.0)
+		draw_line(Vector2(x0, y0 + l), Vector2(x0 + 10.0, y0 + l), Color(1, 1, 1, 0.35), 2.0)
 
 
 
@@ -2561,10 +2667,10 @@ func _draw_hud(font: Font) -> void:
 	var bar := Rect2(24, 14, 672, 76)
 	COMIC.rrect(self, Rect2(bar.position + Vector2(0, 8), bar.size), 20.0, Color(0.03, 0.02, 0.06, 0.60))
 	COMIC.rrect(self, bar, 20.0, C_WHITE)
-	COMIC.rrect_outline(self, bar, 20.0, C_INK, 5.0)
+	COMIC.rrect_outline(self, bar, 20.0, C_BOSS_RED if boss else C_INK, 5.0)
 	# 左側：關卡
 	COMIC.text(self, font, Vector2(46, 44), "關卡", 12, C_SLATE, 0.0)
-	COMIC.text(self, font, Vector2(46, 74), str(level), 26, C_INK, 0.0)
+	COMIC.text(self, font, Vector2(46, 74), str(level), 26, C_BOSS_RED if boss else C_INK, 0.0)
 	# 累計進度
 	var frac := clampf(level_score / maxf(1.0, target), 0.0, 1.0)
 	COMIC.text(self, font, Vector2(120, 44), "本關累計", 11, C_SLATE, 0.0)
@@ -2576,7 +2682,7 @@ func _draw_hud(font: Font) -> void:
 	var sw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
 	COMIC.text(self, font, Vector2(560 - sw, 72), s, 30, C_INK, 0.0)
 	var tw := font.get_string_size("/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	COMIC.text(self, font, Vector2(560 - tw, 42), "/ %d" % int(target), 12, C_SLATE, 0.0)
+	COMIC.text(self, font, Vector2(560 - tw, 42), "/ %d" % int(target), 12, C_BOSS_RED if boss else C_SLATE, 0.0)
 	# 得分稅提示（魔王關）
 	if score_tax < 0.999:
 		COMIC.text(self, font, Vector2(120, 84), "得分 ×%.2f" % score_tax, 12, COMIC.RED, 0.0)
@@ -2849,6 +2955,7 @@ func paint_overlay(ci: CanvasItem) -> void:
 	_draw_floaters(ci, font)
 	_draw_sfx(ci, font)
 	_draw_message(ci, font)
+	_draw_boss_splash(ci, font)
 	if state == "select":
 		_draw_select(ci, font)
 	elif state == "codex":
@@ -3174,8 +3281,33 @@ func _draw_sfx(ci: CanvasItem, font: Font) -> void:
 			float(q["r"]) * (0.9 + 0.1 * k))
 
 
+# 魔王關進場警報：紅色橫幅＋大字，1.6 秒後淡出
+func _draw_boss_splash(ci: CanvasItem, font: Font) -> void:
+	if boss_t <= 0.0 or state == "select" or state == "flying":
+		return
+	var t := 1.6 - boss_t
+	var pop := 1.0 + 0.10 * sin(clampf(t * 5.0, 0.0, PI))
+	var a := clampf(boss_t / 0.45, 0.0, 1.0)
+	ci.draw_rect(Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0),
+		Color(0.55, 0.02, 0.06, 0.26 * a), true)
+	var y := 500.0
+	var band := Rect2(0, y - 52.0, G.VIEW_W, 104.0)
+	ci.draw_rect(Rect2(band.position + Vector2(0, 6), band.size), Color(0.02, 0.0, 0.02, 0.55 * a), true)
+	ci.draw_rect(band, Color(0.20, 0.02, 0.06, 0.94 * a), true)
+	ci.draw_line(Vector2(0, band.position.y), Vector2(G.VIEW_W, band.position.y),
+		Color(0.97, 0.16, 0.22, a), 6.0)
+	ci.draw_line(Vector2(0, band.end.y), Vector2(G.VIEW_W, band.end.y),
+		Color(0.97, 0.16, 0.22, a), 6.0)
+	COMIC.ctext(ci, font, G.VIEW_W * 0.5, y + 18.0, "！ 魔 王 關 ！", int(46 * pop), COMIC.CREAM, 5.0)
+	var sub := "第 %d 關　目標 %d　限制 %d 項" % [level, int(target), boss_mods.size()]
+	COMIC.ctext(ci, font, G.VIEW_W * 0.5, y + 46.0, sub, 15, Color(1, 0.80, 0.62), 2.0)
+
+
 func _draw_message(ci: CanvasItem, font: Font) -> void:
 	if message == "" or message_t <= 0.0:
+		return
+	# 魔王關：上方是常駐的限制列，訊息膠囊讓開，避免疊字
+	if boss and state in ["build", "levelclear", "over", "clear"]:
 		return
 	var mw := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var r := Rect2(G.VIEW_W * 0.5 - mw * 0.5 - 16.0, 112, mw + 32.0, 28)
