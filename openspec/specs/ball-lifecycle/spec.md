@@ -24,7 +24,7 @@
 | `linear_damp` / `angular_damp` | 0.02 / 0.06 |
 | `gravity_scale` | `BALL_GRAVITY = 0.82` |
 | CCD | `CCD_MODE_CAST_SHAPE` |
-| `collision_layer` / `collision_mask` | 1 / 2（只撞中層零件、路障、機台框） |
+| `collision_layer` / `collision_mask` | 1 / 2（只撞中層零件、起始釘、機台框） |
 | `max_contacts_reported` | 6 |
 | 物理材質 | 球種有 `mat_bounce` 時：`bounce = clamp(mat_bounce, 0, 1.05)`、`friction = 0.12`；否則用預設材質 |
 
@@ -77,11 +77,9 @@
 - **WHEN** 球撞過倍率釘 A 之後分裂
 - **THEN** 分身撞到 A 時不會再觸發倍率
 
-### Requirement: 起始釘與路障耐久
-起始圓釘（`seed` 且有 `hp`）是會計分的中層零件，每次有效碰撞 SHALL 扣耐久（一般 1、刀珠 2），
+### Requirement: 起始釘耐久
+起始圓釘（`seed` 且有 `hp`）是會計分的中層零件，每次有效碰撞 SHALL 扣球種 `peg_chip` 點耐久（一般 1、刀珠 2），
 歸零碎掉時這顆球 `raw += 45`、連擊 +2。
-路障（帶 `oi` meta 的物件）SHALL 有獨立的 160 ms 冷卻，每次碰撞扣耐久（一般 1、刀珠 3），不計碰撞分、不計入碰撞上限；
-爆掉時這顆球 `raw += 55`、連擊 +2。
 
 #### Scenario: 刀珠擊碎起始釘
 - **WHEN** 刀珠撞到剩 2 點耐久的起始釘
@@ -91,17 +89,22 @@
 每物理幀系統 SHALL 對每顆球套用 `board.fields()` 的場：
 磁力場在半徑 `r` 內（且距離 > 8）施加 `p × (1 - dist / r)` 的向心力，每幀持續；
 其餘場以零件佔用矩形（外擴 2 px）判定，對同一顆球只觸發一次（meta `field_used`）。
+觸發時連擊 MUST 加上場零件資料的 `combo`（加速道 2、減速帶 0、倍率帶 1），不得寫死在程式裡。
 
 | `eff` | 效果 |
 |---|---|
-| `accel` | `v = v × 1.10 + (0, 260)`，連擊 +2 |
-| `decel` | `v ×= 0.62` |
-| `boost` | `ball_mult ×= mult_step`（預設 1.10，上限 2.2），連擊 +1 |
+| `accel` | `v = v × 1.10 + (0, 260)`，連擊 + `combo` |
+| `decel` | `v ×= 0.62`，連擊 + `combo` |
+| `boost` | `ball_mult ×= mult_step`（預設 1.10，上限 2.2），連擊 + `combo` |
 
 #### Scenario: 球穿過加速場
 - **WHEN** 球第一次進入加速場的矩形
 - **THEN** 速度乘 1.10 並往下加 260，連擊 +2
 - **AND** 同一顆球再次進入同一個加速場時沒有效果
+
+#### Scenario: 調整加速道連擊
+- **WHEN** 把加速道資料的 `combo` 改成 3
+- **THEN** 球穿過時連擊 +3，說明視窗也顯示「連擊 +3」
 
 ### Requirement: 分裂
 分裂 SHALL 在來源球位置附近（x ±12、y -2）生成分身：速度為來源 `× 0.72` 加上 `x ±160, y -40..90` 的隨機量，

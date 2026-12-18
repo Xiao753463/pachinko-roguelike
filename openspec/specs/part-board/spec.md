@@ -35,7 +35,7 @@
 ### Requirement: 可放置判定
 `board.cells_free(layer, cx, cy, w, h, ignore)` SHALL 在下列任一情況回傳 false：
 超出盤面 `[0, COLS) × [0, ROWS)`；任一格在右上角軌道弧線區（`cx ≥ COLS − 4` 且 `cy < 10`）；
-中層且任一格有路障；任一格已被同層其他零件佔用（`ignore` 指定的 idx 除外）。
+任一格已被同層其他零件佔用（`ignore` 指定的 idx 除外）。
 擺盤時另外 MUST 檢查 `place_left > 0` 與魔王禁放區 `_ban_blocked`（佔格矩形碰到任一禁區就不行）。
 
 #### Scenario: 軌道弧線區
@@ -50,7 +50,8 @@
 - **THEN** 預覽與放置位置都貼在最底列，只有 x 跟著游標
 
 ### Requirement: 放置
-`board.place(id, cx, cy, rot, card)` SHALL 依序：以 `foot(id, rot)` 算佔格、建立零件字典、
+`board.place(id, cx, cy, rot, card)` SHALL 依序：以 `foot(id, rot)` 算佔格、建立零件字典
+（`spin = 資料 spin（預設 1）×（(cx + cy) 為偶數 ? +1 : −1）`）、
 中層時移除被蓋到的起始釘、寫入佔格、中層時生成物理本體、重算聚光燈強化，最後回傳 idx。
 `place()` 本身不檢查合法性，呼叫端 MUST 先用 `cells_free` 判定。
 放下後 `game.gd` 把被零件蓋住的金幣挪到空位。
@@ -62,6 +63,10 @@
 #### Scenario: 下層零件不清起始釘
 - **WHEN** 在起始釘所在位置放一條加速道
 - **THEN** 起始釘保留，兩者共存
+
+#### Scenario: 旋轉方向
+- **WHEN** 旋轉靶（資料 `spin = 1`）放在 `(cx + cy)` 為奇數的位置
+- **THEN** `p.spin = -1`，逆向旋轉
 
 ### Requirement: 移動
 擺盤時拿起既有零件 SHALL 先 `place_unoccupy(idx)`：釋放佔格與物理本體，並把 `cx` 設為 −99。
@@ -134,14 +139,3 @@
 
 註：場效果的矩形判定（`ball_mgr._apply_fields`）與磁力中心用的是含偏移的 `rect_of`／`center_of`；
 目前只有中層零件會被擊退，所以實際上沒有差別。
-
-### Requirement: 路障（未啟用）
-`board.gd` 提供路障系統：`seed_obstacles(count, seed)` SHALL 在中層格線撒耐久 `OB_HP = 10` 的木箱
-（避開軌道弧線區與中層零件、彼此不相鄰），路障格 MUST 讓 `cells_free` 在中層回傳 false；碰撞與計分見 `ball-lifecycle`。
-
-#### Scenario: 路障擋住放置
-- **WHEN** 某格有存活的路障
-- **THEN** 中層零件不能放在涵蓋該格的位置，上下層零件可以
-
-註：目前沒有任何程式呼叫 `seed_obstacles`，路障不會出現在遊戲中（v4 改由可破壞的起始釘取代）。
-`board.gd` 裡的 `_bar_len`、`_bar_rot`、`_tri_points` 也沒有被使用。

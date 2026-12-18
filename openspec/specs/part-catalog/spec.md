@@ -50,15 +50,13 @@
 - **THEN** 球不會被反彈，只會觸發加速效果
 
 ### Requirement: 分類
-`cat` SHALL 是給懸浮說明與圖鑑看的分類字串：固定碰撞件、主動彈射件、機械裝置、得分裝置、特殊裝置、
-輔助裝置、洞口裝置、經過效果。分類只用於顯示，不影響行為。
+`cat` SHALL 是給懸浮說明與圖鑑看的分類字串，MUST 以 `part_db.gd` 的 `CAT_*` 常數填寫：
+`CAT_FIXED` 固定碰撞件、`CAT_BUMPER` 主動彈射件、`CAT_MACHINE` 機械裝置、`CAT_SCORE` 得分裝置、
+`CAT_SPECIAL` 特殊裝置、`CAT_AUX` 輔助裝置、`CAT_POCKET` 洞口裝置、`CAT_FIELD` 經過效果。分類只用於顯示，不影響行為。
 
 #### Scenario: 懸浮說明的分類小標
 - **WHEN** 游標停在旋轉靶上
 - **THEN** 說明視窗右上角顯示「機械裝置」
-
-註：`part_db.gd` 定義了 `CAT_*` 常數，但 `PARTS` 直接寫字串、沒有引用它們；
-聚光燈的「輔助裝置」不在 `CAT_*` 常數中；磁鐵在上層卻歸為「特殊裝置」。
 
 ### Requirement: 稀有度與價格欄位
 `rarity` SHALL 是 `common`／`rare`／`epic`／`legend` 之一，只用來決定圖鑑與商店卡片的色條顏色；
@@ -70,6 +68,7 @@
 
 ### Requirement: 零件數值表
 `PARTS` SHALL 包含下列 26 個零件（w×h 為設計格；— 表示沒有該欄位）。
+欄位的值都必須有程式讀取；下層 `field` 的 `combo` 是穿過時加的連擊。
 
 #### Scenario: 中層零件
 - **WHEN** 讀取 `layer = 1` 的零件
@@ -87,7 +86,7 @@
 | spring_kick | 彈簧彈射器 | 主動彈射件 | rect | 2×1 | bar_r 14 | 1.35 | 10 | 1 | kick | kick 620 | rare | 190 |
 | rotor | 旋轉靶 | 機械裝置 | rotor | 3×1 | bar_r 19 | 0.52 | 7 | 2 | rotor | spin 1 | rare | 160 |
 | lever | 擺動槓桿 | 機械裝置 | rotor | 3×1 | bar_r 13 | 0.60 | 9 | 2 | swing | 擺幅 42°、速度 2.4 | epic | 210 |
-| wheel | 轉盤 | 機械裝置 | rotor | 2×2 | bar_r 15 | 0.70 | 8 | 2 | wheel | blades 2、spin -1 | epic | 200 |
+| wheel | 轉盤 | 機械裝置 | rotor | 2×2 | bar_r 15 | 0.70 | 8 | 2 | wheel | blades 2、spin 1 | epic | 200 |
 | score_target | 得分靶 | 得分裝置 | badge | 2×2 | r 38 | 0.62 | 18 | 1 | score | — | rare | 180 |
 | mult_peg | 倍率靶 | 得分裝置 | badge | 2×2 | r 40 | 0.55 | 3 | 1 | mult | mult_step 1.18 | rare | 180 |
 | gold_peg | 金幣靶 | 得分裝置 | rect | 2×1 | bar_r 19 | 0.62 | 16 | 1 | score | — | epic | 220 |
@@ -107,15 +106,15 @@
 | decel | 減速帶 | 下 | field | 3×1 | 0 | decel | — | common | 90 |
 | boost | 倍率帶 | 下 | field | 2×1 | 1 | boost | mult_step 1.10 | rare | 170 |
 | hole_1 | 獎勵洞 | 下 | zone | 2×1 | 0 | pocket | pts 90、pocket_mult 1.0 | common | 60 |
-| hole_copy | 複製洞 | 下 | zone | 2×1 | 0 | pocket_copy | pts 60、pocket_mult 1.0、p 0.5 | epic | 260 |
+| hole_copy | 複製洞 | 下 | zone | 2×1 | 0 | pocket_copy | pts 60、pocket_mult 1.0 | epic | 260 |
 | hole_chain | 連鎖洞 | 下 | zone | 2×1 | 0 | pocket_chain | pts 140、pocket_mult 1.5 | rare | 180 |
 | hole_gold | 黃金洞口 | 下 | zone | 3×1 | 0 | pocket | pts 160、pocket_mult 2.0 | legend | 320 |
 
-註：資料與實際行為的出入——
-- 下層 `field` 的 `combo` 欄位不被讀取；加速道、倍率帶的連擊 +2／+1 寫死在 `ball_mgr._apply_fields`。
-- 複製洞的 `p = 0.5` 沒有被讀取，進洞一定複製（受 `splits < 2` 與場上 ≤6 顆限制）；描述「每投最多 +1 顆」也與實際上限不符。
-- 分裂器描述「每投最多 +2 顆」，實際限制是分裂深度 ≤2 層與場上 ≤6 顆，不是每投次數。
-- 磁鐵的引力半徑 118 px 是固定像素，不隨 `GS` 縮放，遠大於它 6×6 格（約 122 px 寬）佔格框的一半。
+磁鐵的引力半徑 118 px 是固定像素（設計值），不隨 `GS` 縮放，比它 6×6 格佔格框的一半大，所以引力範圍超出佔格框。
+
+#### Scenario: 分身上限的說明
+- **WHEN** 查看分裂器或複製洞的說明
+- **THEN** 說明寫的上限是「分身最多 2 層、場上最多 6 顆」，與 `ball-lifecycle` 的實際限制相同
 
 ### Requirement: 起始流派牌庫
 `SCHOOLS` SHALL 定義三套起始牌庫，開局依選擇的流派以 `DB.deck_for(id)` 取得牌庫副本（未知 id 退回第一套）：
