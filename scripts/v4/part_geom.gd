@@ -23,11 +23,12 @@ const POLY_TRI := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)]
 const POLY_ISO := [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)]
 
 
-# 佔用格數（旋轉 90／270 時寬高互換）
+# 佔用格數：自由角度（15 度為單位）時，按最近的 90 度決定寬高是否互換
 static func foot(d: Dictionary, rot: int) -> Vector2i:
 	var w := int(d.get("w", 1))
 	var h := int(d.get("h", 1))
-	if rot % 180 == 90:
+	var bucket := posmod(int(round(float(posmod(rot, 360)) / 90.0)), 4)
+	if bucket == 1 or bucket == 3:
 		return Vector2i(h, w)
 	return Vector2i(w, h)
 
@@ -134,12 +135,18 @@ static func collider(d: Dictionary, fw: int, fh: int, rot: int) -> Shape2D:
 			c.radius = radius_of(d, fw, fh)
 			return c
 		"rect":
-			var cap := CapsuleShape2D.new()
-			var axis := bar_axis(fw, fh)
-			cap.radius = minf(float(d.get("bar_r", 10.0)), 19.5)
-			cap.height = maxf(2.0 * cap.radius + 4.0,
-				float(maxi(fw, fh) - 1) * G.CELL + G.CELL * 0.72)
-			return cap
+			# 長條板：直接給一個已旋轉的凸多邊形，360 度都能貼合視覺
+			var half := float(maxi(fw, fh)) * G.CELL * 0.5 - 2.0
+			var rad := minf(float(d.get("bar_r", 10.0)), 19.5)
+			var a := rot_rad(rot)
+			var box := PackedVector2Array([Vector2(-half, -rad), Vector2(half, -rad),
+				Vector2(half, rad), Vector2(-half, rad)])
+			var out := PackedVector2Array()
+			for q in box:
+				out.append((q as Vector2).rotated(a))
+			var poly2 := ConvexPolygonShape2D.new()
+			poly2.points = out
+			return poly2
 		"poly", "arc":
 			var poly := ConvexPolygonShape2D.new()
 			if String(d.get("shape")) == "arc":

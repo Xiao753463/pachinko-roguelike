@@ -183,6 +183,7 @@ var place_left := PLACE_PER_BALL
 var place_extra := 0   # 獎勵「加碼擺放」：每球可多擺 1 個（上限 2）
 var move_idx := -1
 var move_rot := 0
+var rot_rep := 0.0             # Q／E 長按旋轉的間隔計時
 var move_origin := Vector2i(-1, -1)
 
 var aim_t := 0.0
@@ -816,6 +817,12 @@ func _process(delta: float) -> void:
 		gate_t += delta
 		if gate_t > 1.15:
 			gate_t = -1.0
+	# Q／E 長按連續旋轉（15 度一格）
+	if rot_rep > 0.0:
+		rot_rep = maxf(0.0, rot_rep - delta)
+	elif (drag_idx >= 0 or move_idx >= 0) and (Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_E)):
+		_rotate_step(-1 if Input.is_key_pressed(KEY_Q) else 1)
+		rot_rep = 0.045
 	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
 	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0:
 		_refill_hand()
@@ -1353,6 +1360,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				message_t = 1.6
 				queue_redraw()
 				return
+			KEY_Q:
+				if drag_idx >= 0 or move_idx >= 0:
+					_rotate_step(-1)
+					rot_rep = 0.26
+					return
+			KEY_E:
+				if drag_idx >= 0 or move_idx >= 0:
+					_rotate_step(1)
+					rot_rep = 0.26
+					return
 			KEY_R:
 				if drag_idx >= 0 or move_idx >= 0:
 					_rotate()
@@ -1403,7 +1420,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP
 				or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			if drag_idx >= 0 or move_idx >= 0:
-				_rotate()
+				_rotate_step(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 	elif event is InputEventMouseMotion:
 		var mpos := get_global_mouse_position()
 		if pull_drag and state == "aim":
@@ -1595,6 +1612,19 @@ func _rotate() -> void:
 		_drag_update(get_global_mouse_position())
 	elif move_idx >= 0:
 		move_rot = (move_rot + 90) % 360
+		_drag_update(get_global_mouse_position())
+	queue_redraw()
+
+
+# 15 度為單位的自由旋轉（Q 逆時針、E 順時針）
+const ROT_STEP := 15
+func _rotate_step(dir: int) -> void:
+	if drag_idx >= 0:
+		drag_rot = posmod(drag_rot + dir * ROT_STEP, 360)
+		hand[drag_idx]["rot"] = drag_rot
+		_drag_update(get_global_mouse_position())
+	elif move_idx >= 0:
+		move_rot = posmod(move_rot + dir * ROT_STEP, 360)
 		_drag_update(get_global_mouse_position())
 	queue_redraw()
 
@@ -2149,13 +2179,14 @@ func _draw_peg(p: Dictionary, d: Dictionary, font: Font) -> void:
 func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var r: Rect2 = board.rect_of(p).grow(-3.0)
 	var c: Color = d["color"]
-	var radius: float = maxf(4.0, minf(float(d.get("bar_r", 11.0)), minf(r.size.x, r.size.y) * 0.5 - 1.0))
-	var horizontal := r.size.x >= r.size.y
+	var radius: float = maxf(4.0, minf(float(d.get("bar_r", 11.0)), 19.5))
+	var half := maxf(float(int(d.get("w", 1))), float(int(d.get("h", 1)))) * G.CELL * 0.5 - radius
 	var ctr := r.get_center()
-	var half := (r.size.x if horizontal else r.size.y) * 0.5 - radius
-	var a := ctr - (Vector2(half, 0) if horizontal else Vector2(0, half))
-	var b := ctr + (Vector2(half, 0) if horizontal else Vector2(0, half))
-	var lens := Vector2(0, radius * 0.36) if horizontal else Vector2(radius * 0.36, 0)
+	# 360 度自由旋轉：整根桿子繞中心轉（角度 15 度為單位）
+	draw_set_transform(ctr, deg_to_rad(float(int(p["rot"]))), Vector2.ONE)
+	var a := Vector2(-half, 0)
+	var b := Vector2(half, 0)
+	var lens := Vector2(0, radius * 0.36)
 	# 位移陰影＋粗黑膠囊
 	draw_line(a + Vector2(7, 7), b + Vector2(7, 7), Color(0.06, 0.05, 0.08, 0.42), radius * 2.0 + 8.0)
 	draw_line(a, b, COMIC.INK, radius * 2.0 + 8.0)
@@ -2178,6 +2209,7 @@ func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 		var pl := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 3.4)
 		var pts := COMIC.burst(ctr, radius + 8.0 + 3.0 * pl, 8, 0.7)
 		draw_polyline(pts, COMIC.YEL, 2.5)
+	draw_set_transform(Vector2.ZERO)
 
 
 # 徽章狀零件：像機台上的大型得分靶（爆炸形底板＋圓盤）
@@ -3008,8 +3040,8 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var ang := deg_to_rad(float(rot))
 	match String(d["shape"]):
 		"rect":
-			var bar_h := (r.size.x if fp.x >= fp.y else r.size.y) * 0.5 - 12.0
-			var bdir := Vector2(1, 0) if fp.x >= fp.y else Vector2(0, 1)
+			var bar_h := maxf(float(fp.x), float(fp.y)) * G.CELL * 0.5 - 12.0
+			var bdir := Vector2(cos(ang), sin(ang))
 			ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h,
 				Color(dc.r * 0.4, dc.g * 0.4, dc.b * 0.45, 0.95), 18.0)
 			ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h, dc, 14.0)
@@ -3217,7 +3249,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, 360, 880, "流程：抽 4 張 → 放 1 張 → 其餘進棄牌區 → 拉把發射；牌庫不足 4 張時把棄牌洗回牌庫", 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 904, "總分達標就立刻過關（不用打完 5 顆），進商店買零件／球種，共 6 關", 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "上層＝輔助場（磁力／加速／聚光）　中層＝碰撞零件　下層＝結算洞口", 11, COMIC.RED, 0.0)
-	COMIC.ctext(ci, font, 360, 952, "拖曳放置　滾輪／R 旋轉　右鍵丟棄　拉把發射　1／2／3 選流派　C 圖鑑", 11, C_SLATE, 0.0)
+	COMIC.ctext(ci, font, 360, 952, "拖曳放置　Q／E 旋轉（逆／順）　滾輪微調　右鍵丟棄　拉把發射　1／2／3 選流派　C 圖鑑", 11, C_SLATE, 0.0)
 	# 圖鑑入口：霧白按鈕＋粗框（放在卡片與說明便條之間）
 	var cbtn := CDX_OPEN
 	COMIC.rrect(ci, Rect2(cbtn.position + Vector2(0, 6), cbtn.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))
