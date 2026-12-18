@@ -155,12 +155,8 @@ func blocked_cell(cx: int, cy: int) -> bool:
 
 
 func foot(id: String, rot: int) -> Vector2i:
-	var d: Dictionary = DB.def(id)
-	var w := int(d["w"])
-	var h := int(d["h"])
-	if rot % 180 == 90:
-		return Vector2i(h, w)
-	return Vector2i(w, h)
+	# 自由角度：交給 PartGeom 算旋轉後的邊界框
+	return PG.foot(DB.def(id), rot)
 
 
 func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) -> bool:

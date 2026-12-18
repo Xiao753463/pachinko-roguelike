@@ -1,6 +1,6 @@
 extends Node2D
 
-# 自由旋轉截圖：把三角板／長條板擺成不同角度，確認 15 度旋轉的畫法與佔格
+# 自由旋轉截圖：把三角板／長條板擺成不同角度，確認 15 度旋轉的畫法與旋轉後邊界框
 #   godot --path <proj> res://tests/rot_test.tscn
 
 const OUT := "C:/Users/User/Doubao/chats/2026-12-14/new-chat/pachinko-roguelike/shots/"
@@ -19,15 +19,19 @@ func _ready() -> void:
 	vp.add_child(game)
 	await _frames(4)
 	game.start_run("nail")
+	game.debug = true
 	await _frames(6)
 	var b = game.board
-	print("foot wedge@0=", b.foot("wedge", 0), " @30=", b.foot("wedge", 30), " @60=", b.foot("wedge", 60))
-	b.place("wedge", 1, 6, 30)
-	b.place("wedge", 8, 6, 75)
-	b.place("plate", 1, 12, 30)
-	b.place("plate", 7, 12, 60)
+	for a in [0, 15, 30, 45, 60, 75]:
+		print("foot plate@", a, "=", b.foot("plate", a), "  wedge=", b.foot("wedge", a))
+	b.place("wedge", 1, 5, 15)
+	b.place("wedge", 8, 5, 45)
+	b.place("plate", 1, 10, 30)
+	b.place("plate", 6, 10, 45)
+	b.place("plate", 1, 15, 75)
+	b.place("plate", 8, 15, 0)
 	await _frames(12)
-	await _save("v4_32_rot_free")
+	await _save("v4_33_rot_box")
 	get_tree().quit()
 
 

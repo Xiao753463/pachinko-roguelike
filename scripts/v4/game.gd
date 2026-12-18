@@ -3040,7 +3040,8 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var ang := deg_to_rad(float(rot))
 	match String(d["shape"]):
 		"rect":
-			var bar_h := maxf(float(fp.x), float(fp.y)) * G.CELL * 0.5 - 12.0
+			var bar_r: float = clampf(float(d.get("bar_r", 11.0)), 4.0, 19.5)
+			var bar_h: float = maxf(float(int(d.get("w", 1))), float(int(d.get("h", 1))) * 1.0) * G.CELL * 0.5 - bar_r
 			var bdir := Vector2(cos(ang), sin(ang))
 			ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h,
 				Color(dc.r * 0.4, dc.g * 0.4, dc.b * 0.45, 0.95), 18.0)
@@ -3494,6 +3495,13 @@ func _draw_debug(ci: CanvasItem, font: Font) -> void:
 	for i in lines.size():
 		ci.draw_string(font, Vector2(36, 162 + i * 16), String(lines[i]),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#7fe6c8"))
+	# 佔格框（旋轉後的邊界框）方便檢查斜擺零件的吃格範圍
+	for p in board.parts:
+		if not board.alive(p):
+			continue
+		var rr: Rect2 = board.raw_rect_of(p)
+		ci.draw_rect(rr, Color(0.18, 0.84, 1.0, 0.10), true)
+		ci.draw_rect(rr, Color(0.18, 0.84, 1.0, 0.55), false, 2.0)
 
 
 func _placed_cards() -> int:

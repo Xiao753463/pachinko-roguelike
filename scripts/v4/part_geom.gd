@@ -23,14 +23,22 @@ const POLY_TRI := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)]
 const POLY_ISO := [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)]
 
 
-# 佔用格數：自由角度（15 度為單位）時，按最近的 90 度決定寬高是否互換
+# 佔用格數：自由角度（15 度為單位）時，算出「旋轉後的邊界框」有多少格
+# （0／90／180／270 度會剛好回到原始 w×h，斜擺則依實際輪廓長大）
 static func foot(d: Dictionary, rot: int) -> Vector2i:
-	var w := int(d.get("w", 1))
-	var h := int(d.get("h", 1))
-	var bucket := posmod(int(round(float(posmod(rot, 360)) / 90.0)), 4)
-	if bucket == 1 or bucket == 3:
-		return Vector2i(h, w)
-	return Vector2i(w, h)
+	var w := maxi(1, int(d.get("w", 1)))
+	var h := maxi(1, int(d.get("h", 1)))
+	var a := rot_rad(rot)
+	var hx := float(w) * G.CELL * 0.5
+	var hy := float(h) * G.CELL * 0.5
+	if String(d.get("shape", "")) == "rect":
+		# 桿子只有一條細長帶，用真正的長度與厚度算外接框，不要用整格方框
+		hx = float(maxi(w, h)) * G.CELL * 0.5 - clampf(float(d.get("bar_r", 11.0)), 4.0, 19.5)
+		hy = clampf(float(d.get("bar_r", 11.0)), 4.0, 19.5) + 5.0
+	var ax := absf(hx * cos(a)) + absf(hy * sin(a))
+	var ay := absf(hx * sin(a)) + absf(hy * cos(a))
+	# 用 ceil 無條件進位，保證旋轉後的零件一定完整落在佔格框內
+	return Vector2i(maxi(1, int(ceil(ax * 2.0 / G.CELL - 0.02))), maxi(1, int(ceil(ay * 2.0 / G.CELL - 0.02))))
 
 
 # 零件在盤面上的矩形（以格為單位）
