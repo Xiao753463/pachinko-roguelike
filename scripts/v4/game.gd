@@ -1165,7 +1165,7 @@ func _update_hover(pos: Vector2) -> void:
 			if hp < 0:
 				hc = _hand_at(pos)
 	if state != "select" and pos.y >= 836.0 and pos.y <= 890.0:
-		for i in BALLS_PER_LEVEL:
+		for i in range(ball_index, BALLS_PER_LEVEL):
 			if _ball_dot_pos(i).distance_to(pos) <= 24.0:
 				hb = i
 	if hp != hover_idx or hc != hover_card or hb != hover_ball:
@@ -2215,41 +2215,42 @@ func _draw_hud(font: Font) -> void:
 
 
 # 球種圖示列：發射處（拉把通道）左側，由右至左排，第 1 顆（目前）最靠拉把
+# 打完的球直接消失，所以位置以「剩餘第幾顆」計算
 func _ball_dot_pos(i: int) -> Vector2:
-	return Vector2(608.0 - float(i) * 52.0, 862.0)
+	return Vector2(608.0 - float(i - ball_index) * 52.0, 862.0)
 
 
 func _draw_ball_row(font: Font) -> void:
 	if state == "select":
 		return
-	# 球種托盤：深色圓角板，從拉把往左延伸，不擋洞口列
-	var tray := Rect2(344, 836, 288, 52)
+	var n := BALLS_PER_LEVEL - mini(ball_index, BALLS_PER_LEVEL)
+	if n <= 0:
+		return
+	# 球種托盤：深色圓角板，從拉把往左延伸，長度跟著剩餘球數收短
+	var right := 634.0
+	var tray := Rect2(right - (float(n) * 52.0 + 8.0), 836, float(n) * 52.0 + 8.0, 52.0)
 	COMIC.rrect(self, Rect2(tray.position + Vector2(0, 6), tray.size), 16.0, Color(0.03, 0.02, 0.06, 0.45))
 	COMIC.rrect(self, tray, 16.0, Color(0.06, 0.04, 0.10, 0.88))
 	COMIC.rrect_outline(self, tray, 16.0, C_INK, 4.0)
-	COMIC.text(self, font, Vector2(348, 828), "本關球種（滑過看說明）", 10, Color(1, 1, 1, 0.72), 0.0)
-	for i in BALLS_PER_LEVEL:
+	COMIC.text(self, font, Vector2(tray.position.x + 2.0, 828), "剩餘球種（滑過看說明）", 10,
+		Color(1, 1, 1, 0.72), 0.0)
+	for i in range(ball_index, BALLS_PER_LEVEL):
 		var p := _ball_dot_pos(i)
 		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
 		var d: Dictionary = BDB.def(bid)
 		var c: Color = d["color"]
-		var done := i < ball_index or state == "levelclear"
-		var cur := i == ball_index and state != "levelclear"
+		var cur := i == ball_index
 		var r := 19.0 if cur else 16.5
 		draw_circle(p + Vector2(2, 4), r * 0.95, Color(0.03, 0.02, 0.06, 0.45))
-		if done:
-			COMIC.disc(self, p, r, Color("#6f6a86"), 3.0)
-			COMIC.ctext(self, font, p.x, p.y + 6, "✓", 14, Color(1, 1, 1, 0.85), 0.0)
-		else:
-			COMIC.disc(self, p, r, c, 3.5)
-			draw_circle(p + Vector2(-r * 0.34, -r * 0.36), r * 0.28, Color(1, 1, 1, 0.85))
-			COMIC.ctext(self, font, p.x, p.y + 7, String(d["tag"]), 14, COMIC.INK, 0.0)
+		COMIC.disc(self, p, r, c, 3.5)
+		draw_circle(p + Vector2(-r * 0.34, -r * 0.36), r * 0.28, Color(1, 1, 1, 0.85))
+		COMIC.ctext(self, font, p.x, p.y + 7, String(d["tag"]), 14, COMIC.INK, 0.0)
 		if cur:
 			draw_arc(p, r + 7.0, 0.0, TAU, 26, COMIC.RED, 3.5)
 			draw_arc(p, r + 3.0, 0.0, TAU, 26, Color(1, 1, 1, 0.9), 2.0)
-		elif hover_ball == i and not done:
+		elif hover_ball == i:
 			draw_arc(p, r + 7.0, 0.0, TAU, 26, COMIC.SKY, 2.5)
-	if hover_ball >= 0 and hover_ball < BALLS_PER_LEVEL:
+	if hover_ball >= ball_index and hover_ball < BALLS_PER_LEVEL:
 		_draw_ball_tip(font)
 
 
