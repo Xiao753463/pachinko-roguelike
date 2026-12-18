@@ -89,17 +89,7 @@ func _near(a: float, b: float, eps := 0.01) -> bool:
 
 # ---------------------------------------------------------------------
 func _test_blade() -> void:
-	game.board.seed_obstacles(1, 5)
-	var ob: Dictionary = game.board.obstacles[0]
-	var b := _ball("blade")
-	bm._on_body(_dummy("oi", 0), b)
-	_check("blade_obstacle", int(ob["hp"]) == 7, "hp=%d" % int(ob["hp"]))
-	_kill(b)
-	var b2 := _ball("basic")
-	bm._on_body(_dummy("oi", 0), b2)
-	_check("basic_obstacle", int(ob["hp"]) == 6, "hp=%d" % int(ob["hp"]))
-	_kill(b2)
-	game.board.clear_obstacles()
+	# （v4.38 路障系統已刪除，只剩起始釘的削耐久）
 	# 起始釘耐久 4：刀珠 -2、一般 -1
 	var si: int = game.board.place_seed("peg", 3, 30)
 	var sp: Dictionary = game.board.parts[si]
@@ -332,15 +322,8 @@ func _test_data() -> void:
 	_kill(b2)
 	BDB.unregister("t_odd")
 
-	# chip 有填、peg_chip 沒填 → 路障 2、起始釘 1
-	BDB.register("t_chip", {"name": "測試削", "r": 25.0, "mass": 0.8, "eff": "", "chip": 2})
-	game.board.seed_obstacles(1, 5)
-	var ob: Dictionary = game.board.obstacles[0]
-	var b3 := _ball("t_chip")
-	bm._on_body(_dummy("oi", 0), b3)
-	_check("custom_chip_obstacle", int(ob["hp"]) == 8, "hp=%d" % int(ob["hp"]))
-	_kill(b3)
-	game.board.clear_obstacles()
+	# peg_chip 沒填 → 起始釘每次削 1
+	BDB.register("t_chip", {"name": "測試削", "r": 25.0, "mass": 0.8, "eff": ""})
 	var si: int = game.board.place_seed("peg", 5, 32)
 	var b4 := _ball("t_chip")
 	_hit(b4, si)

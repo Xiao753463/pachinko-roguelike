@@ -12,7 +12,8 @@ one section per version. Read the section for whatever system you touch.
 - `scripts/v4/` modules:
   - `geom.gd`: shared geometry constants (board, grid, rail, ball, launch). The single source of truth for drawing and physics.
   - `part_db.gd`: `PARTS` (26 parts), `SCHOOLS` (3 starter decks: nail / split / mult). Use `DB.def(id)`, never raw `PARTS[id]`.
-  - `part_geom.gd`: shape → footprint / collider / outline (`circle rect poly arc badge rotor field zone tri`).
+  - `part_geom.gd`: shape → footprint / collider / outline (`circle rect poly arc badge rotor field zone`).
+    Collider and drawing must use the same size source: `rotor` and `arc` use the data size (`DB.def` w/h), not the rotated footprint, so any angle matches what is drawn.
   - `board.gd`: grid occupancy, part bodies, seed pegs, frame, spotlight boost, pockets.
   - `ball_mgr.gd`: ball lifecycle, collisions, field effects, stuck rescue, settlement, trails, path recording.
   - `score_mgr.gd`, `deck_mgr.gd`: combo and multipliers; draw / discard / reshuffle.
@@ -50,7 +51,7 @@ one section per version. Read the section for whatever system you touch.
 - **Deck loop (v4.18):** draw `DRAW_PER_BALL = 4`, place `PLACE_PER_BALL = 1`. The placed card leaves the cycle; the rest go to discard on launch.
   On a new level, board blueprints return to the deck and discard reshuffles in. Unique parts must never duplicate.
   `tests/consume_test.tscn` guards this.
-- **Determinism:** seed pegs, coins, loadouts and boss modifiers use level-based RNG seeds, so the same level reproduces.
+- **Determinism:** seed pegs, coins, loadouts, boss modifiers, shop shelves and the deck shuffle (`deck.reseed` at level start) use level-based RNG seeds, so the same level reproduces.
   Keep new randomness seeded the same way. In-flight randomness (splits, nudges, lucky, oil swerve, portals) and the shop
   use the unseeded global `randf()`, so `sim5` scores differ run to run; use `tests/ball_type_test.tscn` (seeded) for exact regressions.
 - **Run structure:** 9 levels, and every 3rd is a boss (`BOSS_EVERY`, target ×`BOSS_TARGET_MUL`, random restrictions).

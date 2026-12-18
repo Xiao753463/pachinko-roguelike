@@ -36,6 +36,14 @@ func draw(n: int) -> Array:
 	return hand
 
 
+# 用關卡種子重設洗牌 RNG 並洗一次牌庫（每關開始時呼叫，同一關的抽牌順序可重現）
+# 先把牌庫排成固定順序再洗，結果才不受之前用時間種子洗過的牌序影響
+func reseed(seed_value: int) -> void:
+	rng.seed = seed_value
+	draw_pile.sort()
+	_shuffle(draw_pile)
+
+
 # 把棄牌區洗回牌庫（牌不夠 4 張時呼叫，讓下一回合有牌可抽）
 func reshuffle() -> void:
 	_reshuffle()

@@ -240,14 +240,16 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			continue
 		used[fi] = true
 		b.set_meta("field_used", used)
+		# 連擊一律讀場零件的 combo 欄位（加速道 2、減速帶 0、倍率帶 1），說明視窗也是讀這個欄位
+		var fcombo := int(d.get("combo", 0))
+		if fcombo > 0:
+			score.add_combo(fcombo)
 		if eff == "accel":
 			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0)
-			score.add_combo(2)
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
 		elif eff == "boost":
 			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.10)))
-			score.add_combo(1)
 			if host.has_method("on_ball_mult"):
 				host.on_ball_mult(b, score.ball_mult)
 		if host.has_method("on_field_trigger"):
@@ -343,22 +345,6 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 # =====================================================================
 func _on_body(other: Node, ball: RigidBody2D) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
-		return
-	# 路障：每次削球種 chip 點耐久（一般球 1、刀珠 3），爆掉就消失
-	if other.has_meta("oi"):
-		var oi := int(other.get_meta("oi"))
-		var olast: Dictionary = ball.get_meta("last_hit")
-		var onow := Time.get_ticks_msec()
-		var okey := 10000 + oi
-		if olast.has(okey) and onow - int(olast[okey]) < 160:
-			return
-		olast[okey] = onow
-		ball.set_meta("last_hit", olast)
-		var chip := int(_bp(ball, "chip", 1))
-		var hp: int = board.damage_obstacle(oi, chip)
-		var ctr: Vector2 = board.center_of_ob(oi)
-		if host.has_method("on_obstacle_hit"):
-			host.on_obstacle_hit(ball, ctr, hp, hp <= 0)
 		return
 	if not other.has_meta("pi"):
 		return

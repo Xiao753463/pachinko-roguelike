@@ -10,7 +10,7 @@ extends RefCounted
 #   bar_r  桿狀厚度（rect）
 #   poly   多邊形輪廓，單位座標（-1..1），例如三角板
 #   arc    圓弧帶：{"r0":內緣比例,"r1":外緣比例,"deg":張角}
-#   rot    旋轉角度（0／90／180／270）
+#   rot    旋轉角度（0..359，15 度為一格）
 #
 # 新的「三角板」「弧形板」只要在 part_db 加一筆（shape=poly／arc），
 # 碰撞體、外框、繪製輪廓都由此產生，不需要改 board 或繪圖程式。
@@ -24,10 +24,14 @@ const POLY_ISO := [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)]
 
 
 # 佔用格數：自由角度（15 度為單位）時，算出「旋轉後的邊界框」有多少格
-# （0／90／180／270 度會剛好回到原始 w×h，斜擺則依實際輪廓長大）
+# - circle／badge 轉了形狀也不變，佔格固定是資料尺寸 w×h
+# - rect 用桿子的真正長度與厚度算緊湊框，所以 0 度時可能比資料尺寸小（長條板 5×2）
+# - 其他形狀 0／90 度回到 w×h（90 度長寬互換），斜擺依外接框長大
 static func foot(d: Dictionary, rot: int) -> Vector2i:
 	var w := maxi(1, int(d.get("w", 1)))
 	var h := maxi(1, int(d.get("h", 1)))
+	if String(d.get("shape", "")) in ["circle", "badge"]:
+		return Vector2i(w, h)
 	var a := rot_rad(rot)
 	var hx := float(w) * G.CELL * 0.5
 	var hy := float(h) * G.CELL * 0.5
@@ -110,8 +114,9 @@ static func arc_band(d: Dictionary, ctr: Vector2, rot: int, half: float, segs: i
 
 # 弧形板的碰撞：把圓弧帶切成 n 段「近似凸」的四邊形，逐段掛碰撞體
 # （整條弧形帶是凹多邊形，直接丟給 ConvexPolygonShape2D 會出錯）
-static func arc_slices(d: Dictionary, fw: int, fh: int, rot: int, n := 4) -> Array:
-	var half := minf(float(fw), float(fh)) * G.CELL * 0.5 - 2.0
+# 大小用資料尺寸（跟 arc_points 繪製同一個 half），斜擺時碰撞才不會比畫面大
+static func arc_slices(d: Dictionary, rot: int, n := 4) -> Array:
+	var half := minf(float(int(d.get("w", 1))), float(int(d.get("h", 1)))) * G.CELL * 0.5 - 2.0
 	var spec: Dictionary = d.get("arc", {})
 	var deg := float(spec.get("deg", 150.0))
 	var r0 := float(spec.get("r0", 0.55))
@@ -158,7 +163,7 @@ static func collider(d: Dictionary, fw: int, fh: int, rot: int) -> Shape2D:
 		"poly", "arc":
 			var poly := ConvexPolygonShape2D.new()
 			if String(d.get("shape")) == "arc":
-				poly.points = (arc_slices(d, fw, fh, rot, 1)[0] as PackedVector2Array)
+				poly.points = (arc_slices(d, rot, 1)[0] as PackedVector2Array)
 			else:
 				poly.points = poly_points(d, Vector2.ZERO, rot)
 			return poly

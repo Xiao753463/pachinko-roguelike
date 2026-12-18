@@ -18,11 +18,6 @@ var parts: Array = []
 var occ: Array = [{}, {}, {}]
 var bodies: Dictionary = {}
 var rotors: Array = []
-# 路障（可破壞）：佔中層格線，刀珠一次削 3 點、一般球削 1 點，爆掉就消失
-var obstacles: Array = []
-var ob_bodies: Dictionary = {}
-var ob_cells: Dictionary = {}
-const OB_HP := 10
 # 起始圓釘的耐久：一般球 -1、刀珠 -2，破掉就消失（舊的木箱路障已合併進來）
 const PEG_HP := 4
 
@@ -39,103 +34,6 @@ func reset() -> void:
 	rotors.clear()
 	parts.clear()
 	occ = [{}, {}, {}]
-	clear_obstacles()
-
-
-# =====================================================================
-# 路障：每關隨機撒幾塊耐久 10 的木箱，佔中層格線（零件不能蓋在上面）
-# 一般球撞一次 -1、刀珠 -3，爆掉就消失並給分（見 ball_mgr / game）
-# =====================================================================
-func clear_obstacles() -> void:
-	for b in ob_bodies.values():
-		if is_instance_valid(b):
-			b.queue_free()
-	ob_bodies.clear()
-	ob_cells.clear()
-	obstacles.clear()
-
-
-func seed_obstacles(count: int, rng_seed: int = -1) -> void:
-	clear_obstacles()
-	var rng := RandomNumberGenerator.new()
-	if rng_seed >= 0:
-		rng.seed = rng_seed
-	var want := maxi(0, count)
-	var tries := 0
-	while obstacles.size() < want and tries < want * 40:
-		tries += 1
-		var cx := rng.randi_range(0, G.COLS - 1)
-		var cy := rng.randi_range(2, G.ROWS - 6)
-		if blocked_cell(cx, cy):
-			continue
-		var key := Vector2i(cx, cy)
-		if ob_cells.has(key):
-			continue
-		if occ[DB.L_MID].has(key):
-			continue
-		# 不要貼在一起，留出球路
-		var crowded := false
-		for dx in [-1, 0, 1]:
-			for dy in [-1, 0, 1]:
-				if ob_cells.has(Vector2i(cx + dx, cy + dy)):
-					crowded = true
-		if crowded:
-			continue
-		var idx := obstacles.size()
-		var ob := {"idx": idx, "cx": cx, "cy": cy, "hp": OB_HP, "hp_max": OB_HP, "alive": true}
-		obstacles.append(ob)
-		ob_cells[key] = idx
-		_spawn_ob_body(idx)
-
-
-func _spawn_ob_body(idx: int) -> void:
-	var ob: Dictionary = obstacles[idx]
-	var ctr := Vector2(G.FX0 + (float(int(ob["cx"])) + 0.5) * G.CELL,
-		G.FY0 + (float(int(ob["cy"])) + 0.5) * G.CELL)
-	var sb := StaticBody2D.new()
-	sb.position = ctr
-	var mat := PhysicsMaterial.new()
-	mat.bounce = 0.30
-	mat.friction = 0.10
-	sb.physics_material_override = mat
-	var cs := CollisionShape2D.new()
-	var box := RectangleShape2D.new()
-	box.size = Vector2(G.CELL * 0.86, G.CELL * 0.86)
-	cs.shape = box
-	sb.add_child(cs)
-	sb.collision_layer = 2
-	sb.collision_mask = 0
-	sb.set_meta("oi", idx)
-	add_child(sb)
-	ob_bodies[idx] = sb
-
-
-# 回傳剩餘耐久（0 表示這一擊把路障打爆了）
-func damage_obstacle(idx: int, amount: int) -> int:
-	if idx < 0 or idx >= obstacles.size():
-		return 0
-	var ob: Dictionary = obstacles[idx]
-	if not bool(ob["alive"]):
-		return 0
-	ob["hp"] = maxi(0, int(ob["hp"]) - maxi(1, amount))
-	if int(ob["hp"]) <= 0:
-		ob["alive"] = false
-		ob_cells.erase(Vector2i(int(ob["cx"]), int(ob["cy"])))
-		if ob_bodies.has(idx):
-			var b = ob_bodies[idx]
-			if is_instance_valid(b):
-				b.queue_free()
-			ob_bodies.erase(idx)
-		return 0
-	return int(ob["hp"])
-
-
-func center_of_ob(idx: int) -> Vector2:
-	if idx < 0 or idx >= obstacles.size():
-		return Vector2.ZERO
-	var ob: Dictionary = obstacles[idx]
-	return Vector2(G.FX0 + (float(int(ob["cx"])) + 0.5) * G.CELL,
-		G.FY0 + (float(int(ob["cy"])) + 0.5) * G.CELL)
 
 
 func alive(p: Dictionary) -> bool:
@@ -168,8 +66,6 @@ func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) 
 			if blocked_cell(x, y):
 				return false
 			var key := Vector2i(x, y)
-			if layer == DB.L_MID and ob_cells.has(key):
-				return false
 			if grid.has(key) and int(grid[key]) != ignore:
 				return false
 	return true
@@ -201,7 +97,8 @@ func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
 	var p := {
 		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
 		"cw": fp.x, "ch": fp.y, "rot": rot, "card": card, "seed": false,
-		"boost": 1.0, "spin": 1.0 if (cx + cy) % 2 == 0 else -1.0,
+		# 旋轉方向＝資料 spin × 位置奇偶（相鄰的機械零件互相反轉）
+		"boost": 1.0, "spin": float(d.get("spin", 1.0)) * (1.0 if (cx + cy) % 2 == 0 else -1.0),
 	}
 	parts.append(p)
 	if int(d["layer"]) == DB.L_MID:
@@ -351,18 +248,16 @@ func _spawn_body(idx: int) -> void:
 		rb.physics_material_override = mat
 		rb.collision_layer = 2
 		rb.collision_mask = 0
+		# 葉片長度用資料尺寸的長邊（不隨旋轉後的佔格框變長），
+		# 膠囊預設沿 Y 軸，一律轉 90 度改沿本體 X 軸，跟 _draw_rotor_part 畫的葉片同方向
 		var blades := int(d.get("blades", 1))
+		var long_cells := maxi(int(d["w"]), int(d["h"]))
 		for k in blades:
 			var csr := CollisionShape2D.new()
 			var capr := CapsuleShape2D.new()
 			capr.radius = minf(float(d.get("bar_r", 9.0)), 19.5)
-			if fw >= fh:
-				capr.height = maxf(2.0 * capr.radius + 4.0, float(fw - 1) * G.CELL + G.CELL * 0.72)
-			else:
-				capr.height = maxf(2.0 * capr.radius + 4.0, float(fh - 1) * G.CELL + G.CELL * 0.72)
-				csr.rotation = PI * 0.5
-			if blades > 1:
-				csr.rotation = csr.rotation + PI * float(k) / float(blades)
+			capr.height = maxf(2.0 * capr.radius + 4.0, float(long_cells - 1) * G.CELL + G.CELL * 0.72)
+			csr.rotation = PI * 0.5 + PI * float(k) / float(blades)
 			csr.shape = capr
 			rb.add_child(csr)
 		rb.set_meta("pi", idx)
@@ -379,7 +274,7 @@ func _spawn_body(idx: int) -> void:
 	sb.physics_material_override = mat2
 	if shape == "arc":
 		# 弧形板：切成 4 段近似凸的弧形碰撞體，凹面才不會被當成凸包
-		for seg in PG.arc_slices(d, fw, fh, rot, 4):
+		for seg in PG.arc_slices(d, rot, 4):
 			var pts := seg as PackedVector2Array
 			if pts.size() < 3:
 				continue  # 退化切片（凸包至少 3 點）
@@ -400,21 +295,6 @@ func _spawn_body(idx: int) -> void:
 	add_child(sb)
 	bodies[idx] = sb
 
-
-
-# 桿狀零件的碰撞長度（幾乎吃滿佔用的格子）與方向
-func _bar_len(p: Dictionary, radius: float) -> float:
-	var long := float(maxi(int(p["cw"]), int(p["ch"])) - 1) * G.CELL + G.CELL * 0.72
-	return maxf(2.0 * radius + 4.0, long)
-
-
-func _bar_rot(p: Dictionary) -> float:
-	return 0.0 if int(p["ch"]) >= int(p["cw"]) else PI * 0.5
-
-
-# 三角形零件的碰撞多邊形（由 PartGeom 統一產生，形狀只在 part_db 描述）
-func _tri_points(p: Dictionary, d: Dictionary) -> PackedVector2Array:
-	return PG.poly_points(d, Vector2.ZERO, int(p["rot"]))
 
 
 func _physics_process(delta: float) -> void:

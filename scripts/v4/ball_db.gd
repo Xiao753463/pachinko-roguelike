@@ -10,10 +10,10 @@ extends RefCounted
 #   gain_mul    撞擊分倍率（金幣珠、倍率珠的撞擊分比較低）
 #   settle_mul  落地結算倍率（金幣珠靠這條賺）
 #   eff   行為種類（ball_mgr 依它分派，不看 id）：
-#         oil／ember 留痕｜blade 削耐久｜spider 射絲｜hive 碰撞分裂｜rubber 碰撞反推
+#         oil／ember 留痕｜blade 削起始釘耐久｜spider 射絲｜hive 碰撞分裂｜rubber 碰撞反推
 #         mult 碰撞疊倍率｜coin 撿金幣加倍｜fuse 引信自爆｜lucky 碰撞好運｜fat／空字串 無特殊行為
 #   行為參數（未填時用 param() 呼叫端的預設值，等同基本珠）：
-#     chip 削路障耐久（1）、peg_chip 削起始釘耐久（1）、coin_mul 撿金幣倍率（1）
+#     peg_chip 削起始釘耐久（1）、coin_mul 撿金幣倍率（1）
 #     split_p 碰撞分裂機率｜hit_push 碰撞反推速度｜hit_mult 每次碰撞的倍率步進
 #     luck_p／luck_pts／luck_combo／luck_mult／luck_w 好運機率、三種結果與權重
 #     mark_gap／mark_life／mark_speed／mark_combo／swerve_p／swerve_deg 痕跡間距、壽命與踩到的效果
@@ -57,8 +57,8 @@ const TYPES := {
 	},
 	"blade": {
 		"name": "刀珠", "tag": "刀", "color": Color("#9fe8ff"),
-		"r": 26.0, "mass": 0.9, "chip": 3, "peg_chip": 2, "eff": "blade",
-		"desc": "帶刀輪：撞到路障一次削 3 點耐久（一般球只削 1），路障爆掉還會給分。",
+		"r": 26.0, "mass": 0.9, "peg_chip": 2, "eff": "blade",
+		"desc": "帶刀輪：撞到起始釘一次削 2 點耐久（一般球只削 1），釘子碎掉還會給分。",
 	},
 	"spider": {
 		"name": "蜘蛛珠", "tag": "蛛", "color": Color("#c9a6ff"),

@@ -18,6 +18,9 @@ const COMIC = preload("res://scripts/v4/comic.gd")
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
 const DRAW_PER_BALL := 4
+# 牌庫洗牌的關卡種子：DECK_SEED_BASE + level × DECK_SEED_STEP（每關開始時 reseed）
+const DECK_SEED_BASE := 8300
+const DECK_SEED_STEP := 41
 # 每顆球最多只能放 PLACE_PER_BALL 個零件（見 place_cap()）
 const PLACE_PER_BALL := 1
 const LEVELS := 9
@@ -299,6 +302,9 @@ func _start_level() -> void:
 			deck.add(back)
 		# 進新關卡也把棄牌區洗回牌庫：換關後每個零件都回到抽牌循環
 		deck.reshuffle()
+	# 牌庫洗牌改用關卡種子（含第 1 關），同一關、同樣的購買順序會抽到相同的手牌
+	if deck != null:
+		deck.reseed(DECK_SEED_BASE + level * DECK_SEED_STEP)
 	board.reset()
 	shot_paths.clear()
 	combo_lv = 0
@@ -1249,7 +1255,7 @@ func on_ball_nudge(ball: RigidBody2D) -> void:
 
 
 # =====================================================================
-# 特殊球種的表現：油膩珠滴油、刀珠削路障、蜘蛛絲
+# 特殊球種的表現：油膩珠滴油、刀珠削起始釘、蜘蛛絲
 # =====================================================================
 # 痕跡（ball_mgr 依球種 eff 呼叫）：kind = "oil"／"ember"，effect 是踩到時的效果參數
 func add_mark(kind: String, pos: Vector2, life: float, effect: Dictionary) -> void:
@@ -1284,23 +1290,6 @@ func on_lucky(ball: RigidBody2D, label: String, col: Color) -> void:
 	_add_float(ball.position + Vector2(0, -16), "好運 " + label, col, 13)
 	_add_fx(ball.position, Vector2.ZERO, 0.3, col, 18.0, "pop")
 
-
-func on_obstacle_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
-	_add_fx(ctr, Vector2.ZERO, 0.24, Color("#ffb27a"), 12.0, "pop")
-	for i in 2:
-		_add_fx(ctr, Vector2(randf_range(-56, 56), randf_range(-56, 26)), 0.2, Color("#ffd0a0"), 3.0, "spark")
-	_add_shake(SHAKE_HIT * 0.35)
-	if destroyed:
-		ball.set_meta("raw", float(ball.get_meta("raw")) + 55.0)
-		score.add_combo(2)
-		_add_float(ctr + Vector2(0, -10), "路障擊破 +55", C_WARM, 15)
-		_add_fx(ctr, Vector2.ZERO, 0.55, C_WARM, 44.0, "ring")
-		for i in 8:
-			_add_fx(ctr, Vector2(randf_range(-120, 120), randf_range(-140, 40)), 0.55,
-				Color("#ffbe7a"), 6.0, "spark")
-		_add_shake(SHAKE_BIG)
-	elif hp <= 4:
-		_add_float(ctr + Vector2(0, -8), "路障 %d" % hp, C_MAGENTA.lightened(0.2), 12)
 
 
 func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
@@ -1792,7 +1781,6 @@ func _draw() -> void:
 		_draw_oil()
 		_draw_parts(font)
 		_draw_coins(font)
-		_draw_obstacles(font)
 		_draw_landing(font)
 		_draw_rail(font)
 		_draw_flight_score(font)
@@ -2046,33 +2034,6 @@ func _hazard_corners(fr: Rect2, pulse: float) -> void:
 		draw_line(Vector2(x0, y0 + l), Vector2(x0 + 10.0, y0 + l), Color(1, 1, 1, 0.35), 2.0)
 
 
-
-func _draw_obstacles(font: Font) -> void:
-	var t := Time.get_ticks_msec() / 1000.0
-	for ob in board.obstacles:
-		if not bool(ob.get("alive", false)):
-			continue
-		var ctr: Vector2 = board.center_of_ob(int(ob["idx"]))
-		var s := G.CELL * 0.86
-		var r := Rect2(ctr.x - s * 0.5, ctr.y - s * 0.5, s, s)
-		# 木箱：奶油木板＋粗黑邊＋位移陰影（漫畫木箱）
-		draw_rect(Rect2(r.position + Vector2(6, 6), r.size), Color(0.06, 0.05, 0.08, 0.40), true)
-		draw_rect(r, C_SLATE, true)
-		draw_rect(r, COMIC.INK, false, 4.0)
-		draw_rect(r.grow(-7.0), Color("#4b6a94"), true)
-		# 斜木條（X 形）
-		draw_line(r.position + Vector2(7, 7), r.end - Vector2(7, 7), COMIC.INK, 3.0)
-		draw_line(Vector2(r.end.x - 7, r.position.y + 7), Vector2(r.position.x + 7, r.end.y - 7), COMIC.INK, 3.0)
-		# 耐久條：黑底＋色塊
-		var hp := float(int(ob["hp"])) / float(int(ob["hp_max"]))
-		var bar := Rect2(r.position.x + 4, r.end.y - 8, (s - 8) * hp, 4)
-		draw_rect(Rect2(r.position.x + 4, r.end.y - 8, s - 8, 4), COMIC.CREAM, true)
-		var bar_col: Color = COMIC.RED if hp < 0.4 else COMIC.YEL
-		draw_rect(bar, bar_col, true)
-		draw_rect(Rect2(r.position.x + 4, r.end.y - 8, s - 8, 4), COMIC.INK, false, 1.5)
-		if hp <= 0.4:
-			draw_rect(r.grow(2.0), Color(1, 0.3, 0.25, 0.30 + 0.25 * sin(t * 9.0)), false, 2.5)
-		COMIC.ctext(self, font, ctr.x, ctr.y + 7.0, "障", 15, COMIC.CREAM, 2.5)
 
 
 func _draw_oil() -> void:
@@ -2440,14 +2401,15 @@ func _draw_rotor_part(p: Dictionary, d: Dictionary, idx: int) -> void:
 	var ctr: Vector2 = board.center_of(p)
 	var c: Color = d["color"]
 	var ang: float = board.rotor_angle(idx)
-	var rr: Rect2 = board.rect_of(p)
-	var long := maxf(rr.size.x, rr.size.y) - 6.0
+	# 葉片長度與底座都用資料尺寸（跟 board 的碰撞膠囊同一個長度），斜擺時才不會變長
+	var long := float(maxi(int(d["w"]), int(d["h"]))) * G.CELL - 6.0
+	var base_r := float(mini(int(d["w"]), int(d["h"]))) * G.CELL * 0.5 - 2.0
 	var rad := float(d.get("bar_r", 9.0))
 	var blades := int(d.get("blades", 1))
 	var half: float = (long * 0.5 - rad) if blades == 1 else (long * 0.5 - rad * 0.8)
 	# 底座：奶油圓盤＋黑邊，讓旋轉件像鎖在機台上的機械
-	draw_circle(ctr, minf(rr.size.x, rr.size.y) * 0.5 - 2.0, COMIC.CREAM, true)
-	draw_arc(ctr, minf(rr.size.x, rr.size.y) * 0.5 - 2.0, 0.0, TAU, 24, C_INK, 3.0)
+	draw_circle(ctr, base_r, COMIC.CREAM, true)
+	draw_arc(ctr, base_r, 0.0, TAU, 24, C_INK, 3.0)
 	draw_set_transform(ctr, ang, Vector2.ONE)
 	for b in blades:
 		var spin_ang: float = PI * float(b) / float(blades) if blades > 1 else 0.0

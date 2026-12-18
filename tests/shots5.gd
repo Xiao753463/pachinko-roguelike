@@ -145,17 +145,8 @@ func _ready() -> void:
 	await _physics(5)
 	await _save("v4_16_spider")
 
-	# 大肥珠 vs 刀珠削路障
+	# （v4.38 路障系統已刪除，原本的 v4_14_obstacles 截圖段落拿掉）
 	game.web_shots.clear()
-	if game.board.obstacles.size() > 0:
-		var oc: Vector2 = game.board.center_of_ob(0)
-		# 先讓這塊木箱吃兩次刀（10 → 4），耐久條變紅比較看得出來
-		game.board.damage_obstacle(0, 3)
-		game.board.damage_obstacle(0, 3)
-		game.balls.spawn(oc + Vector2(-2, -96), Vector2(0, 560), Color("#9fe8ff"), 0, {}, "blade")
-		game.balls.spawn(oc + Vector2(150, 150), Vector2(-110, 70), Color("#ff9ec2"), 0, {}, "fat")
-		await _physics(14)
-		await _save("v4_14_obstacles")
 	game.balls.clear_all()
 	game.state = "build"
 	await _frames(2)
