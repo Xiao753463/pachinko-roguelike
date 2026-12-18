@@ -69,6 +69,7 @@
 | `1`／`2`／`3` | `select` | 選對應流派開局 |
 | Enter／Space | `build` | 呼叫 `fire()`（自動拉滿發射） |
 | Enter／Space／Esc | `shop` | 離開商店 |
+| Esc | `codex` | 回到 `codex_back` |
 | `C` | `select`／`shop`／`codex` | 開關圖鑑 |
 | 滾輪 | 拖曳或移動零件中 | 旋轉 ±15° |
 
@@ -76,18 +77,31 @@
 - **WHEN** 在 `flying` 按 Enter
 - **THEN** 沒有任何反應
 
-註：圖鑑頁底部提示寫「ESC／C 返回」，但目前 `KEY_ESCAPE` 只處理 `shop`，在 `codex` 按 Esc 沒有作用。
+#### Scenario: 圖鑑頁按 Esc
+- **WHEN** 從商店開啟圖鑑後按 Esc
+- **THEN** 回到 `shop`，不會連帶離開商店
+
+#### Scenario: 從封面開圖鑑後按 Esc
+- **WHEN** 從 `select` 開啟圖鑑後按 Esc
+- **THEN** 回到 `select`
 
 ### Requirement: 滑鼠點擊依狀態路由
 左鍵按下時系統 SHALL 依 `state` 依序判定：
-`codex`（分頁／返回）→ `select`（圖鑑按鈕／流派卡）→ `shop`（刷新／離開／貨架）→
+`codex`（分頁／返回）→ `select`（圖鑑按鈕／流派卡）→ `levelclear`（任意位置進商店）→ `shop`（刷新／離開／貨架）→
 `flying`（蜘蛛絲）→ `build`（發射鈕 → 拉把 → 手牌 → 盤面零件）。其他狀態不處理點擊。
+右鍵在任何狀態都 MUST NOT 有作用。
 
 #### Scenario: 飛行中點盤面
 - **WHEN** `flying` 狀態點擊盤面範圍 `[FX0-12, FX1+12] × [FY0-12, LAND_Y]`
 - **THEN** 呼叫 `balls.web_pull(pos)`；成功時在點擊處放一圈紫色環形特效
 
-註：`levelclear` 頁面顯示「點畫面進商店」，但 `_on_press` 不處理 `levelclear`，點擊無效，只會在 2.2 秒後自動進商店。
+#### Scenario: 達標畫面點擊
+- **WHEN** `levelclear` 狀態在畫面任意位置按下左鍵
+- **THEN** 立刻進入 `shop`，不必等 2.2 秒
+
+#### Scenario: 右鍵
+- **WHEN** 任何狀態按下右鍵
+- **THEN** 沒有任何反應，手牌、盤面與牌庫都不變
 
 ### Requirement: 各狀態的繪製層
 系統 SHALL 分兩層繪製：主節點 `_draw()` 畫機台、盤面與常駐 UI；`Overlay` 節點的 `paint_overlay()` 畫拖曳預覽、

@@ -1,15 +1,16 @@
 # ui-build-controls Specification
 
 ## Purpose
-描述擺盤階段的操作介面：手牌列、拖曳放置、移動已放零件、旋轉、放置預覽（ghost）、懸浮說明視窗與右鍵。
+描述擺盤階段的操作介面：手牌列、拖曳放置、移動已放零件、旋轉、放置預覽（ghost）、懸浮說明視窗。右鍵沒有任何功能（v4.37 移除）。
 實作位置：`scripts/v4/game.gd`（`_draw_hand`、`_hand_rect`、`_on_press`、`_on_release`、`_drag_update`、
-`_rotate`、`_rotate_step`、`_draw_ghost`、`_update_hover`、`_draw_tooltip`、`_effect_summary`、`_on_right_click`）。
+`_rotate`、`_rotate_step`、`_draw_ghost`、`_update_hover`、`_draw_tooltip`、`_effect_summary`）。
 牌庫循環規則（抽 4 放 1）見 CLAUDE.md「Deck loop」。
 
 ## Requirements
 
 ### Requirement: 手牌列
-擺盤可見時系統 SHALL 在 `HAND_Y = 1000` 畫奶油底面板，標題列「手牌 N　本球可擺 a/b　（放 1 張上機台・其餘發射時進棄牌區）」。
+擺盤可見時系統 SHALL 在 `HAND_Y = 1000` 畫奶油底面板，標題列「手牌 N　本球可擺 a/b　（放 b 張上機台・其餘發射時進棄牌區）」，
+其中 `b` 為本球擺放上限 `place_cap()`，MUST NOT 寫死數字。
 每張卡寬 `clamp((640 - (n-1)×4) / n, 40, 112)`、高 `TILE_H = 74`，間距 4，水平置中於 `x = 40..680`。
 
 #### Scenario: 卡片內容
@@ -21,6 +22,10 @@
 #### Scenario: 已放上機台的卡
 - **WHEN** `hand[i].placed == true`
 - **THEN** 卡片底色轉灰 `#d9d4e8`，中央蓋一個斜 -0.18 rad 的桃紅「已放」章，不畫圖示與文字
+
+#### Scenario: 標題列反映擺放上限
+- **WHEN** `place_cap()` 為 1
+- **THEN** 標題列寫「放 1 張上機台」；若上限變成 2，同一處寫「放 2 張上機台」
 
 ### Requirement: 拖曳放置零件
 `build` 狀態按住未放置的手牌 SHALL 進入拖曳；放開時若位置合法就放上機台並扣 `place_left`。
@@ -42,10 +47,7 @@
 
 #### Scenario: 本球額度用完
 - **WHEN** `place_left <= 0` 時拖曳手牌且沒有其他訊息顯示中
-- **THEN** 訊息列提示已擺滿、請直接發射
-
-註：額度用完的訊息文字寫「本球 3 個零件已擺滿」，但目前 `place_cap() = PLACE_PER_BALL + place_extra = 1`
-（`place_extra` 沒有任何地方會加），文字與實際上限不一致。
+- **THEN** 訊息列提示「本球 N 個零件已擺滿——直接發射吧」，其中 N 為 `place_cap()`
 
 ### Requirement: 移動已放置的零件
 `build` 狀態按住盤面上的零件 SHALL 把它從佔格中拿起來拖曳；合法位置放開就移過去，否則彈回原位。
@@ -100,14 +102,3 @@
 #### Scenario: 截圖測試指定游標
 - **WHEN** `tip_pos.x >= 0`
 - **THEN** 說明視窗改以 `tip_pos` 為游標位置定位
-
-### Requirement: 右鍵丟棄／拆除
-`build` 狀態右鍵 SHALL 依設計：點未放置手牌 → 丟進棄牌區並浮字「進棄牌區」；
-點盤面零件 → 拆除，若來自本回合手牌則把圖紙還回牌庫並浮字「拆除・回牌庫」。
-
-#### Scenario: 右鍵點手牌
-- **WHEN** `build` 狀態右鍵點未放置的手牌
-- **THEN** 設計上應丟入棄牌區
-
-註：**目前未生效。** `_on_right_click` 在 `if state != "build": return` 之後的程式碼縮排多了一層，
-全部落在 `return` 底下成為死碼，所以任何狀態右鍵都沒有反應。封面操作說明仍寫「右鍵丟棄」。
