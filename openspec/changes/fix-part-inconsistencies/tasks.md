@@ -29,5 +29,5 @@
 - [x] 3.4 `part_fix_test` 全部 OK、`ball_type_test` 全部 OK、`consume_test` CHECK1..6 OK、`sim5` 三流派各 3 關無錯誤
 - [x] 3.5 新增 `tests/part_shot.tscn`（`--debug-collisions`），拍旋轉靶、擺動槓桿、轉盤、弧形板在 0°／45°／90° 的畫面存到 `shots/v4_38_part_colliders.png`，人工確認碰撞體疊在畫面上
 - [x] 3.6 `README.md` 新增 `## v4.38` 章節（修正項目、測試與 sim 數字）；commit `v4.38 align part colliders with visuals, remove dead obstacle code`
-- [ ] 3.7 匯出 web build 到 `docs/`，commit `docs: export v4.38 web build`（**卡住**：這台機器沒有 Godot 4.8 Web 匯出範本，v4.36／v4.37 也都還沒匯出；裝好範本後用乾淨的 git worktree 匯出）
+- [x] 3.7 匯出 web build 到 `docs/`：由 UI session 從 5d07f6a 的乾淨 worktree 匯出（含 v4.36～v4.38），commit `b3e67c1 docs: export v4.38 web build`
 - [x] 3.8 `openspec validate fix-part-inconsistencies --strict` 通過
