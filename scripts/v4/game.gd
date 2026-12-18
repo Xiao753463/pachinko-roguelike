@@ -164,6 +164,8 @@ const CAM_FLIGHT_ZOOM := 1.35
 const CAM_SMOOTH := 5.0
 var cam_zoom := 1.0
 var cam_focus := Vector2(360.0, 640.0)
+# 達標爆牌：-1 表示沒觸發，>=0 是經過秒數
+var gate_t := -1.0
 # 擊中頓幀：把時間放慢 50～80 毫秒，打擊感更重
 const HIT_STOP_SCALE := 0.30
 var hit_stop_until := 0
@@ -197,6 +199,7 @@ func start_run(school_id: String) -> void:
 	level = 1
 	level_score = 0.0
 	level_scores.clear()
+	gate_t = -1.0
 	ball_scores.clear()
 	score.reset_run()
 	total_hits = 0
@@ -234,6 +237,7 @@ func _start_level() -> void:
 	level_score = 0.0
 	ball_index = 0
 	coin_taken = 0
+	gate_t = -1.0
 	ball_scores.clear()
 	_begin_ball()
 
@@ -570,6 +574,15 @@ func _finish_level() -> void:
 		message_t = 2.4 if early else 2.0
 		_add_shake(SHAKE_BIG)
 		_add_fx(Vector2(360, 520), Vector2.ZERO, 0.8, C_NEON, 90.0, "ring")
+		# 達標爆牌＋彩色星花：牌子在左上角炸開後甩出畫面
+		gate_t = 0.0
+		var gu := 1.0 / maxf(cam_zoom, 0.01)
+		var gc := _flight_topleft() + Vector2(130.0, 90.0) * gu
+		_add_fx(gc, Vector2.ZERO, 0.5, Color(1, 1, 1, 0.9), 150.0, "ring")
+		for i in 10:
+			var ang := TAU * float(i) / 10.0 + 0.3
+			_add_fx(gc, Vector2(cos(ang), sin(ang)) * 820.0, 0.65,
+				[COMIC.YEL, COMIC.RED, C_NEON, COMIC.CREAM][i % 4], 16.0, "star")
 	else:
 		state = "over"
 		state_t = 0.0
@@ -716,6 +729,10 @@ func _process(delta: float) -> void:
 	_update_fx(delta)
 	_update_floaters(delta)
 	_update_special(delta)
+	if gate_t >= 0.0:
+		gate_t += delta
+		if gate_t > 1.15:
+			gate_t = -1.0
 	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
 	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0:
 		_refill_hand()
@@ -919,13 +936,19 @@ func _draw_prev_paths(font: Font) -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 10, C_INK)
 
 
+# 放大視窗左上角分數牌的世界座標左上角
+func _flight_topleft() -> Vector2:
+	var u := 1.0 / maxf(cam_zoom, 0.01)
+	var half := Vector2(G.VIEW_W, G.VIEW_H) * 0.5 * u
+	return cam_focus - half + Vector2(16.0, 16.0) * u
+
+
 # 放大視窗左上角的分數牌：跟著鏡頭走，分數越高字越大、裝飾越華麗
 func _draw_flight_score(font: Font) -> void:
-	if cam_zoom < 1.05:
+	var gate := gate_t >= 0.0
+	if cam_zoom < 1.05 and not gate:
 		return
-	var u := 1.0 / cam_zoom
-	var half := Vector2(G.VIEW_W, G.VIEW_H) * 0.5 * u
-	var o := cam_focus - half + Vector2(16.0, 16.0) * u
+	var u := 1.0 / maxf(cam_zoom, 0.01)
 	var val := int(level_score)
 	# 門檻跟關卡目標掛勾：0.4×／1×／2×／3.6×，難度越高華麗感自然升級
 	var tier := 0
@@ -939,10 +962,33 @@ func _draw_flight_score(font: Font) -> void:
 		tier = 1
 	var fs_screen: int = [32, 36, 41, 46, 54][tier]
 	var fs := maxi(5, int(round(float(fs_screen) * u)))
+	# 達標瞬間：牌子先彈大、再甩出畫面左上角
+	var gs := 1.0
+	var fly := 0.0
+	var stamp := 0.0
+	if gate:
+		var k := gate_t
+		if k < 0.16:
+			gs = 1.0 + 0.46 * ease(k / 0.16, 0.35)
+		elif k < 0.34:
+			gs = 1.46 - 0.28 * ease((k - 0.16) / 0.18, 0.4)
+		else:
+			gs = 1.18
+			fly = clampf((k - 0.34) / 0.55, 0.0, 1.0)
+		stamp = clampf(k / 0.20, 0.0, 1.0)
+		# 甩出去時的白色爆環
+		for i in 2:
+			var ph := fposmod(gate_t + float(i) * 0.16, 0.42) / 0.42
+			draw_arc(_flight_topleft() + Vector2(120.0, 90.0) * u,
+				(70.0 + 230.0 * ph) * u, 0.0, TAU, 40, Color(1, 1, 1, 0.85 * (1.0 - ph)), 5.0 * u)
+	fs = maxi(6, int(round(float(fs) * gs)))
 	var txt := "%d" % val
 	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var pad := 16.0 * u
-	var r := Rect2(o + Vector2(0, 40.0 * u), Vector2(tw + pad * 2.0 + 6.0 * u, float(fs) * 1.68))
+	var pad := 16.0 * u * gs
+	var r := Rect2(_flight_topleft() + Vector2(0, 40.0 * u),
+		Vector2(tw + pad * 2.0 + 6.0 * u * gs, float(fs) * 1.68))
+	if fly > 0.0:
+		r.position += Vector2(-330.0, -240.0) * (fly * fly) * u
 	var plaque: Color = [COMIC.CREAM, Color("#fff0c2"), Color("#ffe066"), Color("#ffb3c7"), Color("#ffd166")][tier]
 	var ink_col: Color = [C_INK, C_INK, COMIC.RED, C_INK, Color("#c1121f")][tier]
 	# 星形爆閃背景（分數越高越大、轉越快）
@@ -958,7 +1004,7 @@ func _draw_flight_score(font: Font) -> void:
 	if tier >= 3:
 		for i in 3:
 			var y := r.position.y + r.size.y * (0.25 + 0.25 * float(i))
-			draw_line(Vector2(o.x - 16.0 * u, y), Vector2(o.x - 2.0 * u, y),
+			draw_line(Vector2(r.position.x - 16.0 * u, y), Vector2(r.position.x - 3.0 * u, y),
 				Color(1, 1, 1, 0.8), 3.0 * u)
 	# 底牌：硬陰影＋奶油牌＋粗黑框（tier 4 再加一圈金框）
 	COMIC.rrect(self, Rect2(r.position + Vector2(0, 6.0) * u, r.size), 12.0 * u, Color(0.03, 0.02, 0.06, 0.55))
@@ -968,12 +1014,19 @@ func _draw_flight_score(font: Font) -> void:
 		COMIC.rrect_outline(self, r.grow(-4.0 * u), 10.0 * u, COMIC.YEL, 2.0 * u)
 	# 小標籤「本關累計／目標」貼在牌子右側，避免和上方提示列打架
 	var cfs := maxi(5, int(round(11.0 * u)))
-	COMIC.text(self, font, Vector2(r.end.x + 10.0 * u, r.position.y + r.size.y * 0.5 + cfs * 0.36),
-		"本關累計　/ %d" % int(target), cfs, Color(1, 1, 1, 0.9), 2.2 * u)
+	if not gate:
+		COMIC.text(self, font, Vector2(r.end.x + 10.0 * u, r.position.y + r.size.y * 0.5 + cfs * 0.36),
+			"本關累計　/ %d" % int(target), cfs, Color(1, 1, 1, 0.9), 2.2 * u)
 	# 分數本體：黑字不加外框（加了會糊），紅字才上黑外框
 	var tpos := Vector2(r.position.x + pad, r.position.y + float(fs) * 1.22)
 	var ow := 0.0 if ink_col == C_INK else 2.4 * u
 	COMIC.text(self, font, tpos, txt, fs, ink_col, ow)
+	# 達標爆字：從上方砸下來
+	if gate and stamp > 0.0 and fly < 1.0:
+		var sfs := maxi(8, int(round(34.0 * u * (0.65 + 0.5 * stamp))))
+		var scol := Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, clampf(1.0 - fly * 0.4, 0.0, 1.0))
+		COMIC.text(self, font, Vector2(r.position.x + 6.0 * u, r.position.y - 8.0 * u),
+			"達標！", sfs, scol, 3.0 * u)
 
 
 # =====================================================================

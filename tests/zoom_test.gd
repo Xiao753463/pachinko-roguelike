@@ -31,6 +31,15 @@ func _ready() -> void:
 	game.level_score = 2400.0
 	await _frames(4)
 	await _save("v4_25_flight_score_top")
+	# 達標爆牌：先彈大、再甩出左上角
+	game.level_score = game.target
+	game.gate_t = 0.0
+	await _frames(4)
+	await _save("v4_28_gate_pop")
+	await _frames(26)
+	await _save("v4_28_gate_fly")
+	game.gate_t = -1.0
+	game.level_score = 2400.0
 	await _frames(50)
 	await _save("v4_23_zoom_flight_b")
 	await _frames(120)
