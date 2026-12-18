@@ -867,9 +867,9 @@ func _update_cam(delta: float) -> void:
 	if state == "flying" and balls != null and balls.balls.size() > 0:
 		want = (balls.balls[0] as Node2D).position
 		var half := Vector2(G.VIEW_W, G.VIEW_H) / (2.0 * CAM_FLIGHT_ZOOM)
-		# 允許鏡頭略微超出邊界，讓球盡量維持在畫面中央
-		want.x = clampf(want.x, half.x - 60.0, G.VIEW_W - half.x + 60.0)
-		want.y = clampf(want.y, half.y + 40.0, G.VIEW_H - half.y - 40.0)
+		# 鏡頭只在場地內移動，保證左上角的分數牌不會被切掉
+		want.x = clampf(want.x, half.x, G.VIEW_W - half.x)
+		want.y = clampf(want.y, half.y, G.VIEW_H - half.y)
 	var k := 1.0 - exp(-CAM_SMOOTH * delta)
 	cam_zoom = lerpf(cam_zoom, zt, k)
 	cam_focus = cam_focus.lerp(want, k)
@@ -917,6 +917,63 @@ func _draw_prev_paths(font: Font) -> void:
 	draw_rect(lr, C_INK, false, 2.0)
 	draw_string(font, Vector2(lr.position.x + 7.0, lr.position.y + 13.0), lbl,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 10, C_INK)
+
+
+# 放大視窗左上角的分數牌：跟著鏡頭走，分數越高字越大、裝飾越華麗
+func _draw_flight_score(font: Font) -> void:
+	if cam_zoom < 1.05:
+		return
+	var u := 1.0 / cam_zoom
+	var half := Vector2(G.VIEW_W, G.VIEW_H) * 0.5 * u
+	var o := cam_focus - half + Vector2(16.0, 16.0) * u
+	var val := int(level_score)
+	var tier := 0
+	if val >= 2000:
+		tier = 4
+	elif val >= 1000:
+		tier = 3
+	elif val >= 500:
+		tier = 2
+	elif val >= 200:
+		tier = 1
+	var fs_screen: int = [18, 22, 26, 31, 38][tier]
+	var fs := maxi(5, int(round(float(fs_screen) * u)))
+	var txt := "%d" % val
+	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var pad := 16.0 * u
+	var r := Rect2(o + Vector2(0, 17.0 * u), Vector2(tw + pad * 2.0 + 6.0 * u, float(fs) * 1.68))
+	var plaque: Color = [COMIC.CREAM, Color("#fff0c2"), Color("#ffe066"), Color("#ffb3c7"), Color("#ffd166")][tier]
+	var ink_col: Color = [C_INK, C_INK, COMIC.RED, C_INK, Color("#c1121f")][tier]
+	# 星形爆閃背景（分數越高越大、轉越快）
+	if tier >= 2:
+		var now := Time.get_ticks_msec() / 1000.0
+		var spin := now * (0.9 if tier == 2 else 1.6)
+		var rad := maxf(r.size.x, r.size.y) * (0.92 if tier < 4 else 1.15)
+		var st := COMIC.burst(Vector2.ZERO, rad, 10 + tier * 2, 0.55, 0.08)
+		draw_set_transform(r.get_center(), spin, Vector2.ONE)
+		draw_colored_polygon(st, Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, 0.30))
+		draw_set_transform(Vector2.ZERO)
+	# 速度線：左側三條（tier 3 以上）
+	if tier >= 3:
+		for i in 3:
+			var y := r.position.y + r.size.y * (0.25 + 0.25 * float(i))
+			draw_line(Vector2(o.x - 16.0 * u, y), Vector2(o.x - 2.0 * u, y),
+				Color(1, 1, 1, 0.8), 3.0 * u)
+	# 底牌：硬陰影＋奶油牌＋粗黑框（tier 4 再加一圈金框）
+	COMIC.rrect(self, Rect2(r.position + Vector2(0, 6.0) * u, r.size), 12.0 * u, Color(0.03, 0.02, 0.06, 0.55))
+	COMIC.rrect(self, r, 12.0 * u, plaque)
+	COMIC.rrect_outline(self, r, 12.0 * u, COMIC.INK, 3.0 * u)
+	if tier >= 3:
+		COMIC.rrect_outline(self, r.grow(-4.0 * u), 10.0 * u, COMIC.YEL, 2.0 * u)
+	# 小標籤「本關累計／目標」畫在牌子下方，避免被爆閃蓋住
+	var cfs := maxi(4, int(round(9.0 * u)))
+	COMIC.text(self, font, Vector2(r.position.x + 2.0, r.end.y + 13.0 * u),
+		"本關累計　/ %d" % int(target), cfs, Color(1, 1, 1, 0.9), 2.2 * u)
+	# 分數本體：大字＋依分級換色（大分數多一層白描邊比較跳）
+	var tpos := Vector2(r.position.x + pad, r.position.y + float(fs) * 1.22)
+	if tier >= 3:
+		COMIC.text(self, font, tpos + Vector2(0, 2.0) * u, txt, fs, Color(1, 1, 1, 0.45), 1.5 * u)
+	COMIC.text(self, font, tpos, txt, fs, ink_col, 0.0 if tier < 2 else 2.6 * u)
 
 
 # =====================================================================
@@ -1571,6 +1628,7 @@ func _draw() -> void:
 		_draw_obstacles(font)
 		_draw_landing(font)
 		_draw_rail(font)
+		_draw_flight_score(font)
 		# 發射中：鏡頭放大追球，UI（含球種托盤）先收起來，讓彈跳看得清楚；
 		# 鏡頭縮回原本尺寸（<1.05 倍）後 UI 才回來，結算畫面不會被放大裁掉
 		if state != "flying" and cam_zoom < 1.05:

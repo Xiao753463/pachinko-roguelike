@@ -25,6 +25,12 @@ func _ready() -> void:
 	game._launch(1.0)
 	await _frames(30)
 	await _save("v4_23_zoom_flight")
+	game.level_score = 1180.0
+	await _frames(4)
+	await _save("v4_25_flight_score_hi")
+	game.level_score = 2400.0
+	await _frames(4)
+	await _save("v4_25_flight_score_top")
 	await _frames(50)
 	await _save("v4_23_zoom_flight_b")
 	await _frames(120)
