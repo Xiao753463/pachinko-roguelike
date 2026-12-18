@@ -160,7 +160,7 @@ var web_shots: Array = []      # 蜘蛛絲殘影 {a, b, t}
 var hover_ball := -1           # 游標停在 HUD 球數列上（顯示球種說明）
 var ball_tip_pos := Vector2(-1, -1)
 # 發射鏡頭：放大倍率與平滑速度（結算後自動縮回 1.0）
-const CAM_FLIGHT_ZOOM := 1.55
+const CAM_FLIGHT_ZOOM := 1.35
 const CAM_SMOOTH := 5.0
 var cam_zoom := 1.0
 var cam_focus := Vector2(360.0, 640.0)
