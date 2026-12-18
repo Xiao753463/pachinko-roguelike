@@ -180,10 +180,21 @@ func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) 
 
 
 func rect_of(p: Dictionary) -> Rect2:
-	return G.cell_rect(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]))
+	var r := raw_rect_of(p)
+	r.position += p.get("off", Vector2.ZERO)
+	return r
 
 
 func center_of(p: Dictionary) -> Vector2:
+	return raw_center_of(p) + p.get("off", Vector2.ZERO)
+
+
+# 不受「被擊退位移」影響的真實格子範圍（物理、佔格、洞口判定用這個）
+func raw_rect_of(p: Dictionary) -> Rect2:
+	return G.cell_rect(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]))
+
+
+func raw_center_of(p: Dictionary) -> Vector2:
 	return G.cell_center(float(p["cx"]), float(p["cy"]), float(p["cw"]), float(p["ch"]))
 
 
@@ -241,7 +252,7 @@ func _clear_seeds_at(cx: int, cy: int, w: int, h: int) -> void:
 	for p in parts:
 		if not alive(p) or not bool(p.get("seed", false)):
 			continue
-		if _overlap(rect_of(p), area):
+		if _overlap(raw_rect_of(p), area):
 			remove_idx(int(p["idx"]))
 
 
@@ -325,7 +336,7 @@ func _free_body(idx: int) -> void:
 func _spawn_body(idx: int) -> void:
 	var p: Dictionary = parts[idx]
 	var d: Dictionary = DB.def(String(p["id"]))
-	var ctr := center_of(p)
+	var ctr := raw_center_of(p)
 	var shape := String(d["shape"])
 	var fw := int(p["cw"])
 	var fh := int(p["ch"])
@@ -443,7 +454,7 @@ func recalc_boost() -> void:
 		for p in parts:
 			if not alive(p) or int(p["layer"]) != DB.L_MID:
 				continue
-			if _overlap(rect_of(p), rect_of(t)):
+			if _overlap(raw_rect_of(p), raw_rect_of(t)):
 				p["boost"] = float(p["boost"]) * float(td["p"])
 
 
@@ -473,7 +484,7 @@ func pocket_at(x: float) -> Dictionary:
 			continue
 		if String(DB.def(String(p["id"]))["shape"]) != "zone":
 			continue
-		var r := rect_of(p)
+		var r := raw_rect_of(p)
 		if x >= r.position.x and x <= r.end.x:
 			return p
 	return {}

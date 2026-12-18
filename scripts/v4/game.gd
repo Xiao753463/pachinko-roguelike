@@ -164,6 +164,9 @@ const CAM_FLIGHT_ZOOM := 1.35
 const CAM_SMOOTH := 5.0
 var cam_zoom := 1.0
 var cam_focus := Vector2(360.0, 640.0)
+# 擊中頓幀：把時間放慢 50～80 毫秒，打擊感更重
+const HIT_STOP_SCALE := 0.30
+var hit_stop_until := 0
 
 
 func _ready() -> void:
@@ -706,6 +709,8 @@ func _leave_shop() -> void:
 func _process(delta: float) -> void:
 	message_t = maxf(0.0, message_t - delta)
 	state_t += delta
+	_update_hit_stop()
+	_update_knockback(delta)
 	_update_cam(delta)
 	_update_shake(delta)
 	_update_fx(delta)
@@ -825,6 +830,34 @@ func _update_shake(delta: float) -> void:
 			cos(shake_phase * 1.77) * shake_amp * 0.82)
 
 
+func _hit_stop(sec: float) -> void:
+	if state != "flying":
+		return
+	var until := Time.get_ticks_msec() + int(sec * 1000.0)
+	hit_stop_until = maxi(hit_stop_until, until)
+	Engine.time_scale = HIT_STOP_SCALE
+
+
+func _update_hit_stop() -> void:
+	if hit_stop_until <= 0:
+		return
+	if Time.get_ticks_msec() >= hit_stop_until or state != "flying":
+		hit_stop_until = 0
+		Engine.time_scale = 1.0
+
+
+# 被擊中的零件往後退一點再彈回（純視覺偏移，碰撞位置不變）
+func _update_knockback(delta: float) -> void:
+	for p in board.parts:
+		var o: Vector2 = p.get("off", Vector2.ZERO)
+		if o == Vector2.ZERO:
+			continue
+		var no := o * exp(-13.0 * delta)
+		if no.length() < 0.4:
+			no = Vector2.ZERO
+		p["off"] = no
+
+
 # 發射後的鏡頭：絲滑放大跟著彈珠，結算／回到擺盤時縮回原尺寸
 func _update_cam(delta: float) -> void:
 	if cam == null:
@@ -935,13 +968,26 @@ func _combo_milestone(pos: Vector2, lv: int) -> void:
 func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -> void:
 	total_hits += 1
 	var col: Color = d["color"]
+	# 零件被擊退：往球飛來的方向彈開幾像素，之後彈回原位
+	var kick := ball.linear_velocity.normalized()
+	var off: Vector2 = p.get("off", Vector2.ZERO) + kick * 7.5
+	p["off"] = off.limit_length(11.0)
+	p["hit_t"] = Time.get_ticks_msec()
+	# 命中星花：從零件中心炸出 3 顆漫畫星星
+	for i in 3:
+		var sdir := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)).normalized()
+		_add_fx(board.center_of(p), sdir * randf_range(46.0, 104.0), 0.26 + randf() * 0.14,
+			COMIC.YEL if i % 2 == 0 else COMIC.CREAM, randf_range(9.0, 14.0), "star")
+	# 分數直接從零件上跳出（大分數更大顆）
+	var pc: Vector2 = board.center_of(p)
+	_add_float(pc + Vector2(0, -14.0), "+%d" % int(gain), (d["color"] as Color).lightened(0.35),
+		15 if gain < 40.0 else 20)
 	_add_fx(ball.position, ball.linear_velocity * 0.18, 0.26, col, 9.0, "pop")
 	# 火花：沿著球的反方向噴 3 顆，碰撞才看得出來
 	var back := -ball.linear_velocity.normalized()
 	for i in 3:
 		var jitter := Vector2(randf_range(-46.0, 46.0), randf_range(-58.0, 26.0))
 		_add_fx(ball.position, back * randf_range(34.0, 78.0) + jitter, 0.17, col, 3.2, "spark")
-	_add_float(ball.position, "+%d" % int(gain), col.lightened(0.25), 14)
 	# 漫畫速度線＋音效字（每次碰撞都有漫畫式視覺回饋）
 	_add_fx(ball.position, back * 110.0, 0.16, COMIC.CREAM, 42.0, "speed")
 	if randf() < 0.55:
@@ -951,6 +997,8 @@ func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -
 	if lv > combo_lv:
 		combo_lv = lv
 		_combo_milestone(ball.position, lv)
+	if gain >= 30.0:
+		_hit_stop(0.05 if gain < 60.0 else 0.08)
 	if gain >= 40.0:
 		_add_fx(ball.position, Vector2.ZERO, 0.42, C_WARM, 24.0, "ring")
 		_add_shake(SHAKE_BIG * 0.7)
@@ -1730,6 +1778,21 @@ func _draw_parts(font: Font) -> void:
 					_draw_peg(p, d, font)
 			if shape == "poly" or shape == "arc" or shape == "rotor":
 				_part_edge(p, d, shape)
+			if shape != "zone" and shape != "field":
+				_part_flash(p)
+
+
+# 擊中閃白：零件被撞後 0.17 秒內蓋一層白色爆閃（越剛撞越亮）
+func _part_flash(p: Dictionary) -> void:
+	var f := 1.0 - clampf(float(Time.get_ticks_msec() - int(p.get("hit_t", 0))) / 170.0, 0.0, 1.0)
+	if f <= 0.02:
+		return
+	var ctr: Vector2 = board.center_of(p)
+	var r: Rect2 = board.rect_of(p)
+	var size := maxf(r.size.x, r.size.y) * 0.56 + 2.0 * f
+	var st := COMIC.burst(ctr, size, 9, 0.58)
+	draw_colored_polygon(st, Color(1, 1, 1, 0.55 * f))
+	draw_polyline(st, Color(1, 0.98, 0.86, 0.92 * f), 2.0)
 
 
 # 通用零件外框：先鋪位移黑影再上黑色剪影，之後零件本体畫上去就自然留下粗黑邊
