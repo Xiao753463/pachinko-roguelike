@@ -927,21 +927,22 @@ func _draw_flight_score(font: Font) -> void:
 	var half := Vector2(G.VIEW_W, G.VIEW_H) * 0.5 * u
 	var o := cam_focus - half + Vector2(16.0, 16.0) * u
 	var val := int(level_score)
+	# 門檻跟關卡目標掛勾：0.4×／1×／2×／3.6×，難度越高華麗感自然升級
 	var tier := 0
-	if val >= 2000:
+	if val >= int(target * 3.6):
 		tier = 4
-	elif val >= 1000:
+	elif val >= int(target * 2.0):
 		tier = 3
-	elif val >= 500:
+	elif val >= int(target):
 		tier = 2
-	elif val >= 200:
+	elif val >= int(target * 0.4):
 		tier = 1
-	var fs_screen: int = [18, 22, 26, 31, 38][tier]
+	var fs_screen: int = [32, 36, 41, 46, 54][tier]
 	var fs := maxi(5, int(round(float(fs_screen) * u)))
 	var txt := "%d" % val
 	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pad := 16.0 * u
-	var r := Rect2(o + Vector2(0, 17.0 * u), Vector2(tw + pad * 2.0 + 6.0 * u, float(fs) * 1.68))
+	var r := Rect2(o + Vector2(0, 40.0 * u), Vector2(tw + pad * 2.0 + 6.0 * u, float(fs) * 1.68))
 	var plaque: Color = [COMIC.CREAM, Color("#fff0c2"), Color("#ffe066"), Color("#ffb3c7"), Color("#ffd166")][tier]
 	var ink_col: Color = [C_INK, C_INK, COMIC.RED, C_INK, Color("#c1121f")][tier]
 	# 星形爆閃背景（分數越高越大、轉越快）
@@ -965,15 +966,14 @@ func _draw_flight_score(font: Font) -> void:
 	COMIC.rrect_outline(self, r, 12.0 * u, COMIC.INK, 3.0 * u)
 	if tier >= 3:
 		COMIC.rrect_outline(self, r.grow(-4.0 * u), 10.0 * u, COMIC.YEL, 2.0 * u)
-	# 小標籤「本關累計／目標」畫在牌子下方，避免被爆閃蓋住
-	var cfs := maxi(4, int(round(9.0 * u)))
-	COMIC.text(self, font, Vector2(r.position.x + 2.0, r.end.y + 13.0 * u),
+	# 小標籤「本關累計／目標」貼在牌子右側，避免和上方提示列打架
+	var cfs := maxi(5, int(round(11.0 * u)))
+	COMIC.text(self, font, Vector2(r.end.x + 10.0 * u, r.position.y + r.size.y * 0.5 + cfs * 0.36),
 		"本關累計　/ %d" % int(target), cfs, Color(1, 1, 1, 0.9), 2.2 * u)
-	# 分數本體：大字＋依分級換色（大分數多一層白描邊比較跳）
+	# 分數本體：黑字不加外框（加了會糊），紅字才上黑外框
 	var tpos := Vector2(r.position.x + pad, r.position.y + float(fs) * 1.22)
-	if tier >= 3:
-		COMIC.text(self, font, tpos + Vector2(0, 2.0) * u, txt, fs, Color(1, 1, 1, 0.45), 1.5 * u)
-	COMIC.text(self, font, tpos, txt, fs, ink_col, 0.0 if tier < 2 else 2.6 * u)
+	var ow := 0.0 if ink_col == C_INK else 2.4 * u
+	COMIC.text(self, font, tpos, txt, fs, ink_col, ow)
 
 
 # =====================================================================
