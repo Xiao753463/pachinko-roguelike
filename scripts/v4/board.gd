@@ -218,9 +218,10 @@ func place_seed(id: String, cx: int, cy: int) -> int:
 	# 它是「可破壞的釘子」，一般球削 1 點、刀珠削 2 點，耐久歸零就碎掉。
 	var d: Dictionary = DB.def(id)
 	var idx := parts.size()
+	var fp := foot(id, 0)
 	var p := {
 		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
-		"cw": 1, "ch": 1, "rot": 0, "card": -1, "seed": true,
+		"cw": fp.x, "ch": fp.y, "rot": 0, "card": -1, "seed": true,
 		"boost": 1.0, "spin": 1.0, "hp": PEG_HP, "hp_max": PEG_HP, "hit_t": 0,
 	}
 	parts.append(p)

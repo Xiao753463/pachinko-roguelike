@@ -162,13 +162,13 @@ func _add_ban_zone(rng: RandomNumberGenerator) -> void:
 	var rr: Rect2
 	match kind:
 		0:
-			rr = Rect2(0, 4, G.COLS, 4)
+			rr = Rect2(0, 4 * G.GS, G.COLS, 4 * G.GS)
 		1:
-			rr = Rect2(2, 9, G.COLS - 4, 4)
+			rr = Rect2(2 * G.GS, 9 * G.GS, G.COLS - 4 * G.GS, 4 * G.GS)
 		2:
-			rr = Rect2(0, 6, 4, 9)
+			rr = Rect2(0, 6 * G.GS, 4 * G.GS, 9 * G.GS)
 		_:
-			rr = Rect2(G.COLS - 4, 6, 4, 9)
+			rr = Rect2(G.COLS - 4 * G.GS, 6 * G.GS, 4 * G.GS, 9 * G.GS)
 	ban_rects.append(rr)
 var ball_index := 0
 var ball_scores: Array = []
@@ -358,12 +358,12 @@ func _seed_base_pegs() -> void:
 	while placed.size() < want and tries < 600:
 		tries += 1
 		var cx := rng.randi_range(0, G.COLS - 1)
-		var cy := rng.randi_range(5, 14)
+		var cy := rng.randi_range(5 * G.GS, 14 * G.GS)
 		if board.blocked_cell(cx, cy):
 			continue
 		var ok := true
 		for q in placed:
-			if absi(int(q.x) - cx) + absi(int(q.y) - cy) < 3:
+			if absi(int(q.x) - cx) + absi(int(q.y) - cy) < 3 * G.GS:
 				ok = false
 				break
 		if not ok:
@@ -389,7 +389,7 @@ func _seed_coins() -> void:
 	while placed.size() < want and tries < 900:
 		tries += 1
 		var cx := rng.randi_range(0, G.COLS - 1)
-		var cy := rng.randi_range(3, 15)
+		var cy := rng.randi_range(3 * G.GS, 15 * G.GS)
 		if board.blocked_cell(cx, cy):
 			continue
 		if _ban_blocked(cx, cy, 1, 1):
@@ -398,7 +398,7 @@ func _seed_coins() -> void:
 			continue
 		var ok := true
 		for q in placed:
-			if absi(int(q.x) - cx) + absi(int(q.y) - cy) < 2:
+			if absi(int(q.x) - cx) + absi(int(q.y) - cy) < 2 * G.GS:
 				ok = false
 				break
 		if not ok:
@@ -1656,7 +1656,7 @@ func _drag_update(pos: Vector2) -> void:
 	var cx := int(floor((pos.x - G.FX0) / G.CELL - float(fp.x) * 0.5 + 0.5))
 	var cy := int(floor((pos.y - G.FY0) / G.CELL - float(fp.y) * 0.5 + 0.5))
 	if String(d["shape"]) == "zone":
-		cy = G.ROWS - 1  # 洞口一律貼在結算列
+		cy = G.ROWS - fp.y  # 洞口一律貼在結算列
 	drag_cell = Vector2i(cx, cy)
 	var layer := int(d["layer"])
 	if move_idx >= 0:
@@ -2916,7 +2916,7 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect_outline(ci, chip, 11.0, COMIC.INK, 2.5)
 	COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 18.5, cat, 15, COMIC.INK, 0.0)
 	var sub := "%s・%s・%s" % [DB.LAYER_NAME[int(d["layer"])], _shape_name(String(d["shape"]), d),
-		"%d×%d格" % [int(d["w"]), int(d["h"])]]
+		"%d×%d格" % [int(int(d["w"]) / G.GS), int(int(d["h"]) / G.GS)]]
 	COMIC.text(ci, font, r.position + Vector2(15, 61), sub, 16, COMIC.INK, 0.0)
 	var eff_y := r.position.y + 72.0
 	_wrap_ci(ci, font, eff, Rect2(r.position.x + 15.0, eff_y, r.size.x - 30.0,

@@ -20,6 +20,7 @@ extends RefCounted
 const L_BOTTOM := 0
 const L_MID := 1
 const L_TOP := 2
+const G = preload("res://scripts/v4/geom.gd")
 
 const LAYER_NAME := ["下層・經過", "中層・碰撞", "上層・輔助"]
 const LAYER_SHORT := ["下", "中", "上"]
@@ -279,8 +280,22 @@ const SCHOOLS := [
 ]
 
 
+static var _scaled: Dictionary = {}
+
+
+# 零件資料的 w,h 是以「設計格」為單位；實際盤面用 G.GS 倍密度，
+# 這裡統一把 w,h 乘上密度，其他模組照舊用 d["w"], d["h"] 就好。
 static func def(id: String) -> Dictionary:
-	return PARTS.get(id, PARTS["peg"])
+	if G.GS <= 1:
+		return PARTS.get(id, PARTS["peg"])
+	if _scaled.is_empty():
+		for k in PARTS.keys():
+			var src: Dictionary = PARTS[k]
+			var d := src.duplicate(true)
+			d["w"] = maxi(1, int(src.get("w", 1)) * G.GS)
+			d["h"] = maxi(1, int(src.get("h", 1)) * G.GS)
+			_scaled[k] = d
+	return _scaled.get(id, _scaled["peg"])
 
 
 static func layer_of(id: String) -> int:

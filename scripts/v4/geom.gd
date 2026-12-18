@@ -8,9 +8,10 @@ const VIEW_H := 1280.0
 
 const FX0 := 55.0
 const FY0 := 150.0
-const COLS := 14
-const ROWS := 19
-const CELL := 610.0 / 15.0
+const GS := 2                            # 網格密度：每個設計格切成幾格（零件 w,h 會 ×GS）
+const COLS := 28
+const ROWS := 38
+const CELL := 610.0 / 30.0
 const FX1 := FX0 + COLS * CELL          # 665
 const FIELD_BOTTOM := FY0 + ROWS * CELL # 923.3
 
@@ -37,8 +38,8 @@ const PULL_MAX := 120.0
 const KNOB_Y := 856.0
 
 # 右上角被圓弧佔用的格子（不能蓋零件）
-const ARC_BLOCK_COLS := 2
-const ARC_BLOCK_ROWS := 5
+const ARC_BLOCK_COLS := 4
+const ARC_BLOCK_ROWS := 10
 
 
 static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:
