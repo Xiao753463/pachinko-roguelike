@@ -1,7 +1,7 @@
 # ball-lifecycle Specification
 
 ## Purpose
-描述彈珠離開軌道後的生命週期：剛體設定、與零件／路障／起始釘的碰撞、上下層場效果、
+描述彈珠離開軌道後的生命週期：剛體設定、與零件／起始釘的碰撞、上下層場效果、
 分裂與傳送、卡球救援、結束判定、金幣收集、路徑紀錄與拖尾。計分公式見 `ball-scoring`，
 各球種的個別行為見 `ball-types`。
 實作位置：`scripts/v4/ball_mgr.gd`，回呼（`on_*`）與金幣在 `scripts/v4/game.gd`。
