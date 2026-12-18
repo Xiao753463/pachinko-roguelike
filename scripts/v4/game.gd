@@ -159,6 +159,11 @@ var ember_marks: Array = []    # 火痕 {p, used, life}
 var web_shots: Array = []      # 蜘蛛絲殘影 {a, b, t}
 var hover_ball := -1           # 游標停在 HUD 球數列上（顯示球種說明）
 var ball_tip_pos := Vector2(-1, -1)
+# 發射鏡頭：放大倍率與平滑速度（結算後自動縮回 1.0）
+const CAM_FLIGHT_ZOOM := 1.55
+const CAM_SMOOTH := 5.0
+var cam_zoom := 1.0
+var cam_focus := Vector2(360.0, 640.0)
 
 
 func _ready() -> void:
@@ -701,6 +706,7 @@ func _leave_shop() -> void:
 func _process(delta: float) -> void:
 	message_t = maxf(0.0, message_t - delta)
 	state_t += delta
+	_update_cam(delta)
 	_update_shake(delta)
 	_update_fx(delta)
 	_update_floaters(delta)
@@ -817,6 +823,25 @@ func _update_shake(delta: float) -> void:
 	if cam != null:
 		cam.offset = Vector2(sin(shake_phase * 1.31) * shake_amp,
 			cos(shake_phase * 1.77) * shake_amp * 0.82)
+
+
+# 發射後的鏡頭：絲滑放大跟著彈珠，結算／回到擺盤時縮回原尺寸
+func _update_cam(delta: float) -> void:
+	if cam == null:
+		return
+	var zt := CAM_FLIGHT_ZOOM if state == "flying" else 1.0
+	var want := Vector2(G.VIEW_W * 0.5, G.VIEW_H * 0.5)
+	if state == "flying" and balls != null and balls.balls.size() > 0:
+		want = (balls.balls[0] as Node2D).position
+		var half := Vector2(G.VIEW_W, G.VIEW_H) / (2.0 * CAM_FLIGHT_ZOOM)
+		# 允許鏡頭略微超出邊界，讓球盡量維持在畫面中央
+		want.x = clampf(want.x, half.x - 60.0, G.VIEW_W - half.x + 60.0)
+		want.y = clampf(want.y, half.y + 40.0, G.VIEW_H - half.y - 40.0)
+	var k := 1.0 - exp(-CAM_SMOOTH * delta)
+	cam_zoom = lerpf(cam_zoom, zt, k)
+	cam_focus = cam_focus.lerp(want, k)
+	cam.zoom = Vector2(cam_zoom, cam_zoom)
+	cam.position = cam_focus
 
 
 # =====================================================================
@@ -1497,11 +1522,14 @@ func _draw() -> void:
 		_draw_coins(font)
 		_draw_obstacles(font)
 		_draw_landing(font)
-		_draw_hud(font)
-		_draw_hand(font)
-		_draw_status(font)
 		_draw_rail(font)
-		_draw_ball_row(font)
+		# 發射中：鏡頭放大追球，UI（含球種托盤）先收起來，讓彈跳看得清楚；
+		# 鏡頭縮回原本尺寸（<1.05 倍）後 UI 才回來，結算畫面不會被放大裁掉
+		if state != "flying" and cam_zoom < 1.05:
+			_draw_hud(font)
+			_draw_hand(font)
+			_draw_status(font)
+			_draw_ball_row(font)
 
 
 func _draw_cabinet(font: Font) -> void:
@@ -2174,7 +2202,8 @@ func _draw_rail(font: Font) -> void:
 			draw_rect(seg_r, COMIC.RED.lerp(COMIC.YEL, float(i + 1) / float(POWER_STEPS)) if i < lv
 				else Color(1, 1, 1, 0.16), true)
 		COMIC.ctext(self, font, gx + 11.0, 688.0, "%d格" % lv, 16, COMIC.SKY, 2.6)
-	else:
+	elif state != "flying":
+		# 待發射的球：只在拉把待命時畫，飛行中不畫（避免和空中的球重複）
 		COMIC.disc(self, Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, COMIC.SILVER, 3.5)
 		draw_circle(Vector2(G.RAIL_CH_X - 8.0, G.LAUNCH_Y - 8.0), 6.0, Color(1, 1, 1, 0.9))
 	COMIC.ctext(self, font, G.RAIL_CH_X, 950.0, "拉把", 10, Color(1, 1, 1, 0.75), 1.4)
