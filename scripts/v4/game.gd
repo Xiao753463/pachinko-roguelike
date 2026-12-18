@@ -499,26 +499,29 @@ func _collect_coins() -> void:
 			continue
 		var cp: Vector2 = c["p"]
 		var got := false
-		var by_coin_ball := false
+		var cmul := 1
+		var by_name := ""
 		for b in arr:
 			if not is_instance_valid(b) or bool(b.get_meta("settled")):
 				continue
 			var br := float(b.get_meta("br"))
 			if b.position.distance_to(cp) <= br + 13.0:
-				if String(b.get_meta("btype")) == BDB.COIN:
-					by_coin_ball = true
+				# 球種的撿金幣倍率（金幣珠 coin_mul 2）
+				var bid := String(b.get_meta("btype"))
+				cmul = int(BDB.param(bid, "coin_mul", 1))
+				by_name = String(BDB.def(bid).get("name", ""))
 				got = true
 				break
 		if not got:
 			continue
 		c["taken"] = true
-		var val := int(c["val"]) * (2 if by_coin_ball else 1)
+		var val := int(c["val"]) * cmul
 		coin_total += val
 		coin_taken += val
 		score.add_combo(1)
 		var label := "+%d 金幣" % val
-		if by_coin_ball:
-			label = "金幣珠！+%d 金幣" % val
+		if cmul > 1:
+			label = "%s！+%d 金幣" % [by_name, val]
 		_add_float(cp, label, COMIC.YEL, 15)
 		_add_fx(cp, Vector2.ZERO, 0.45, COMIC.YEL, 26.0, "ring")
 		_add_fx(cp, Vector2.ZERO, 0.5, Color("#fff3b0"), 12.0, "spark")
@@ -1245,21 +1248,17 @@ func on_ball_nudge(ball: RigidBody2D) -> void:
 # =====================================================================
 # 特殊球種的表現：油膩珠滴油、刀珠削路障、蜘蛛絲
 # =====================================================================
-func add_oil(pos: Vector2) -> void:
-	oil_marks.append({"p": pos, "used": false, "life": 26.0})
-	if oil_marks.size() > 160:
-		oil_marks.remove_at(0)
+# 痕跡（ball_mgr 依球種 eff 呼叫）：kind = "oil"／"ember"，effect 是踩到時的效果參數
+func add_mark(kind: String, pos: Vector2, life: float, effect: Dictionary) -> void:
+	var arr: Array = get(kind + "_marks")
+	arr.append({"p": pos, "used": false, "life": life, "fx": effect})
+	if arr.size() > 160:
+		arr.remove_at(0)
 
 
 func on_oil_hit(ball: RigidBody2D, at: Vector2) -> void:
 	_add_fx(at, Vector2.ZERO, 0.3, Color("#ffd45e"), 16.0, "pop")
 	_add_float(at + Vector2(0, -8), "油滑", Color("#ffd45e"), 12)
-
-
-func add_ember(pos: Vector2) -> void:
-	ember_marks.append({"p": pos, "used": false, "life": 8.0})
-	if ember_marks.size() > 160:
-		ember_marks.remove_at(0)
 
 
 func on_ember_hit(ball: RigidBody2D, at: Vector2) -> void:
@@ -2933,15 +2932,13 @@ func _draw_status(font: Font) -> void:
 	COMIC.ctext(self, font, 360, 1162, "最多 5 顆球／關　總分達標就立刻過關　同關機台保留", 10, Color(1, 1, 1, 0.55), 1.2)
 
 
-# 即時分數：已結算 + 場上彈珠目前的碰撞累積 × 倍率
+# 即時分數：已結算 + 場上每顆彈珠「現在落在沒有洞口的位置」會拿到的分數（與落地結算同一個公式）
 func _live_shot() -> float:
 	var v: float = float(score.shot_total)
 	for b in balls.balls:
-		if not is_instance_valid(b):
+		if not is_instance_valid(b) or bool(b.get_meta("settled")):
 			continue
-		var hits := int(b.get_meta("hits"))
-		var raw := float(b.get_meta("raw"))
-		v += (raw + 24.0 * (1.0 + 0.05 * float(hits))) * score.ball_mult * score.machine_mult
+		v += balls.ball_value(b, 0.0, 1.0)
 	return v
 
 
@@ -3603,8 +3600,8 @@ func _draw_allclear(ci: CanvasItem, font: Font) -> void:
 	var ip := _result_popup(ci, font, Rect2(100, 400, 520, 280), "全 台 制 霸", COMIC.YEL, 30)
 	COMIC.ctext(ci, font, 360, ip.position.y + 40, "%d 關全破　最高連擊 %d" % [LEVELS, score.combo_best],
 		16, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 72, "機台強化 ×%.2f　牌庫 %d 張" %
-		[score.machine_mult, deck.draw_pile.size() + deck.discard_pile.size()], 13, C_SLATE, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 72, "牌庫 %d 張" %
+		(deck.draw_pile.size() + deck.discard_pile.size()), 13, C_SLATE, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 102, "歷關分數 %s" % str(level_scores), 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 140, "按 R 再開一台", 15, COMIC.RED, 1.0)
 

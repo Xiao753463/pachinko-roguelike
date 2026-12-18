@@ -21,6 +21,10 @@ const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
 const MAX_NUDGE := 4
 const HIT_COOLDOWN_MS := 110
+# 落地分：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
+const LAND_BASE := 70.0
+const LAND_PER_HIT := 0.06
+const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 
 var host: Node2D = null
 var board = null
@@ -73,6 +77,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.add_child(vis)
 	ball.set_meta("br", br)
 	ball.set_meta("btype", btype)
+	ball.set_meta("beff", BDB.eff(btype))   # 行為依資料表的 eff 分派，不看球種 id
 	ball.set_meta("oil_last", Vector2(-999, -999))
 	ball.set_meta("web_used", false)
 	ball.set_meta("fuse_t", 0.0)
@@ -155,12 +160,10 @@ func _physics_process(delta: float) -> void:
 			i -= 1
 			continue
 		_apply_fields(b, fields)
-		_apply_oil(b)
-		_apply_ember(b)
+		_apply_marks(b)
 		_type_step(b, delta)
 		_track_path(b)
-		_drop_oil(b)
-		_drop_ember(b)
+		_drop_mark(b)
 		var br := float(b.get_meta("br"))
 		var t := float(b.get_meta("life")) + delta
 		b.set_meta("life", t)
@@ -251,98 +254,85 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			host.on_field_trigger(b, ctr, d)
 
 
+# 球種行為參數（讀 ball_db，球種沒填就用 fallback＝基本珠行為）
+func _bp(b: RigidBody2D, key: String, fallback: Variant) -> Variant:
+	return BDB.param(String(b.get_meta("btype")), key, fallback)
+
+
 # =====================================================================
-# 油膩珠：邊飛邊滴油，後面的球壓到油痕 → 變滑（+8% 速度）＋低機率亂彈
-# 油痕踩過一次就消失（呼應便條「碰到後就消失」）
+# 痕跡（油膩珠滴油、火焰珠火痕）：eff 是 MARK_KINDS 之一的球沿路留痕，
+# 痕跡帶著留痕球種的效果參數，別的球壓到就生效，踩過一次就消失
 # =====================================================================
-func _drop_oil(b: RigidBody2D) -> void:
-	if String(b.get_meta("btype")) != BDB.OIL:
+const MARK_KINDS := ["oil", "ember"]
+
+
+func _drop_mark(b: RigidBody2D) -> void:
+	var kind := String(b.get_meta("beff"))
+	if not MARK_KINDS.has(kind):
 		return
 	if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
 		return
 	var last: Vector2 = b.get_meta("oil_last")
-	if b.position.distance_to(last) < 46.0:
+	if b.position.distance_to(last) < float(_bp(b, "mark_gap", 46.0)):
 		return
 	b.set_meta("oil_last", b.position)
-	if host.has_method("add_oil"):
-		host.add_oil(b.position)
+	if host.has_method("add_mark"):
+		host.add_mark(kind, b.position, float(_bp(b, "mark_life", 8.0)), {
+			"speed": float(_bp(b, "mark_speed", 1.0)),
+			"combo": int(_bp(b, "mark_combo", 0)),
+			"swerve_p": float(_bp(b, "swerve_p", 0.0)),
+			"swerve_deg": _bp(b, "swerve_deg", [0.0, 0.0]),
+		})
 
 
-func _apply_oil(b: RigidBody2D) -> void:
-	# 油膩珠自己不會被自己的油影響（油是留給後面的球用的）
-	if String(b.get_meta("btype")) == BDB.OIL:
-		return
-	var raw = host.get("oil_marks")
-	if not (raw is Array):
-		return
-	var marks: Array = raw
-	if marks.size() == 0:
-		return
+# 每種痕跡每幀最多吃一個（先油後火）；球不吃和自己 eff 相同的痕跡
+func _apply_marks(b: RigidBody2D) -> void:
+	var own := String(b.get_meta("beff"))
 	var br := float(b.get_meta("br"))
-	for m in marks:
-		if bool(m.get("used", false)):
+	for kind in MARK_KINDS:
+		if own == kind:
 			continue
-		if b.position.distance_to(m["p"]) > br + 16.0:
+		var raw = host.get(String(kind) + "_marks")
+		if not (raw is Array):
 			continue
-		m["used"] = true
-		b.linear_velocity = b.linear_velocity * 1.08
-		if randf() < 0.22:
-			# 低機率亂彈：速度方向偏 ±(18~52) 度
-			var a := randf_range(18.0, 52.0) * (1.0 if randf() < 0.5 else -1.0)
-			b.linear_velocity = b.linear_velocity.rotated(deg_to_rad(a))
-		if host.has_method("on_oil_hit"):
-			host.on_oil_hit(b, m["p"])
-		return
+		for m in (raw as Array):
+			if bool(m.get("used", false)):
+				continue
+			if b.position.distance_to(m["p"]) > br + 16.0:
+				continue
+			m["used"] = true
+			var fx: Dictionary = m.get("fx", {})
+			b.linear_velocity *= float(fx.get("speed", 1.0))
+			var sp := float(fx.get("swerve_p", 0.0))
+			if sp > 0.0 and randf() < sp:
+				# 低機率亂彈：速度方向偏 ±(lo~hi) 度
+				var rng: Array = fx.get("swerve_deg", [0.0, 0.0])
+				var a := randf_range(float(rng[0]), float(rng[1])) * (1.0 if randf() < 0.5 else -1.0)
+				b.linear_velocity = b.linear_velocity.rotated(deg_to_rad(a))
+			var cmb := int(fx.get("combo", 0))
+			if cmb > 0:
+				score.add_combo(cmb)
+			var hook := "on_%s_hit" % String(kind)
+			if host.has_method(hook):
+				host.call(hook, b, m["p"])
+			break
 
 
-# 火焰珠：沿路留火痕，別的球壓到 +2 連擊＋加速；火痕踩過就消失
-func _drop_ember(b: RigidBody2D) -> void:
-	if String(b.get_meta("btype")) != BDB.EMBER:
-		return
-	var last: Vector2 = b.get_meta("oil_last")
-	if b.position.distance_to(last) < 42.0:
-		return
-	b.set_meta("oil_last", b.position)
-	if host.has_method("add_ember"):
-		host.add_ember(b.position)
-
-
-func _apply_ember(b: RigidBody2D) -> void:
-	if String(b.get_meta("btype")) == BDB.EMBER:
-		return
-	var raw = host.get("ember_marks")
-	if not (raw is Array):
-		return
-	var marks: Array = raw
-	if marks.size() == 0:
-		return
-	var br := float(b.get_meta("br"))
-	for m in marks:
-		if bool(m.get("used", false)):
-			continue
-		if b.position.distance_to(m["p"]) > br + 16.0:
-			continue
-		m["used"] = true
-		b.linear_velocity *= 1.12
-		score.add_combo(2)
-		if host.has_method("on_ember_hit"):
-			host.on_ember_hit(b, m["p"])
-		return
-
-
-# 逐球種的每幀行為（目前只有炸藥珠的引信）
+# 逐球種的每幀行為（目前只有引信自爆）
 func _type_step(b: RigidBody2D, delta: float) -> void:
-	if String(b.get_meta("btype")) != BDB.FUSE:
+	if String(b.get_meta("beff")) != "fuse":
 		return
 	if not bool(b.get_meta("fuse_on")):
 		return
 	var ft := float(b.get_meta("fuse_t")) + delta
 	b.set_meta("fuse_t", ft)
-	if ft < 1.6:
+	if ft < float(_bp(b, "fuse_t", 1.6)):
 		return
 	b.set_meta("fuse_on", false)
-	b.linear_velocity = Vector2(randf_range(-360.0, 360.0), randf_range(-900.0, -560.0))
-	score.add_combo(2)
+	var bvx := float(_bp(b, "burst_vx", 360.0))
+	var bvy: Array = _bp(b, "burst_vy", [-900.0, -560.0])
+	b.linear_velocity = Vector2(randf_range(-bvx, bvx), randf_range(float(bvy[0]), float(bvy[1])))
+	score.add_combo(int(_bp(b, "burst_combo", 2)))
 	if host.has_method("on_fuse_burst"):
 		host.on_fuse_burst(b.position)
 
@@ -354,7 +344,7 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 func _on_body(other: Node, ball: RigidBody2D) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
-	# 路障：一般球削 1 點耐久、刀珠削 3 點，爆掉就消失
+	# 路障：每次削球種 chip 點耐久（一般球 1、刀珠 3），爆掉就消失
 	if other.has_meta("oi"):
 		var oi := int(other.get_meta("oi"))
 		var olast: Dictionary = ball.get_meta("last_hit")
@@ -364,7 +354,7 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 			return
 		olast[okey] = onow
 		ball.set_meta("last_hit", olast)
-		var chip := 3 if String(ball.get_meta("btype")) == BDB.BLADE else 1
+		var chip := int(_bp(ball, "chip", 1))
 		var hp: int = board.damage_obstacle(oi, chip)
 		var ctr: Vector2 = board.center_of_ob(oi)
 		if host.has_method("on_obstacle_hit"):
@@ -397,42 +387,30 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
 	if host.has_method("on_ball_hit"):
 		host.on_ball_hit(ball, p, d, gain)
-	# 起始圓釘是可破壞的：一般球削 1 點、刀珠削 2 點，耐久歸零就碎掉
+	# 起始圓釘是可破壞的：每次削球種 peg_chip 點（一般球 1、刀珠 2），耐久歸零就碎掉
 	if bool(p.get("seed", false)) and p.has("hp"):
-		var chip2 := 2 if bt == BDB.BLADE else 1
+		var chip2 := int(_bp(ball, "peg_chip", 1))
 		var pctr: Vector2 = board.center_of(p)
 		var php: int = board.damage_peg(idx, chip2)
 		if host.has_method("on_peg_hit"):
 			host.on_peg_hit(ball, pctr, php, php <= 0)
 
-	# 球種的每碰撞行為（不只觸發一次，每次撞擊都算）
-	if bt == BDB.HIVE:
-		if randf() < float(BDB.def(bt).get("split_p", 0.45)) and int(ball.get_meta("splits")) < 2:
-			call_deferred("_split_late", ball)
-	elif bt == BDB.RUBBER:
-		var nd: Vector2 = ball.position - board.center_of(p)
-		if nd.length() < 4.0:
-			nd = Vector2(0.0, -1.0)
-		ball.linear_velocity += nd.normalized() * 195.0
-	elif bt == BDB.MULT:
-		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * 1.06)
-		if host.has_method("on_ball_mult"):
-			host.on_ball_mult(ball, score.ball_mult)
-	elif bt == BDB.LUCKY:
-		if randf() < 0.10:
-			var roll := randf()
-			if roll < 0.4:
-				ball.set_meta("raw", float(ball.get_meta("raw")) + 60.0)
-				if host.has_method("on_lucky"):
-					host.on_lucky(ball, "+60 分", Color("#b9ff9e"))
-			elif roll < 0.75:
-				score.add_combo(3)
-				if host.has_method("on_lucky"):
-					host.on_lucky(ball, "+3 連擊", Color("#ffd166"))
-			else:
-				score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * 1.05)
-				if host.has_method("on_lucky"):
-					host.on_lucky(ball, "倍率 ×1.05", Color("#8ee6c8"))
+	# 球種的每碰撞行為（不只觸發一次，每次撞擊都算），依資料表 eff 分派
+	match String(ball.get_meta("beff")):
+		"hive":
+			if randf() < float(_bp(ball, "split_p", 0.45)) and int(ball.get_meta("splits")) < 2:
+				call_deferred("_split_late", ball)
+		"rubber":
+			var nd: Vector2 = ball.position - board.center_of(p)
+			if nd.length() < 4.0:
+				nd = Vector2(0.0, -1.0)
+			ball.linear_velocity += nd.normalized() * float(_bp(ball, "hit_push", 195.0))
+		"mult":
+			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(_bp(ball, "hit_mult", 1.06)))
+			if host.has_method("on_ball_mult"):
+				host.on_ball_mult(ball, score.ball_mult)
+		"lucky":
+			_lucky_roll(ball)
 
 	var used: Dictionary = ball.get_meta("used")
 	if used.has(idx):
@@ -468,6 +446,29 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
 		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
 		ball.linear_velocity += tangent * 210.0 * spin
+
+
+# 幸運珠：luck_p 機率觸發，依 luck_w 權重抽「加分／加連擊／倍率」其中之一
+func _lucky_roll(ball: RigidBody2D) -> void:
+	if randf() >= float(_bp(ball, "luck_p", 0.10)):
+		return
+	var w: Array = _bp(ball, "luck_w", [0.40, 0.35, 0.25])
+	var roll := randf()
+	if roll < float(w[0]):
+		var pts := float(_bp(ball, "luck_pts", 60.0))
+		ball.set_meta("raw", float(ball.get_meta("raw")) + pts)
+		if host.has_method("on_lucky"):
+			host.on_lucky(ball, "+%d 分" % int(pts), Color("#b9ff9e"))
+	elif roll < float(w[0]) + float(w[1]):
+		var c := int(_bp(ball, "luck_combo", 3))
+		score.add_combo(c)
+		if host.has_method("on_lucky"):
+			host.on_lucky(ball, "+%d 連擊" % c, Color("#ffd166"))
+	else:
+		var m := float(_bp(ball, "luck_mult", 1.05))
+		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * m)
+		if host.has_method("on_lucky"):
+			host.on_lucky(ball, "倍率 ×%.2f" % m, Color("#8ee6c8"))
 
 
 # 傳送門：傳到另一顆傳送門；沒有配對就隨機換一個盤面位置
@@ -517,10 +518,10 @@ func _split(src: RigidBody2D) -> void:
 		host.on_ball_split(src, child)
 
 
-# 複製洞：進洞後再掉一顆分身球
-func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary) -> void:
+# 複製洞：進洞後從盤面頂端再掉一顆分身球（和進洞的球同一球種）
+func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary, btype: String = BDB.BASIC) -> void:
 	var child := spawn(Vector2(pos.x, G.FY0 + 40.0),
-		Vector2(randf_range(-220.0, 220.0), 600.0), Color("#8ee6c8"), splits, used)
+		Vector2(randf_range(-220.0, 220.0), 600.0), Color("#8ee6c8"), splits, used, btype)
 	if child == null:
 		return
 	if host.has_method("on_ball_split"):
@@ -534,7 +535,7 @@ func live_spider() -> RigidBody2D:
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
-		if String(b.get_meta("btype")) != BDB.SPIDER:
+		if String(b.get_meta("beff")) != "spider":
 			continue
 		if bool(b.get_meta("settled")) or bool(b.get_meta("web_used")):
 			continue
@@ -555,7 +556,8 @@ func web_pull(target: Vector2) -> bool:
 		dir = Vector2(0.0, 1.0)
 	dir = dir.normalized()
 	b.set_meta("web_used", true)
-	var spd: float = maxf(b.linear_velocity.length() * 0.9, 820.0)
+	var spd: float = maxf(b.linear_velocity.length() * float(_bp(b, "web_keep", 0.9)),
+		float(_bp(b, "web_speed", 820.0)))
 	b.linear_velocity = dir * spd
 	b.set_meta("path", (b.get_meta("path") as Array))
 	if host.has_method("on_web_shot"):
@@ -566,6 +568,19 @@ func web_pull(target: Vector2) -> bool:
 # =====================================================================
 # 結算
 # =====================================================================
+# 落地分的唯一公式：落地結算與飛行中的即時分數（extra=0、pmul=1）都用這個
+func ball_value(ball: RigidBody2D, extra: float = 0.0, pmul: float = 1.0) -> float:
+	var hits := int(ball.get_meta("hits"))
+	var raw := float(ball.get_meta("raw"))
+	var base := LAND_BASE * (1.0 + LAND_PER_HIT * float(hits))
+	var total: float = (raw + base + extra) * score.ball_mult * pmul
+	# 球種的落地倍率（金幣珠 ×2）
+	total *= BDB.settle_mul(String(ball.get_meta("btype")))
+	# 分裂出來的分身每層只算 45%，避免分裂流滾出離譜分數
+	total *= pow(SPLIT_DECAY, float(int(ball.get_meta("splits"))))
+	return total
+
+
 func _settle(ball: RigidBody2D, _reason: String) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
@@ -573,7 +588,6 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 	var x := clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0)
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))
-	var base := 70.0 * (1.0 + 0.06 * float(hits))
 	var pocket: Dictionary = board.pocket_at(x)
 	var extra := 0.0
 	var pmul := 1.0
@@ -581,11 +595,7 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 		var pd: Dictionary = DB.def(String(pocket["id"]))
 		extra = float(pd["pts"])
 		pmul = float(pd.get("pocket_mult", 1.0))
-	var total: float = (raw + base + extra) * score.ball_mult * pmul * score.machine_mult
-	# 球種的落地倍率（金幣珠 ×2）
-	total *= BDB.settle_mul(String(ball.get_meta("btype")))
-	# 分裂出來的分身只算 55%，避免分裂流滾出離譜分數
-	total *= pow(0.45, float(int(ball.get_meta("splits"))))
+	var total: float = ball_value(ball, extra, pmul)
 	var peff := ""
 	if not pocket.is_empty():
 		peff = String(DB.def(String(pocket["id"]))["eff"])
@@ -593,7 +603,7 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 		score.add_combo(6)
 	if peff == "pocket_copy" and int(ball.get_meta("splits")) < 2 and balls.size() < MAX_BALLS:
 		call_deferred("_copy_from_pocket", board.center_of(pocket), int(ball.get_meta("splits")) + 1,
-			(ball.get_meta("used") as Dictionary).duplicate())
+			(ball.get_meta("used") as Dictionary).duplicate(), String(ball.get_meta("btype")))
 	if host != null and host.get("debug") == true:
 		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
 			[x, hits, raw, total, String(pocket.get("id", "none"))])
