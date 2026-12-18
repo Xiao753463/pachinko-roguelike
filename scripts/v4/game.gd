@@ -20,9 +20,11 @@ const BALLS_PER_LEVEL := 5
 const DRAW_PER_BALL := 4
 # 每顆球最多只能放 3 個零件（0～3 個自由決定，想少放就少放）
 const PLACE_PER_BALL := 1
-const LEVELS := 6
+const LEVELS := 9
+const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3／6／9）
+const BOSS_TARGET_MUL := 1.20    # 魔王關目標分數倍率
 const TARGET_BASE := 550.0
-const TARGET_GROW := 1.09
+const TARGET_GROW := 1.06
 # 金幣：隨機撒在盤面，彈珠經過才吃到；過關後拿金幣去商店買零件
 const COIN_MIN := 8
 const COIN_MAX := 12
@@ -103,6 +105,71 @@ var school := "nail"
 var level := 1
 var level_score := 0.0
 var target := TARGET_BASE
+# 魔王關（v4.30）：每 BOSS_EVERY 關一次，目標更高＋隨機限制
+var boss := false
+var boss_mods: Array = []        # [{id, name, desc}]
+var ban_rects: Array = []        # 禁放區（以格子座標存 Rect2）
+var balls_max := BALLS_PER_LEVEL # 本關球數（魔王關可能減球）
+var score_tax := 1.0             # 本關得分稅（魔王關可能打折）
+var peg_extra := 0               # 魔王關「釘子密林」額外釘子
+
+
+# =====================================================================
+# 魔王關（v4.30）：每兩關之後的第三關，目標更高＋隨機限制
+# =====================================================================
+func _roll_boss() -> void:
+	boss = level % BOSS_EVERY == 0
+	boss_mods = []
+	ban_rects = []
+	balls_max = BALLS_PER_LEVEL
+	score_tax = 1.0
+	peg_extra = 0
+	if not boss:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8200 + level * 17
+	# 第 3 關 1 個、第 6 關 2 個、第 9 關 3 個限制（最後一關再加釘子密林）
+	var n: int = clampi(level / BOSS_EVERY, 1, 3)
+	var pool: Array = ["ban", "fewballs", "tax"]
+	for i in range(pool.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	if level >= LEVELS:
+		pool.append("pegs")
+		n = pool.size()
+	for i in n:
+		var id := String(pool[i])
+		match id:
+			"ban":
+				_add_ban_zone(rng)
+				boss_mods.append({"id": id, "name": "禁放區", "desc": "紅色斜線區塊內不能擺零件"})
+			"fewballs":
+				balls_max = 3
+				boss_mods.append({"id": id, "name": "球數限制", "desc": "本關只有 3 顆球"})
+			"tax":
+				score_tax = 0.85
+				boss_mods.append({"id": id, "name": "得分稅", "desc": "本關所有得分 -15%"})
+			"pegs":
+				peg_extra = 8
+				boss_mods.append({"id": id, "name": "釘子密林", "desc": "起始釘子額外多 8 顆"})
+
+
+func _add_ban_zone(rng: RandomNumberGenerator) -> void:
+	# 四種形狀：上橫帶／中橫帶／左直條／右直條（格子座標）
+	var kind := rng.randi_range(0, 3)
+	var rr: Rect2
+	match kind:
+		0:
+			rr = Rect2(0, 4, G.COLS, 4)
+		1:
+			rr = Rect2(2, 9, G.COLS - 4, 4)
+		2:
+			rr = Rect2(0, 6, 4, 9)
+		_:
+			rr = Rect2(G.COLS - 4, 6, 4, 9)
+	ban_rects.append(rr)
 var ball_index := 0
 var ball_scores: Array = []
 var level_scores: Array = []
@@ -229,11 +296,14 @@ func _start_level() -> void:
 	oil_marks.clear()
 	ember_marks.clear()
 	web_shots.clear()
+	# 魔王關：先決定本關的限制，再撒釘子與金幣
+	_roll_boss()
 	# 起始釘子就是「可破壞的釘子」，不再另外撒木箱路障
 	_seed_base_pegs()
 	_seed_coins()
 	loadout = _roll_loadout()
-	target = roundf(TARGET_BASE * pow(TARGET_GROW, float(level - 1)))
+	var base_t := TARGET_BASE * pow(TARGET_GROW, float(level - 1))
+	target = roundf(base_t * (BOSS_TARGET_MUL if boss else 1.0))
 	level_score = 0.0
 	ball_index = 0
 	coin_taken = 0
@@ -256,12 +326,12 @@ func _roll_loadout() -> Array:
 		pool[i] = pool[j]
 		pool[j] = tmp
 	var used: Array = []
-	var n := mini(MAX_BALL_TYPES, mini(BALLS_PER_LEVEL - 1, pool.size()))
+	var n := mini(MAX_BALL_TYPES, mini(balls_max - 1, pool.size()))
 	for i in range(n):
 		var id := String(pool[i])
-		var slot := rng.randi_range(0, BALLS_PER_LEVEL - 1)
+		var slot := rng.randi_range(0, balls_max - 1)
 		if used.has(slot):
-			for k in range(BALLS_PER_LEVEL):
+			for k in range(balls_max):
 				if not used.has(k):
 					slot = k
 					break
@@ -281,7 +351,7 @@ func _seed_base_pegs() -> void:
 	# 用關卡當亂數種子，同一關重跑時位置不變（方便測試重現）。
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7100 + level * 13
-	var want := rng.randi_range(3, 7)
+	var want := rng.randi_range(3, 7) + peg_extra
 	var placed: Array = []
 	var tries := 0
 	while placed.size() < want and tries < 600:
@@ -320,6 +390,8 @@ func _seed_coins() -> void:
 		var cx := rng.randi_range(0, G.COLS - 1)
 		var cy := rng.randi_range(3, 15)
 		if board.blocked_cell(cx, cy):
+			continue
+		if _ban_blocked(cx, cy, 1, 1):
 			continue
 		if _cell_has_part(cx, cy):
 			continue
@@ -453,9 +525,16 @@ func _begin_ball() -> void:
 	state = "build"
 	state_t = 0.0
 	message = "第 %d 關　第 %d/%d 顆球｜%s　本球可放 %d 個零件" % [
-		level, ball_index + 1, BALLS_PER_LEVEL,
+		level, ball_index + 1, balls_max,
 		String(BDB.def(cur_ball_type()).get("name", "基本珠")), place_cap()]
 	message_t = 3.4
+	# 魔王關：開球時把本關限制全部列出來
+	if boss:
+		var tags: Array = []
+		for m in boss_mods:
+			tags.append(String(m["name"]))
+		message = "★魔王關 ★ 目標 %d｜%s" % [int(target), String("・").join(tags)]
+		message_t = 5.0
 	queue_redraw()
 
 
@@ -550,12 +629,14 @@ func _launch(power: float) -> void:
 
 func _after_shot() -> void:
 	var shot := roundf(score.shot_total)
+	if score_tax < 0.999:
+		shot = roundf(shot * score_tax)
 	level_score += shot
 	ball_scores.append(shot)
 	ball_index += 1
 	score.begin_shot()
 	# 只要這顆球結算完就已經達到門檻，直接過關，不用把 5 顆球打完
-	if level_score >= target or ball_index >= BALLS_PER_LEVEL:
+	if level_score >= target or ball_index >= balls_max:
 		_finish_level()
 	else:
 		_begin_ball()
@@ -566,11 +647,13 @@ func _finish_level() -> void:
 	if level_score >= target:
 		state = "levelclear"
 		state_t = 0.0
-		var early := ball_index < BALLS_PER_LEVEL
+		var early := ball_index < balls_max
 		if early:
-			message = "第 %d 關 達標！用 %d/%d 顆球提前過關" % [level, ball_index, BALLS_PER_LEVEL]
+			message = "第 %d 關 達標！用 %d/%d 顆球提前過關" % [level, ball_index, balls_max]
 		else:
 			message = "第 %d 關 達標！" % level
+		if boss:
+			message = "魔王關突破！" + message
 		message_t = 2.4 if early else 2.0
 		_add_shake(SHAKE_BIG)
 		_add_fx(Vector2(360, 520), Vector2.ZERO, 0.8, C_NEON, 90.0, "ring")
@@ -1348,7 +1431,7 @@ func _update_hover(pos: Vector2) -> void:
 			if hp < 0:
 				hc = _hand_at(pos)
 	if state != "select" and pos.y >= 836.0 and pos.y <= 890.0:
-		for i in range(ball_index, BALLS_PER_LEVEL):
+		for i in range(ball_index, balls_max):
 			if _ball_dot_pos(i).distance_to(pos) <= 24.0:
 				hb = i
 	if hp != hover_idx or hc != hover_card or hb != hover_ball:
@@ -1516,6 +1599,17 @@ func _rotate() -> void:
 	queue_redraw()
 
 
+func _ban_blocked(cx: int, cy: int, w: int, h: int) -> bool:
+	# 魔王關禁放區判定：零件的佔格矩形只要碰到禁區就不能放
+	if ban_rects.is_empty():
+		return false
+	var shape := Rect2(float(cx), float(cy), float(w), float(h))
+	for rr in ban_rects:
+		if shape.intersects(rr as Rect2):
+			return true
+	return false
+
+
 func _drag_update(pos: Vector2) -> void:
 	if drag_idx < 0 and move_idx < 0:
 		return
@@ -1537,7 +1631,8 @@ func _drag_update(pos: Vector2) -> void:
 	var layer := int(d["layer"])
 	if move_idx >= 0:
 		layer = int(board.parts[move_idx]["layer"])
-	drag_valid = board.cells_free(layer, cx, cy, fp.x, fp.y) and place_left > 0
+	drag_valid = (board.cells_free(layer, cx, cy, fp.x, fp.y) and place_left > 0
+		and not _ban_blocked(cx, cy, fp.x, fp.y))
 	if place_left <= 0 and drag_idx >= 0 and message_t <= 0.0:
 		message = "本球 3 個零件已擺滿——直接發射吧"
 		message_t = 1.6
@@ -1673,6 +1768,9 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), C_BG, true)
 	_draw_cabinet(font)
 	_draw_field()
+	if state != "select":
+		_draw_ban_zones(font)
+		_draw_boss_chips(font)
 	_draw_prev_paths(font)
 	if state != "select":
 		_draw_oil()
@@ -1722,9 +1820,52 @@ func _crystal(c: Vector2, w: float, h: float, col: Color) -> void:
 		Color(1.0, 1.0, 1.0, 0.55), 3.0)
 
 
+# 魔王關「禁放區」：紅底＋每格斜線＋粗紅框＋禁放標籤
+func _draw_ban_zones(font: Font) -> void:
+	if ban_rects.is_empty():
+		return
+	var now := float(Time.get_ticks_msec()) * 0.001
+	var pulse := 0.16 + 0.05 * sin(now * 2.6)
+	for rr0 in ban_rects:
+		var rr: Rect2 = rr0
+		var wr := Rect2(G.FX0 + rr.position.x * G.CELL, G.FY0 + rr.position.y * G.CELL,
+			rr.size.x * G.CELL, rr.size.y * G.CELL)
+		COMIC.rrect(self, wr, 10.0, Color(0.55, 0.05, 0.12, pulse))
+		for cy in range(int(rr.position.y), int(rr.end.y)):
+			for cx in range(int(rr.position.x), int(rr.end.x)):
+				var x0 := G.FX0 + float(cx) * G.CELL
+				var y0 := G.FY0 + float(cy) * G.CELL
+				draw_line(Vector2(x0 + 3.0, y0 + G.CELL - 3.0), Vector2(x0 + G.CELL - 3.0, y0 + 3.0),
+					Color(0.95, 0.30, 0.36, 0.55), 2.5)
+		COMIC.rrect_outline(self, wr, 10.0, Color(0.85, 0.12, 0.22), 3.5)
+		var lr := Rect2(wr.position + Vector2(6, 6), Vector2(74, 22))
+		COMIC.rrect(self, lr, 8.0, Color(0.06, 0.03, 0.07, 0.92))
+		COMIC.rrect_outline(self, lr, 8.0, Color(0.95, 0.30, 0.36), 2.0)
+		COMIC.text(self, font, lr.position + Vector2(7, 16), "禁放區", 13, Color(1, 0.86, 0.86), 0.0)
+
+
+# 魔王關限制膠囊列：畫在盤面最上緣，整關都看得到
+func _draw_boss_chips(font: Font) -> void:
+	if not boss:
+		return
+	var x := G.FX0 + 5.0
+	var y := G.FY0 + 7.0
+	var items: Array = ["魔王關"]
+	for m in boss_mods:
+		items.append(String(m["name"]))
+	for it0 in items:
+		var it := String(it0)
+		var w := font.get_string_size(it, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 24.0
+		var rr := Rect2(x, y, w, 22.0)
+		var col := Color(0.80, 0.10, 0.18, 0.92) if it == "魔王關" else Color(0.08, 0.05, 0.12, 0.92)
+		COMIC.rrect(self, rr, 11.0, col)
+		COMIC.rrect_outline(self, rr, 11.0, COMIC.INK, 2.2)
+		COMIC.text(self, font, Vector2(x + 9.0, y + 16.0), it, 12, COMIC.CREAM, 0.0)
+		x += w + 6.0
+
+
 func _draw_field() -> void:
 	var fr := Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0)
-	# 盤面：深紫底＋放射光束（柏青哥機台的招牌底紋）
 	COMIC.rrect(self, fr.grow(9.0), 24.0, C_INK)
 	COMIC.rrect(self, fr, 20.0, C_FIELD)
 	COMIC.rays(self, Rect2(fr.position + Vector2(10, 10), fr.size - Vector2(20, 20)),
@@ -2404,8 +2545,11 @@ func _draw_hud(font: Font) -> void:
 	COMIC.text(self, font, Vector2(560 - sw, 72), s, 30, C_INK, 0.0)
 	var tw := font.get_string_size("/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	COMIC.text(self, font, Vector2(560 - tw, 42), "/ %d" % int(target), 12, C_SLATE, 0.0)
+	# 得分稅提示（魔王關）
+	if score_tax < 0.999:
+		COMIC.text(self, font, Vector2(120, 84), "得分 ×%.2f" % score_tax, 12, COMIC.RED, 0.0)
 	# 彈珠進度文字（球種圖示改畫在發射處左側，見 _draw_ball_row）
-	COMIC.text(self, font, Vector2(588, 74), "%d/%d" % [mini(ball_index + 1, BALLS_PER_LEVEL), BALLS_PER_LEVEL],
+	COMIC.text(self, font, Vector2(588, 74), "%d/%d" % [mini(ball_index + 1, balls_max), balls_max],
 		15, C_SLATE, 0.0)
 	COMIC.text(self, font, Vector2(588, 44), "彈珠", 12, C_SLATE, 0.0)
 	# 金幣存量：HUD 下方的小金幣膠囊
@@ -2426,7 +2570,7 @@ func _ball_dot_pos(i: int) -> Vector2:
 func _draw_ball_row(font: Font) -> void:
 	if state == "select":
 		return
-	var n := BALLS_PER_LEVEL - mini(ball_index, BALLS_PER_LEVEL)
+	var n := balls_max - mini(ball_index, balls_max)
 	if n <= 0:
 		return
 	# 球種托盤：深色圓角板，從拉把往左延伸，長度跟著剩餘球數收短
@@ -2437,7 +2581,7 @@ func _draw_ball_row(font: Font) -> void:
 	COMIC.rrect_outline(self, tray, 16.0, C_INK, 4.0)
 	COMIC.text(self, font, Vector2(tray.position.x + 2.0, 828), "剩餘球種（滑過看說明）", 10,
 		Color(1, 1, 1, 0.72), 0.0)
-	for i in range(ball_index, BALLS_PER_LEVEL):
+	for i in range(ball_index, balls_max):
 		var p := _ball_dot_pos(i)
 		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
 		var d: Dictionary = BDB.def(bid)
@@ -2453,7 +2597,7 @@ func _draw_ball_row(font: Font) -> void:
 			draw_arc(p, r + 3.0, 0.0, TAU, 26, Color(1, 1, 1, 0.9), 2.0)
 		elif hover_ball == i:
 			draw_arc(p, r + 7.0, 0.0, TAU, 26, COMIC.SKY, 2.5)
-	if hover_ball >= ball_index and hover_ball < BALLS_PER_LEVEL:
+	if hover_ball >= ball_index and hover_ball < balls_max:
 		_draw_ball_tip(font)
 
 
