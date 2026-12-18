@@ -1164,9 +1164,9 @@ func _update_hover(pos: Vector2) -> void:
 			hp = _part_at(pos)
 			if hp < 0:
 				hc = _hand_at(pos)
-	if state != "select" and pos.y >= 84.0 and pos.y <= 114.0:
-		for i in range(loadout.size()):
-			if absf(pos.x - (252.0 + float(i) * 22.0)) <= 10.0:
+	if state != "select" and pos.y >= 836.0 and pos.y <= 890.0:
+		for i in BALLS_PER_LEVEL:
+			if _ball_dot_pos(i).distance_to(pos) <= 24.0:
 				hb = i
 	if hp != hover_idx or hc != hover_card or hb != hover_ball:
 		hover_idx = hp
@@ -1501,6 +1501,7 @@ func _draw() -> void:
 		_draw_hand(font)
 		_draw_status(font)
 		_draw_rail(font)
+		_draw_ball_row(font)
 
 
 func _draw_cabinet(font: Font) -> void:
@@ -2161,18 +2162,18 @@ func _draw_rail(font: Font) -> void:
 	COMIC.disc(self, Vector2(G.RAIL_CH_X, ky), 21.0, knob, 5.0)
 	draw_circle(Vector2(G.RAIL_CH_X - 7.0, ky - 7.0), 6.0, Color(1, 1, 1, 0.85))
 	if state == "aim":
-		var gx := G.ARC_CX + G.RAIL_R_IN + 4.0
-		var fr := Rect2(gx, 762.0, 12.0, 100.0)
+		# 力道錶：加大的直式格數條（10 格，每格 15 px），亮幾格＝幾格力
+		var gx := 630.0
+		var fr := Rect2(gx, 700.0, 22.0, 156.0)
 		draw_rect(fr, C_CAB_IN, true)
-		draw_rect(fr, C_INK, false, 2.5)
-		# 力道刻度只有 10 格：每格 9.4 px，亮了幾格就是幾格力
+		draw_rect(fr, C_INK, false, 3.0)
 		var lv := pull_level()
-		var cell := 94.0 / float(POWER_STEPS)
+		var cell := 150.0 / float(POWER_STEPS)
 		for i in POWER_STEPS:
-			var seg_r := Rect2(gx + 3.0, 858.0 - cell * float(i + 1) - 0.6, 6.0, cell - 1.2)
+			var seg_r := Rect2(gx + 4.0, 853.0 - cell * float(i + 1) - 0.8, 14.0, cell - 1.6)
 			draw_rect(seg_r, COMIC.RED.lerp(COMIC.YEL, float(i + 1) / float(POWER_STEPS)) if i < lv
 				else Color(1, 1, 1, 0.16), true)
-		COMIC.ctext(self, font, gx + 6.0, 754.0, "%d格" % lv, 12, COMIC.SKY, 2.0)
+		COMIC.ctext(self, font, gx + 11.0, 688.0, "%d格" % lv, 16, COMIC.SKY, 2.6)
 	else:
 		COMIC.disc(self, Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, COMIC.SILVER, 3.5)
 		draw_circle(Vector2(G.RAIL_CH_X - 8.0, G.LAUNCH_Y - 8.0), 6.0, Color(1, 1, 1, 0.9))
@@ -2200,18 +2201,10 @@ func _draw_hud(font: Font) -> void:
 	COMIC.text(self, font, Vector2(560 - sw, 72), s, 30, C_INK, 0.0)
 	var tw := font.get_string_size("/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	COMIC.text(self, font, Vector2(560 - tw, 42), "/ %d" % int(target), 12, C_SLATE, 0.0)
-	# 彈珠：五顆小鋼珠（可懸浮看球種）＋ n/5
+	# 彈珠進度文字（球種圖示改畫在發射處左側，見 _draw_ball_row）
 	COMIC.text(self, font, Vector2(588, 74), "%d/%d" % [mini(ball_index + 1, BALLS_PER_LEVEL), BALLS_PER_LEVEL],
-		13, C_SLATE, 0.0)
-	COMIC.text(self, font, Vector2(588, 44), "彈珠", 11, C_SLATE, 0.0)
-	for i in BALLS_PER_LEVEL:
-		var cx := 630.0 + float(i) * 11.0
-		var done := i < ball_index or state == "levelclear"
-		var cur := i == ball_index and state != "levelclear"
-		var bc := COMIC.SILVER if not done else Color("#d7d3e6")
-		COMIC.disc(self, Vector2(cx, 38), 4.5, bc, 2.0)
-		if cur:
-			draw_arc(Vector2(cx, 38), 7.5, 0.0, TAU, 16, COMIC.RED, 2.0)
+		15, C_SLATE, 0.0)
+	COMIC.text(self, font, Vector2(588, 44), "彈珠", 12, C_SLATE, 0.0)
 	# 金幣存量：HUD 下方的小金幣膠囊
 	COMIC.rrect(self, Rect2(26, 96, 122, 30), 15.0, Color("#ffe066"))
 	COMIC.rrect_outline(self, Rect2(26, 96, 122, 30), 15.0, C_INK, 3.0)
@@ -2221,23 +2214,63 @@ func _draw_hud(font: Font) -> void:
 		_draw_ball_tip(font)
 
 
-# 球種說明：滑過 HUD 的球數列就跳出（呼應「游標懸浮零件跳解釋」的做法）
+# 球種圖示列：發射處（拉把通道）左側，由右至左排，第 1 顆（目前）最靠拉把
+func _ball_dot_pos(i: int) -> Vector2:
+	return Vector2(608.0 - float(i) * 52.0, 862.0)
+
+
+func _draw_ball_row(font: Font) -> void:
+	if state == "select":
+		return
+	# 球種托盤：深色圓角板，從拉把往左延伸，不擋洞口列
+	var tray := Rect2(344, 836, 288, 52)
+	COMIC.rrect(self, Rect2(tray.position + Vector2(0, 6), tray.size), 16.0, Color(0.03, 0.02, 0.06, 0.45))
+	COMIC.rrect(self, tray, 16.0, Color(0.06, 0.04, 0.10, 0.88))
+	COMIC.rrect_outline(self, tray, 16.0, C_INK, 4.0)
+	COMIC.text(self, font, Vector2(348, 828), "本關球種（滑過看說明）", 10, Color(1, 1, 1, 0.72), 0.0)
+	for i in BALLS_PER_LEVEL:
+		var p := _ball_dot_pos(i)
+		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
+		var d: Dictionary = BDB.def(bid)
+		var c: Color = d["color"]
+		var done := i < ball_index or state == "levelclear"
+		var cur := i == ball_index and state != "levelclear"
+		var r := 19.0 if cur else 16.5
+		draw_circle(p + Vector2(2, 4), r * 0.95, Color(0.03, 0.02, 0.06, 0.45))
+		if done:
+			COMIC.disc(self, p, r, Color("#6f6a86"), 3.0)
+			COMIC.ctext(self, font, p.x, p.y + 6, "✓", 14, Color(1, 1, 1, 0.85), 0.0)
+		else:
+			COMIC.disc(self, p, r, c, 3.5)
+			draw_circle(p + Vector2(-r * 0.34, -r * 0.36), r * 0.28, Color(1, 1, 1, 0.85))
+			COMIC.ctext(self, font, p.x, p.y + 7, String(d["tag"]), 14, COMIC.INK, 0.0)
+		if cur:
+			draw_arc(p, r + 7.0, 0.0, TAU, 26, COMIC.RED, 3.5)
+			draw_arc(p, r + 3.0, 0.0, TAU, 26, Color(1, 1, 1, 0.9), 2.0)
+		elif hover_ball == i and not done:
+			draw_arc(p, r + 7.0, 0.0, TAU, 26, COMIC.SKY, 2.5)
+	if hover_ball >= 0 and hover_ball < BALLS_PER_LEVEL:
+		_draw_ball_tip(font)
+
+
+# 球種說明：滑過發射處左側的球種圖示就跳出（對話框畫在發射區上方）
 func _draw_ball_tip(font: Font) -> void:
 	var i := hover_ball
 	var bid := String(loadout[i]) if (i >= 0 and i < loadout.size()) else BDB.BASIC
 	var d: Dictionary = BDB.def(bid)
 	var c: Color = d["color"]
-	var head := "%s（第 %d 顆）" % [String(d["name"]), i + 1]
+	var head := "%s（第 %d 顆%s）" % [String(d["name"]), i + 1,
+		"・目前這顆" if i == ball_index else ""]
 	var body := String(d["desc"])
-	var box := Rect2(118.0, 148.0, 474.0, 56.0)
-	# 球種說明：奶油對話框＋顏色標題條
-	draw_rect(Rect2(box.position + Vector2(7, 7), box.size), Color(0.04, 0.03, 0.06, 0.42), true)
+	var box := Rect2(0.0, 742.0, 540.0, 84.0)
+	box.position.x = clampf(_ball_dot_pos(i).x - box.size.x * 0.5, 16.0, G.VIEW_W - box.size.x - 16.0)
+	draw_rect(Rect2(box.position + Vector2(8, 8), box.size), Color(0.04, 0.03, 0.06, 0.45), true)
 	draw_rect(box, COMIC.CREAM, true)
-	draw_rect(box, COMIC.INK, false, 4.0)
-	draw_rect(Rect2(box.position + Vector2(3, 3), Vector2(box.size.x - 6, 20)), c, true)
-	draw_line(Vector2(box.position.x + 3, box.position.y + 23), Vector2(box.end.x - 3, box.position.y + 23), C_INK, 2.0)
-	COMIC.text(self, font, box.position + Vector2(12.0, 18.0), head, 13, COMIC.CREAM, 2.2)
-	_wrap_ci(self, font, body, Rect2(box.position.x + 12.0, box.position.y + 24.0, box.size.x - 24.0, 30.0), 10, COMIC.INK)
+	draw_rect(box, COMIC.INK, false, 4.5)
+	draw_rect(Rect2(box.position + Vector2(3, 3), Vector2(box.size.x - 6, 28)), c, true)
+	draw_line(Vector2(box.position.x + 3, box.position.y + 31), Vector2(box.end.x - 3, box.position.y + 31), C_INK, 2.0)
+	COMIC.text(self, font, box.position + Vector2(13.0, 23.0), head, 18, COMIC.CREAM, 2.8)
+	_wrap_ci(self, font, body, Rect2(box.position.x + 13.0, box.position.y + 38.0, box.size.x - 26.0, 44.0), 14, COMIC.INK)
 
 
 func _draw_coins(font: Font) -> void:
@@ -2464,11 +2497,11 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 		return
 	var d: Dictionary = DB.def(id)
 	var desc := String(d["desc"])
-	var box_w := 288.0
+	var box_w := 372.0
 	var eff := _effect_summary(d)
-	var lines := _count_lines(font, desc, box_w - 28.0, 12)
-	var elines := _count_lines(font, eff, box_w - 28.0, 11)
-	var box_h := 84.0 + float(lines + elines) * 16.0
+	var lines := _count_lines(font, desc, box_w - 30.0, 17)
+	var elines := _count_lines(font, eff, box_w - 30.0, 16)
+	var box_h := 98.0 + float(lines + elines) * 21.0
 	var mpos := get_global_mouse_position()
 	if tip_pos.x >= 0.0:
 		mpos = tip_pos
@@ -2479,7 +2512,7 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	var r := Rect2(x, y, box_w, box_h)
 	var c: Color = d["color"]
 	var cat := String(d.get("cat", "零件"))
-	var cat_w := font.get_string_size(cat, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 14.0
+	var cat_w := font.get_string_size(cat, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24.0
 	# 對話框：位移黑影＋奶油底＋粗黑邊＋小尾巴
 	COMIC.rrect(ci, Rect2(r.position + Vector2(0, 8), r.size), 16.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, r, 16.0, C_WHITE)
@@ -2489,27 +2522,27 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	if mpos.y < r.position.y:
 		tail_at = Vector2(clampf(mpos.x, r.position.x + 18.0, r.end.x - 18.0), r.position.y)
 		dir = Vector2(0, -1)
-	COMIC.tail(ci, tail_at + Vector2(0, 2.0 * dir.y), 13.0, dir, COMIC.CREAM)
+	COMIC.tail(ci, tail_at + Vector2(0, 2.0 * dir.y), 15.0, dir, COMIC.CREAM)
 	# 標題條（顏色＝零件色）
-	var hd := Rect2(r.position.x + 5, r.position.y + 5, r.size.x - 10, 26)
-	COMIC.rrect(ci, hd, 11.0, c)
-	COMIC.rrect_outline(ci, hd, 11.0, COMIC.INK, 2.5)
+	var hd := Rect2(r.position.x + 5, r.position.y + 5, r.size.x - 10, 34)
+	COMIC.rrect(ci, hd, 13.0, c)
+	COMIC.rrect_outline(ci, hd, 13.0, COMIC.INK, 3.0)
 	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
 	var title_col: Color = COMIC.INK if lum > 0.62 else COMIC.CREAM
-	COMIC.text(ci, font, r.position + Vector2(16, 23), String(d["name"]), 15, title_col, 0.0 if lum > 0.62 else 2.5)
+	COMIC.text(ci, font, r.position + Vector2(18, 31), String(d["name"]), 20, title_col, 0.0 if lum > 0.62 else 3.2)
 	# 右上角分類小標（白底黑字）
-	var chip := Rect2(r.end.x - cat_w - 12.0, r.position.y + 10.0, cat_w, 17.0)
-	COMIC.rrect(ci, chip, 8.0, C_WHITE)
-	COMIC.rrect_outline(ci, chip, 8.0, COMIC.INK, 2.0)
-	COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 12.5, cat, 10, COMIC.INK, 0.0)
+	var chip := Rect2(r.end.x - cat_w - 12.0, r.position.y + 9.0, cat_w, 25.0)
+	COMIC.rrect(ci, chip, 11.0, C_WHITE)
+	COMIC.rrect_outline(ci, chip, 11.0, COMIC.INK, 2.5)
+	COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 18.5, cat, 15, COMIC.INK, 0.0)
 	var sub := "%s・%s・%s" % [DB.LAYER_NAME[int(d["layer"])], _shape_name(String(d["shape"]), d),
 		"%d×%d格" % [int(d["w"]), int(d["h"])]]
-	COMIC.text(ci, font, r.position + Vector2(13, 52), sub, 11, COMIC.INK, 0.0)
-	var eff_y := r.position.y + 62.0
-	_wrap_ci(ci, font, eff, Rect2(r.position.x + 13.0, eff_y, r.size.x - 26.0,
-		float(elines) * 16.0 + 4.0), 11, COMIC.RED)
-	_wrap_ci(ci, font, desc, Rect2(r.position.x + 13.0, eff_y + float(elines) * 16.0 + 9.0,
-		r.size.x - 26.0, r.size.y - 78.0), 12, COMIC.INK)
+	COMIC.text(ci, font, r.position + Vector2(15, 61), sub, 16, COMIC.INK, 0.0)
+	var eff_y := r.position.y + 72.0
+	_wrap_ci(ci, font, eff, Rect2(r.position.x + 15.0, eff_y, r.size.x - 30.0,
+		float(elines) * 21.0 + 4.0), 16, COMIC.RED)
+	_wrap_ci(ci, font, desc, Rect2(r.position.x + 15.0, eff_y + float(elines) * 21.0 + 12.0,
+		r.size.x - 30.0, r.size.y - 98.0), 17, COMIC.INK)
 
 
 # 效果摘要：把所有資料驅動的效果欄位翻成一句話，new part 不用寫程式
