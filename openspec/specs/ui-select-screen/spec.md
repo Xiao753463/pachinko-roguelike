@@ -1,0 +1,51 @@
+# ui-select-screen Specification
+
+## Purpose
+描述開局封面：標題、三張流派卡、圖鑑入口與操作說明便條。
+實作位置：`scripts/v4/game.gd`（`_draw_select`、`_school_rect`、`_on_press` 的 `select` 分支）；
+流派資料來自 `scripts/v4/part_db.gd` 的 `SCHOOLS`。
+
+## Requirements
+
+### Requirement: 封面版面
+`state == "select"` 時系統 SHALL 以整頁深紫洞穴背景蓋住盤面，由上而下畫：
+白色大標「彈珠台」、冷光青膠囊「ROGUELIKE」、副標「夜市彈珠台・平塗粗框版」、兩行玩法簡述、
+三張流派卡、圖鑑按鈕、說明便條、底部三顆裝飾水晶與一行提示。
+
+#### Scenario: 進入封面
+- **WHEN** 遊戲啟動
+- **THEN** 封面完整顯示，盤面、HUD、手牌皆不可見
+
+### Requirement: 流派卡片
+系統 SHALL 為 `DB.SCHOOLS` 每一項畫一張卡，第 i 張位置 `Rect2(32 + i×220, 330, 204, 380)`。
+卡片內容：流派色標題條＋名稱、桃紅「[i+1]　tag」、描述（自動換行）、
+牌組中**不重複**的零件清單（最多 8 項，每項有零件色點、名稱、層別小膠囊 `LAYER_SHORT`）。
+
+#### Scenario: 點卡片開局
+- **WHEN** 點擊第 i 張卡片範圍
+- **THEN** 以 `SCHOOLS[i].id` 呼叫 `start_run()`
+
+#### Scenario: 鍵盤選流派
+- **WHEN** 按 `1`／`2`／`3`
+- **THEN** 等同點第 1／2／3 張卡
+
+#### Scenario: 牌組有重複卡
+- **WHEN** 某流派 `deck` 含兩張同 id 零件
+- **THEN** 清單只列一次
+
+### Requirement: 圖鑑入口
+封面 SHALL 在 `CDX_OPEN = Rect2(226, 792, 268, 46)` 畫奶油按鈕「零件與球種圖鑑　C」，點擊進入圖鑑（`codex_back = "select"`）。
+
+#### Scenario: 點圖鑑按鈕
+- **WHEN** 點擊 `CDX_OPEN`
+- **THEN** `state = "codex"`、`codex_tab = 0`
+
+### Requirement: 說明便條
+封面 SHALL 在 `Rect2(60, 856, 600, 120)` 畫霧白便條，四行分別說明：
+牌庫流程、過關與商店、三層盤面分工（桃紅字）、操作鍵位。
+
+#### Scenario: 說明文字與實際規則一致
+- **WHEN** 玩家閱讀便條
+- **THEN** 文字描述的關數、操作 SHALL 與程式行為一致
+
+註：目前有兩處不一致：便條寫「共 6 關」，但 `LEVELS = 9`；操作列寫「右鍵丟棄」，但右鍵目前無作用（見 `ui-build-controls`）。

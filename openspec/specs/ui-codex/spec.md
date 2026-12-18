@@ -1,0 +1,47 @@
+# ui-codex Specification
+
+## Purpose
+描述圖鑑頁：零件與球種兩個分頁的卡片牆、分頁切換與返回。
+實作位置：`scripts/v4/game.gd`（`_draw_codex`、`CDX_*` 常數、`_on_press` 的 `codex` 分支）。
+
+## Requirements
+
+### Requirement: 資料驅動的圖鑑內容
+圖鑑 SHALL 直接列出 `DB.PARTS`（零件頁）與 `BDB.TYPES`（球種頁）的所有項目，標題顯示數量：
+「零件圖鑑　N 種」、「球種圖鑑　M 顆」。新增零件或球種 MUST NOT 需要修改圖鑑程式碼。
+
+#### Scenario: 新增一個零件
+- **WHEN** `part_db.gd` 的 `PARTS` 多一項
+- **THEN** 零件頁標題數字 +1，卡片牆多一張卡
+
+### Requirement: 零件分頁版面
+零件頁 SHALL 用 4 欄小卡：每張 164×112，間距 4，起點 `(26, 200)`。
+卡片內容：稀有度色條、零件圖示、名稱（字級 14 逐級縮到 9）、「層別簡稱・分類」、描述（8 號字自動換行）。
+副標「固定碰撞／主動彈射／機械／得分／特殊／洞口　三層盤面各有分工」。
+
+#### Scenario: 卡片超出可視範圍
+- **WHEN** 某張卡的底邊 `> 1108`
+- **THEN** 該卡不畫（目前 4 欄可容納 8 列 = 32 張，`PARTS` 有 26 項）
+
+### Requirement: 球種分頁版面
+球種頁 SHALL 改用 3 欄大卡：每張 220×190，間距 8，起點 `(24, 200)`，讓球體看得清楚。
+卡片內容：色條（基本珠冷光青、特殊桃紅）、半徑 28 的實體球＋tag、名稱（17 號）、
+「球種・基本珠／特殊」、描述（11 號）。副標「開局 5 顆全是基本珠，其餘 M-1 種到商店解鎖」。
+
+#### Scenario: 球種數量上限
+- **WHEN** 球種頁排版
+- **THEN** 3 欄可容納 4 列 = 12 張；`BDB.TYPES` 超過 12 項時多出的卡不會顯示
+
+### Requirement: 分頁與返回按鈕
+圖鑑底部 SHALL 有三顆按鈕：`CDX_TAB_PARTS`「零件 N」、`CDX_TAB_BALLS`「球種 M」、`CDX_BACK`「返回」（桃紅）。
+目前分頁的按鈕為冷光青，另一顆為奶油色。
+
+#### Scenario: 切換分頁
+- **WHEN** 點 `CDX_TAB_BALLS`
+- **THEN** `codex_tab = 1`，畫面換成球種頁
+
+#### Scenario: 返回
+- **WHEN** 點 `CDX_BACK` 或按 `C`
+- **THEN** 回到 `codex_back`（`select` 或 `shop`）
+
+註：底部提示寫「ESC／C 返回」，但目前 Esc 在圖鑑頁沒有作用（見 `ui-screen-flow`）。

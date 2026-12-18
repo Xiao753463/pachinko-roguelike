@@ -18,7 +18,7 @@ const COMIC = preload("res://scripts/v4/comic.gd")
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
 const DRAW_PER_BALL := 4
-# 每顆球最多只能放 3 個零件（0～3 個自由決定，想少放就少放）
+# 每顆球最多只能放 PLACE_PER_BALL 個零件（見 place_cap()）
 const PLACE_PER_BALL := 1
 const LEVELS := 9
 const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3／6／9）
@@ -209,6 +209,7 @@ var coin_taken := 0            # 本關已撿到的金幣（只給結算顯示�
 var shop_items: Array = []     # 商店貨架 [{kind, id, price, sold}]
 var shop_note := ""
 var shop_note_t := 0.0
+var shop_rng := RandomNumberGenerator.new()   # 商店洗牌用：開店時以關卡重設種子，同一關貨架可重現
 # 圖鑑（v4.15）：把 26 種零件與 12 種球種整理成兩頁卡片
 var codex_tab := 0             # 0=零件 1=球種
 var codex_back := "select"     # 從哪裡打開的，關掉時回去
@@ -691,6 +692,8 @@ func _open_shop() -> void:
 	state_t = 0.0
 	shop_note = ""
 	shop_note_t = 0.0
+	# 以關卡當種子（刷新沿用同一個 RNG 往下抽），同一關、同樣的刷新次數會得到相同貨架
+	shop_rng.seed = 5300 + level * 43
 	_roll_shop()
 	message = "商店開張：金幣 %d　零件 +2 張／球種解鎖" % coin_total
 	message_t = 2.4
@@ -701,7 +704,7 @@ func _roll_shop() -> void:
 	var pool: Array = DB.PARTS.keys()
 	# Fisher-Yates 洗牌，再挑不重複的零件上架（球種未滿 3 種時留 2 格賣球）
 	for i in range(pool.size() - 1, 0, -1):
-		var j := randi() % (i + 1)
+		var j := shop_rng.randi_range(0, i)
 		var tmp = pool[i]
 		pool[i] = pool[j]
 		pool[j] = tmp
@@ -724,7 +727,7 @@ func _roll_shop() -> void:
 			if not ball_pool.has(String(b)):
 				balls.append(String(b))
 		for i in range(balls.size() - 1, 0, -1):
-			var j := randi() % (i + 1)
+			var j := shop_rng.randi_range(0, i)
 			var tmp = balls[i]
 			balls[i] = balls[j]
 			balls[j] = tmp
@@ -1404,7 +1407,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					_leave_shop()
 				return
 			KEY_ESCAPE:
-				if state == "shop":
+				# 圖鑑要先判斷：從商店開圖鑑時按 Esc 只關圖鑑，不會連帶離開商店
+				if state == "codex":
+					state = codex_back
+					queue_redraw()
+				elif state == "shop":
 					_leave_shop()
 				return
 			KEY_C:
@@ -1423,8 +1430,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_press(get_global_mouse_position())
 			else:
 				_on_release(get_global_mouse_position())
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			_on_right_click(get_global_mouse_position())
 		elif event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP
 				or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			if drag_idx >= 0 or move_idx >= 0:
@@ -1489,6 +1494,10 @@ func _on_press(pos: Vector2) -> void:
 			if _school_rect(i).has_point(pos):
 				start_run(String(DB.SCHOOLS[i]["id"]))
 				return
+		return
+	if state == "levelclear":
+		# 達標畫面：點任意位置直接進商店（不點的話 2.2 秒後也會自動進）
+		_open_shop()
 		return
 	if state == "shop":
 		if SHOP_REROLL.has_point(pos):
@@ -1581,38 +1590,6 @@ func _on_release(pos: Vector2) -> void:
 		queue_redraw()
 
 
-func _on_right_click(pos: Vector2) -> void:
-	if state != "build":
-		return
-		var hi := _hand_at(pos)
-		if hi >= 0:
-			if not bool(hand[hi]["placed"]):
-				# 手動把這張丟進棄牌區（之後會隨洗牌回到牌庫）
-				deck.discard(String(hand[hi]["id"]))
-				hand.remove_at(hi)
-				_add_float(pos, "進棄牌區", C_MAGENTA, 13)
-				queue_redraw()
-			return
-		var pi := _part_at(pos)
-		if pi >= 0:
-			var pid := String(board.parts[pi]["id"])
-			var from_card := false
-			for h in hand:
-				if int(h["part"]) == pi:
-					from_card = true
-			board.remove_idx(pi)
-			if from_card:
-				# 拆下來的零件把圖紙還回牌庫（下一顆球就能再放）
-				deck.add([pid])
-				var keep: Array = []
-				for h in hand:
-					if int(h["part"]) != pi:
-						keep.append(h)
-				hand = keep
-			_add_float(pos, "拆除・回牌庫", C_DIM, 13)
-			queue_redraw()
-
-
 func _rotate() -> void:
 	if drag_idx >= 0:
 		drag_rot = (drag_rot + 90) % 360
@@ -1672,7 +1649,7 @@ func _drag_update(pos: Vector2) -> void:
 	drag_valid = (board.cells_free(layer, cx, cy, fp.x, fp.y) and place_left > 0
 		and not _ban_blocked(cx, cy, fp.x, fp.y))
 	if place_left <= 0 and drag_idx >= 0 and message_t <= 0.0:
-		message = "本球 3 個零件已擺滿——直接發射吧"
+		message = "本球 %d 個零件已擺滿——直接發射吧" % place_cap()
 		message_t = 1.6
 	queue_redraw()
 
@@ -1730,7 +1707,7 @@ func on_ball_path(path: Array) -> void:
 # 測試用 AI：先沿著上一顆球實際走過的路線擺零件，沒有球路資料才用中央偏下的經驗位置
 func auto_build(limit := 99) -> void:
 	var done := 0
-	# 跟玩家一樣受「每顆球最多 3 個零件」限制
+	# 跟玩家一樣受「每顆球擺放上限 place_cap()」限制
 	limit = mini(limit, place_left)
 	for hi in hand.size():
 		if done >= limit:
@@ -1810,7 +1787,8 @@ func _draw() -> void:
 		_draw_ban_zones(font)
 		_draw_boss_chips(font)
 	_draw_prev_paths(font)
-	if state != "select":
+	# 還沒開局（從封面開圖鑑）時沒有牌庫與盤面資料，不畫對局 UI
+	if state != "select" and deck != null:
 		_draw_oil()
 		_draw_parts(font)
 		_draw_coins(font)
@@ -2843,7 +2821,7 @@ func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float =
 func _draw_hand(font: Font) -> void:
 	COMIC.panel(self, Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), COMIC.CREAM, 4.0, 7.0)
 	COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
-		"手牌 %d　本球可擺 %d/%d　（放 1 張上機台・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap()],
+		"手牌 %d　本球可擺 %d/%d　（放 %d 張上機台・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap(), place_cap()],
 		10, COMIC.INK, 0.0)
 	for i in hand.size():
 		var r := _hand_rect(i)
@@ -2929,7 +2907,7 @@ func _draw_status(font: Font) -> void:
 	if state == "build":
 		shown = ball_scores[ball_scores.size() - 1] if ball_scores.size() > 0 else 0.0
 	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 41.0, "%d" % int(shown), 20, C_INK, 0.0)
-	COMIC.ctext(self, font, 360, 1162, "最多 5 顆球／關　總分達標就立刻過關　同關機台保留", 10, Color(1, 1, 1, 0.55), 1.2)
+	COMIC.ctext(self, font, 360, 1162, "最多 %d 顆球／關　總分達標就立刻過關　同關機台保留" % balls_max, 10, Color(1, 1, 1, 0.55), 1.2)
 
 
 # 即時分數：已結算 + 場上每顆彈珠「現在落在沒有洞口的位置」會拿到的分數（與落地結算同一個公式）
@@ -3303,11 +3281,12 @@ func _draw_boss_splash(ci: CanvasItem, font: Font) -> void:
 func _draw_message(ci: CanvasItem, font: Font) -> void:
 	if message == "" or message_t <= 0.0:
 		return
-	# 魔王關：上方是常駐的限制列，訊息膠囊讓開，避免疊字
-	if boss and state in ["build", "levelclear", "over", "clear"]:
-		return
+	# 魔王關：上方是常駐的限制列（y 90～164），訊息膠囊改畫在它下方，不再整個隱藏
+	var my := 112.0
+	if boss and state != "flying" and cam_zoom < 1.05:
+		my = 172.0
 	var mw := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	var r := Rect2(G.VIEW_W * 0.5 - mw * 0.5 - 16.0, 112, mw + 32.0, 28)
+	var r := Rect2(G.VIEW_W * 0.5 - mw * 0.5 - 16.0, my, mw + 32.0, 28)
 	COMIC.rrect(ci, Rect2(r.position + Vector2(0, 5), r.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, r, 14.0, COMIC.SKY)
 	COMIC.rrect_outline(ci, r, 14.0, COMIC.INK, 4.0)
@@ -3332,7 +3311,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect_outline(ci, pill, 22.0, COMIC.INK, 5.0)
 	COMIC.ctext(ci, font, 360, 172, "ROGUELIKE", 26, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 226, "夜市彈珠台・平塗粗框版", 15, C_WHITE, 2.0)
-	COMIC.ctext(ci, font, 360, 264, "一關 5 顆球．每球從牌庫抽 4 張，選 1 張擺上機台", 13, Color(1, 1, 1, 0.85), 0.0)
+	COMIC.ctext(ci, font, 360, 264, "一關 %d 顆球．每球從牌庫抽 %d 張，選 %d 張擺上機台" % [BALLS_PER_LEVEL, DRAW_PER_BALL, PLACE_PER_BALL], 13, Color(1, 1, 1, 0.85), 0.0)
 	COMIC.ctext(ci, font, 360, 288, "拉把蓄力：往下拉越深球越快，鬆手從高處軌道衝出", 11,
 		Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.9), 0.0)
 	for i in DB.SCHOOLS.size():
@@ -3376,10 +3355,10 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect(ci, Rect2(note.position + Vector2(0, 8), note.size), 18.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, note, 18.0, C_WHITE)
 	COMIC.rrect_outline(ci, note, 18.0, COMIC.INK, 5.0)
-	COMIC.ctext(ci, font, 360, 880, "流程：抽 4 張 → 放 1 張 → 其餘進棄牌區 → 拉把發射；牌庫不足 4 張時把棄牌洗回牌庫", 11, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, 904, "總分達標就立刻過關（不用打完 5 顆），進商店買零件／球種，共 6 關", 11, C_INK, 0.0)
+	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 放 %d 張 → 其餘進棄牌區 → 拉把發射；牌庫不足 %d 張時把棄牌洗回牌庫" % [DRAW_PER_BALL, PLACE_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
+	COMIC.ctext(ci, font, 360, 904, "總分達標就立刻過關（不用打完 %d 顆），進商店買零件／球種，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "上層＝輔助場（磁力／加速／聚光）　中層＝碰撞零件　下層＝結算洞口", 11, COMIC.RED, 0.0)
-	COMIC.ctext(ci, font, 360, 952, "拖曳放置　Q／E 旋轉（逆／順）　滾輪微調　右鍵丟棄　拉把發射　1／2／3 選流派　C 圖鑑", 11, C_SLATE, 0.0)
+	COMIC.ctext(ci, font, 360, 952, "拖曳放置　Q／E 旋轉（逆／順）　滾輪微調　拉把發射　1／2／3 選流派　C 圖鑑", 11, C_SLATE, 0.0)
 	# 圖鑑入口：霧白按鈕＋粗框（放在卡片與說明便條之間）
 	var cbtn := CDX_OPEN
 	COMIC.rrect(ci, Rect2(cbtn.position + Vector2(0, 6), cbtn.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))
@@ -3580,7 +3559,7 @@ func _draw_levelclear(ci: CanvasItem, font: Font) -> void:
 	var ip := _result_popup(ci, font, Rect2(110, 400, 500, 250), "第 %d 關 達 標" % level, COMIC.RED, 26)
 	COMIC.ctext(ci, font, 360, ip.position.y + 40, "%d ／ %d" % [int(level_score), int(target)],
 		22, C_INK, 1.2)
-	COMIC.ctext(ci, font, 360, ip.position.y + 70, "5 顆球：%s" % _scores_text(), 12, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 70, "%d 顆球：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 100, "最高連擊 %d" % score.combo_best, 15, COMIC.RED, 1.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 130, "點畫面進商店", 12, C_SLATE, 0.0)
 
@@ -3590,7 +3569,7 @@ func _draw_over(ci: CanvasItem, font: Font) -> void:
 	var ip := _result_popup(ci, font, Rect2(110, 420, 500, 250), "關 卡 失 敗", COMIC.RED, 28)
 	COMIC.ctext(ci, font, 360, ip.position.y + 36, "第 %d 關　%d ／ %d" % [level, int(level_score), int(target)],
 		17, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 66, "5 顆球：%s" % _scores_text(), 12, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 66, "%d 顆球：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 94, "歷關分數 %s" % str(level_scores), 11, C_SLATE, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 126, "按 R 重新開始", 15, COMIC.RED, 1.0)
 
@@ -3618,7 +3597,8 @@ func _draw_debug(ci: CanvasItem, font: Font) -> void:
 		"F1 DEBUG  fps=%d" % Engine.get_frames_per_second(),
 		"state=%s  balls=%d  parts=%d" % [state, balls.alive_count(), board.part_count()],
 		"hits=%d  splits=%d  combo=%d  ballx=%.2f" % [total_hits, total_splits, score.combo, score.ball_mult],
-		"deal=%d discard=%d placed_cards=%d" % [deck.draw_pile.size(), deck.discard_pile.size(), _placed_cards()],
+		("deal=%d discard=%d placed_cards=%d" % [deck.draw_pile.size(), deck.discard_pile.size(), _placed_cards()])
+			if deck != null else "deal=- discard=- placed_cards=-",
 	]
 	ci.draw_rect(Rect2(28, 146, 300, 76), Color(0, 0, 0, 0.65), true)
 	for i in lines.size():
