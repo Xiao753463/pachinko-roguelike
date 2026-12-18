@@ -2429,7 +2429,7 @@ func _draw_landing(font: Font) -> void:
 		draw_rect(r, Color("#e2dff0") if not empty else C_SILVER, true)
 		draw_rect(r, C_INK, false, 3.0)
 		if empty:
-			COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 5.0, "×1", 13, C_INK, 1.5)
+			COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 5.0, "×1", 13, C_INK, 0.0)
 	# 洞口零件覆蓋在上面（只有 zone 是洞口，下層的效果帶不算）
 	for p in board.parts:
 		if not board.alive(p) or int(p["layer"]) != DB.L_BOTTOM:
