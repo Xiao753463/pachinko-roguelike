@@ -361,7 +361,8 @@ func _test_bag() -> void:
 	var t := _bag_in("clam")
 	_check("bag_hole", _near(t, 510.0), "total=%.3f" % t)
 	t = _bag_in("whale")
-	_check("bag_gold", _near(t, 1375.0), "total=%.3f" % t)
+	# v4.56 鯨魚 +260、×2.5：(70 + 260×3) × (2.5 + 0.5) = 2550（舊版 +160、×2 是 1375）
+	_check("bag_gold", _near(t, 2550.0), "total=%.3f" % t)
 	t = _settle_total("bag", 0.0, 0, 0, 1.0)
 	_check("bag_no_pocket", _near(t, 70.0), "total=%.3f" % t)
 

@@ -8,6 +8,7 @@ extends Node
 #   echo_*    模仿：沒碰過動物只有基本分；模仿犰狳補分；模仿孔雀倍率再乘一次；不能模仿鸚鵡
 
 const DB = preload("res://scripts/v4/part_db.gd")
+const BM = preload("res://scripts/v4/ball_mgr.gd")
 const G = preload("res://scripts/v4/geom.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
 const SC = preload("res://scripts/v4/score_mgr.gd")
@@ -225,7 +226,7 @@ func _test_flock() -> void:
 	var b := _ball()
 	game.score.begin_shot()
 	_hit(b, ids[0])
-	var want := roundf((5.0 + 4.0) * SC.HIT_SCALE)
+	var want := roundf((float(DB.def(String(board.parts[ids[0]]["id"]))["pts"]) + 4.0) * SC.HIT_SCALE)
 	_check("flock_hit_pts", is_equal_approx(float(b.get_meta("raw")), want), "raw=%.0f want=%.0f" % [float(b.get_meta("raw")), want])
 	_kill(b)
 
@@ -265,7 +266,8 @@ func _test_grow() -> void:
 	_check("grow_step", is_equal_approx(float(tp.get("grow_add", 0.0)), 2.0), "add=%s" % tp.get("grow_add"))
 	for k in 10:
 		_hit(b, ti)
-	_check("grow_cap3x", is_equal_approx(float(tp.get("grow_add", 0.0)), 12.0), "add=%s" % tp.get("grow_add"))
+	var grow_cap: float = float(DB.def("turtle")["pts"]) * (BM.GROW_MAX_MUL - 1.0)
+	_check("grow_cap3x", is_equal_approx(float(tp.get("grow_add", 0.0)), grow_cap), "add=%s cap=%s" % [tp.get("grow_add"), grow_cap])
 	_kill(b)
 	_reset()
 	var t2: int = board.place("turtle", 4, land.x + 4, 0)
@@ -290,7 +292,7 @@ func _test_echo() -> void:
 	var cm: float = game.score.combo_mul()
 	_hit(b2, pi)
 	# 鸚鵡自己的分用撞前連擊；模仿的分用鸚鵡加完連擊後的倍率
-	var want := roundf(5.0 * cm * SC.HIT_SCALE) + roundf(13.0 * (cm + SC.COMBO_STEP) * SC.HIT_SCALE)
+	var want := roundf(5.0 * cm * SC.HIT_SCALE) + roundf(float(DB.def("armadillo")["pts"]) * (cm + SC.COMBO_STEP) * SC.HIT_SCALE)
 	_check("echo_armadillo", is_equal_approx(float(b2.get_meta("raw")) - r1, want),
 		"gain=%.0f want=%.0f" % [float(b2.get_meta("raw")) - r1, want])
 	_kill(b2)

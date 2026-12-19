@@ -30,9 +30,10 @@ const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3�
 # v4.55：一般關卡目標提高（550 → 620）；魔王倍率同步下修，魔王關的絕對目標維持 v4.54 的數字
 const BOSS_TARGET_MUL := 1.065   # 魔王關目標分數倍率（620×1.065 ≈ 舊版 550×1.20）
 const TARGET_BASE := 620.0
-const TARGET_GROW := 1.06
+const TARGET_GROW := 1.10   # v4.56：1.06 → 1.10，後段關卡逼玩家去補給站買高級夥伴
 # 底部終點站的格子倍率（v4.56）：每關用關卡種子打亂排列；終點站動物蓋住的格子改用動物效果
-const SLOT_MULS := [0.25, 0.25, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 2.0, 5.0]
+# v4.56 收斂：×0.5～×2（平均 ×1.075），運氣成分降低
+const SLOT_MULS := [0.5, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.5, 1.5, 2.0]
 # 金幣：隨機撒在盤面，彈珠經過才吃到；過關後拿金幣去商店買零件
 const COIN_MIN := 8
 const COIN_MAX := 12
@@ -517,9 +518,16 @@ func _seed_base_pegs() -> void:
 		board.place_seed("stone", cx, cy)
 
 
-# 每隻小豬的派遣點預算＝派系預算＋額外派遣點；每顆球重置，不累積到下一顆
+# 派遣點上限＝派系上限＋額外派遣點（v4.56：點數會留到下一隻小豬，但不能超過上限）
 func place_cap() -> int:
 	return DB.dispatch_of(school) + place_extra
+
+
+# 這隻小豬開始時的派遣點：每關第 1 隻給開局點數，之後每隻補充 gain 點、累積到上限為止
+func _dispatch_for_ball() -> int:
+	if ball_index == 0:
+		return mini(place_cap(), DB.dispatch_start_of(school) + place_extra)
+	return mini(place_cap(), place_left + DB.dispatch_gain_of(school))
 
 
 # 手牌第 i 張是否還能擺：沒擺過、而且耗費不超過剩下的派遣點
@@ -587,9 +595,9 @@ func _slot_text(m: float) -> String:
 
 
 func _slot_color(m: float) -> Color:
-	if m >= 4.99:
-		return COMIC.RED
 	if m >= 1.99:
+		return COMIC.RED
+	if m >= 1.49:
 		return COMIC.YEL
 	if m >= 0.99:
 		return C_SILVER
@@ -743,14 +751,14 @@ func _collect_coins() -> void:
 func _begin_ball() -> void:
 	# v4.17：每回合從牌庫抽 4 張（不足 4 張就抽剩下的，再把棄牌洗回牌庫供下回合）
 	_refill_hand()
-	place_left = place_cap()
+	place_left = _dispatch_for_ball()
 	score.begin_shot()
 	combo_lv = 0
 	state = "build"
 	state_t = 0.0
-	message = "%s　小豬 %d/%d｜%s　派遣點 %d" % [
+	message = "%s　小豬 %d/%d｜%s　派遣點 %d/%d" % [
 		area_name(level), ball_index + 1, balls_max,
-		_ball_name(cur_ball_type()), place_cap()]
+		_ball_name(cur_ball_type()), place_left, place_cap()]
 	message_t = 3.4
 	# 魔王關：開球時把本關限制全部列出來
 	if boss:
@@ -1783,7 +1791,7 @@ func on_ball_returned() -> void:
 func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float) -> void:
 	var col := C_NEON
 	var label := "%s  +%d" % [_slot_text(pmul), int(total)]
-	if pmul >= 1.99:
+	if pmul >= 1.49:
 		col = _slot_color(pmul)
 	elif pmul < 0.99:
 		col = Color("#b9b6cf")
@@ -3363,7 +3371,7 @@ func _draw_landing(font: Font) -> void:
 		draw_rect(r, C_INK, false, 3.0)
 		if empty:
 			COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 5.0, _slot_text(sm), 13 if sm >= 0.99 else 12,
-				C_WHITE if sm >= 4.99 else C_INK, 0.0)
+				C_WHITE if sm >= 1.99 else C_INK, 0.0)
 	# 洞口零件覆蓋在上面（只有 zone 是洞口，下層的效果帶不算）
 	for p in board.parts:
 		if not board.alive(p) or int(p["layer"]) != DB.L_BOTTOM:
@@ -4443,12 +4451,13 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 			shown += 1
 			if shown >= 8:
 				break
-		# 派遣點預算（v4.53）：每隻小豬可花的點數，派系個性決定
+		# 派遣點（v4.56）：開局點數、每隻小豬補充、上限，派系個性決定
 		var bud := Rect2(r.position.x + 12, r.end.y - 46, r.size.x - 24, 32)
 		COMIC.rrect(ci, bud, 10.0, COMIC.YEL)
 		COMIC.rrect_outline(ci, bud, 10.0, COMIC.INK, 3.0)
 		COMIC.ctext(ci, font, bud.get_center().x, bud.position.y + 22.0,
-			"每隻小豬 派遣點 %d" % DB.dispatch_of(String(s["id"])), 14, COMIC.INK, 0.0)
+			"派遣點 開局%d・每隻+%d・上限%d" % [DB.dispatch_start_of(String(s["id"])),
+				DB.dispatch_gain_of(String(s["id"])), DB.dispatch_of(String(s["id"]))], 13, COMIC.INK, 0.0)
 	# 底部說明：霧白便條
 	var note := Rect2(60, 856, 600, 120)
 	COMIC.rrect(ci, Rect2(note.position + Vector2(0, 8), note.size), 18.0, Color(0.03, 0.02, 0.06, 0.55))

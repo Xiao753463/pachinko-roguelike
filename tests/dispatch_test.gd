@@ -1,12 +1,13 @@
 extends Node
 
 # v4.53 派遣點回歸測試（走真正的滑鼠輸入路徑 _on_press／_drag_update／_on_release）：
-#   CHECK1 三派預算照派系資料（群獸流最多），開球時 place_left = place_cap()
+#   CHECK1 三派上限照派系資料（群獸流最多），每關第 1 隻小豬 place_left = 開局點數（v4.56）
 #   CHECK2 同一隻小豬可以擺多隻，每隻扣自己的耗費
 #   CHECK3 耗費超過剩餘點數的卡不可擺（按下去不會開始拖曳）
 #   CHECK4 把本球剛擺的夥伴拖回手牌：離開機台、回到手牌、退點
 #   CHECK5 移動已擺的夥伴不花點，派遣點用完時也能移動
-#   CHECK6 發射後：擺上去的卡離開循環，其餘進棄牌；下一隻小豬預算重置、不累積
+#   CHECK6 發射後：擺上去的卡離開循環，其餘進棄牌；下一隻小豬＝剩下的點數＋每隻補充（v4.56）
+#   CHECK9 派遣點累積到下一隻，但不超過上限
 #   CHECK7 換關後每種夥伴的總張數不變（收回過的卡不會被重複算）
 #   CHECK8 測試 AI（auto_build）在預算內擺多隻
 
@@ -31,7 +32,8 @@ func _ready() -> void:
 	print("BUDGETS nail/split/mult = %s" % str(buds))
 	_check(1, int(buds[0][0]) == DB.dispatch_of("nail") and int(buds[1][0]) == DB.dispatch_of("split")
 		and int(buds[2][0]) == DB.dispatch_of("mult") and int(buds[0][0]) > int(buds[1][0])
-		and int(buds[1][0]) >= int(buds[2][0]) and int(buds[0][1]) == int(buds[0][0]))
+		and int(buds[1][0]) >= int(buds[2][0]) and int(buds[0][1]) == DB.dispatch_start_of("nail")
+		and int(buds[1][1]) == DB.dispatch_start_of("split") and int(buds[2][1]) == DB.dispatch_start_of("mult"))
 
 	# 群獸流：固定手牌 大象(3) 麻雀(1) 犀牛(2) 海膽(1)，牌庫留 刺蝟 + 犰狳×3
 	game.start_run("nail")
@@ -44,6 +46,7 @@ func _ready() -> void:
 		game.deck.draw_pile.append(id)
 	game._begin_ball()
 	var cap: int = game.place_cap()
+	game.place_left = cap   # 擺放機制測試：從滿點開始
 	print("HAND %s cap=%d" % [str(_ids(game.hand)), cap])
 
 	# CHECK2：擺大象（3）＋麻雀（1）
@@ -102,12 +105,35 @@ func _ready() -> void:
 	var rh := _cnt(game.deck.discard_pile, "rhino")
 	game.state = "build"
 	game.ball_index += 1
+	var left_before: int = game.place_left
 	game._begin_ball()
 	print("FIRE placed_in_piles=%d rhino_discard=%d next_left=%d/%d hand=%s" % [gone, rh,
 		game.place_left, game.place_cap(), str(_ids(game.hand))])
-	_check(6, gone == 0 and rh == 1 and game.place_left == game.place_cap())
+	_check(6, gone == 0 and rh == 1
+		and game.place_left == mini(game.place_cap(), left_before + DB.dispatch_gain_of("nail")))
+	# CHECK9：沒花完的點數留到下一隻，但不超過上限
+	game.place_left = game.place_cap() - 1
+	game.state = "build"
+	game.ball_index += 1
+	game._begin_ball()
+	var capped: bool = game.place_left == game.place_cap()
+	game.place_left = 0
+	game.state = "build"
+	game.ball_index += 1
+	game._begin_ball()
+	print("CARRY capped=%s from0=%d gain=%d" % [str(capped), game.place_left, DB.dispatch_gain_of("nail")])
+	_check(9, capped and game.place_left == DB.dispatch_gain_of("nail"))
+	game.place_left = game.place_cap()
 
-	# CHECK8：測試 AI 在預算內擺多隻
+	# CHECK8：測試 AI 在預算內擺多隻（給一手固定的牌）
+	for h in game.hand:
+		if not bool(h["placed"]):
+			game.deck.discard(String(h["id"]))
+	game.hand.clear()
+	for extra in ["sparrow", "urchin", "hedgehog", "rhino"]:
+		game.deck.draw_pile.append(extra)
+		orig[extra] = int(orig.get(extra, 0)) + 1   # 測試額外塞進來的牌也算進守恆基準
+	game._refill_hand()
 	var hand_ids := _ids(game.hand)
 	game.auto_build()
 	var spent := 0
