@@ -35,4 +35,4 @@
 - [x] 5.5 `sim5` 三流派各 3 關
 - [x] 5.6 截圖 `shots/v4_39_*.png`
 - [x] 5.7 README `## v4.39`、CLAUDE.md 更新，commit `v4.39 …`
-- [ ] 5.8 匯出 web build 到 `docs/`，commit `docs: export v4.39 web build`
+- [x] 5.8 匯出 web build 到 `docs/`，commit `docs: export v4.39 web build`
