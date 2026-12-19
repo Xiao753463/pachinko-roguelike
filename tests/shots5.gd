@@ -126,16 +126,16 @@ func _ready() -> void:
 	await _save("v4_9_path")
 
 	# 特殊球種：HUD 球數列懸浮說明（5 顆球各自一種球種）
-	game.loadout = ["basic", "oil", "fat", "blade", "spider"]
+	game.loadout = ["basic", "confetti", "bag", "blade", "spider"]
 	game.hover_ball = 1
 	await _frames(3)
 	await _save("v4_13_balltip")
 	game.hover_ball = -1
 
-	# 油膩珠：邊飛邊滴油，盤面留下一條油痕
+	# 彩帶珠：邊飛邊撒彩帶，盤面留下一條彩帶
 	game.state = "flying"
 	game.state_t = 0.0
-	game.balls.spawn(Vector2(150, 250), Vector2(330, -25), Color("#ffd45e"), 0, {}, "oil")
+	game.balls.spawn(Vector2(150, 250), Vector2(330, -25), BDB.tint("confetti"), 0, {}, "confetti")
 	await _physics(46)
 	await _save("v4_15_oil")
 
@@ -152,9 +152,9 @@ func _ready() -> void:
 	await _frames(2)
 
 	# 新球種一覽：6 顆不同球排一排（凍結住，純看外觀）＋ HUD 換成新球種
-	game.loadout = ["ember", "hive", "rubber", "fuse", "mult"]
+	game.loadout = ["ember", "hive", "beat", "fuse", "mult"]
 	game.hover_ball = 2
-	var row: Array = ["ember", "hive", "rubber", "fuse", "mult", "lucky"]
+	var row: Array = ["ember", "hive", "beat", "fuse", "mult", "lucky"]
 	for i in range(row.size()):
 		var b = game.balls.spawn(Vector2(120.0 + float(i) * 96.0, 430.0), Vector2.ZERO,
 			BDB.tint(String(row[i])), 0, {}, String(row[i]))
@@ -167,7 +167,7 @@ func _ready() -> void:
 	await _frames(2)
 
 	# 火焰珠：沿路留火痕
-	game.oil_marks.clear()
+	game.confetti_marks.clear()
 	game.ember_marks.clear()
 	game.state = "flying"
 	game.state_t = 0.0

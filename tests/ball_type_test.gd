@@ -1,6 +1,6 @@
 extends Node
 
-# v4.36 球種回歸測試（headless）：
+# v4.36 球種回歸測試（v4.41 起含物理一致、彩帶珠、福袋珠、節拍珠；headless）：
 #   godot --headless --fixed-fps 120 --path . "res://tests/ball_type_test.tscn"
 # 對每種特殊球在固定條件下直接觸發碰撞／每幀邏輯，斷言行為數值。
 # ball_mgr 的 _physics_process 會被關掉，所有檢查都在同一幀內同步完成（分裂等延後行為才等一幀）。
@@ -30,17 +30,19 @@ func _ready() -> void:
 	game.coins.clear()
 	peg_idx = game.board.place("hedgehog", 10, 20, 0)
 
+	_test_physics()
 	_test_blade()
-	_test_rubber()
+	_test_beat()
 	_test_mult()
 	_test_lucky()
 	await _test_hive()
-	_test_oil()
+	_test_confetti()
 	_test_ember()
 	_test_fuse()
 	_test_spider()
 	_test_coin()
 	_test_settle()
+	_test_bag()
 	_test_data()
 	await _test_copy_pocket()
 
@@ -103,16 +105,39 @@ func _test_blade() -> void:
 	_kill(b4)
 
 
-func _test_rubber() -> void:
+# v4.41：所有球種質量、物理材質一致（速度與彈性只由零件決定）
+func _test_physics() -> void:
+	var ok := true
+	var info := ""
+	for id in ["basic"] + BDB.SPECIALS:
+		var b := _ball(String(id))
+		if not _near(b.mass, 0.8, 0.0001) or b.physics_material_override != null:
+			ok = false
+			info += "%s(m=%.2f) " % [id, b.mass]
+		_kill(b)
+	_check("physics_uniform", ok, info)
+	# 外部註冊的球種就算帶 mass／mat_bounce 也被忽略
+	BDB.register("t_heavy", {"name": "測試重", "r": 30.0, "mass": 3.0, "mat_bounce": 1.0, "eff": ""})
+	var bh := _ball("t_heavy")
+	_check("physics_ignore_data", _near(bh.mass, 0.8, 0.0001) and bh.physics_material_override == null, "m=%.2f" % bh.mass)
+	_kill(bh)
+	BDB.unregister("t_heavy")
+
+
+func _test_beat() -> void:
+	# 節拍珠：撞 1 連擊的圓釘 → 連擊 2；速度不變
 	_reset_score()
 	var ctr: Vector2 = game.board.center_of(game.board.parts[peg_idx])
-	var b := _ball("rubber", ctr + Vector2(0, -60))
+	var pc := int(DB.def("hedgehog")["combo"])
+	var b := _ball("beat", ctr + Vector2(0, -60))
 	_hit(b, peg_idx)
-	var v: Vector2 = b.linear_velocity
-	_check("rubber_push", _near(v.x, 0.0, 0.5) and _near(v.y, -195.0, 0.5), str(v))
+	_check("beat_combo", game.score.combo == pc + 1, "combo=%d" % game.score.combo)
+	_check("beat_no_push", b.linear_velocity.length() < 0.5, str(b.linear_velocity))
 	_kill(b)
+	_reset_score()
 	var b2 := _ball("basic", ctr + Vector2(0, -60))
 	_hit(b2, peg_idx)
+	_check("basic_combo", game.score.combo == pc, "combo=%d" % game.score.combo)
 	_check("basic_no_push", b2.linear_velocity.length() < 0.5, str(b2.linear_velocity))
 	_kill(b2)
 
@@ -198,57 +223,41 @@ func _test_hive() -> void:
 	_check("hive_depth_cap", deep == 0, "deep=%d" % deep)
 
 
-func _marks_test(kind: String, speed: float, combo: int, life: float) -> void:
-	var arr_name := "oil_marks" if kind == "oil" else "ember_marks"
-	var arr: Array = game.get(arr_name)
+func _marks_test(kind: String, pts: float, combo: int, life: float) -> void:
+	var arr: Array = game.get(kind + "_marks")
 	arr.clear()
 	var dropper := _ball(kind, Vector2(300, 500))
 	bm._drop_mark(dropper)
 	_check(kind + "_drop", arr.size() == 1 and _near(float(arr[0]["life"]), life), "n=%d" % arr.size())
-	# 同一點不重複滴（間距內）
+	# 同一點不重複留（間距內）
 	bm._drop_mark(dropper)
 	_check(kind + "_gap", arr.size() == 1, "n=%d" % arr.size())
 	# 留痕的球自己不吃
 	bm._apply_marks(dropper)
 	_check(kind + "_immune", not bool(arr[0]["used"]), "")
 	_kill(dropper)
-	# 其他球吃到：速度倍率、連擊
-	seed(99)
-	var swerved := 0
-	var n := 400
-	var ok_speed := true
-	for i in n:
-		arr.clear()
-		var dr := _ball(kind, Vector2(300, 500))
-		bm._drop_mark(dr)
-		_kill(dr)
-		_reset_score()
-		var b := _ball("basic", Vector2(300, 500), Vector2(100, 0))
-		bm._apply_marks(b)
-		var v: Vector2 = b.linear_velocity
-		if not _near(v.length(), 100.0 * speed, 0.05):
-			ok_speed = false
-		if absf(v.angle()) > deg_to_rad(10.0):
-			swerved += 1
-		if i == 0:
-			_check(kind + "_used", bool(arr[0]["used"]), "")
-			_check(kind + "_combo", game.score.combo == combo, "combo=%d" % game.score.combo)
-		_kill(b)
-	_check(kind + "_speed", ok_speed, "")
-	var sr := float(swerved) / float(n)
-	if kind == "oil":
-		_check("oil_swerve_rate", sr > 0.16 and sr < 0.28, "rate=%.3f" % sr)
-	else:
-		_check("ember_no_swerve", swerved == 0, "n=%d" % swerved)
+	# 其他球吃到：加分、加連擊，速度大小與方向完全不變
+	_reset_score()
+	var b := _ball("basic", Vector2(300, 500), Vector2(100, 0))
+	bm._apply_marks(b)
+	_check(kind + "_used", bool(arr[0]["used"]), "")
+	_check(kind + "_pts", _near(float(b.get_meta("raw")), pts), "raw=%.2f" % float(b.get_meta("raw")))
+	_check(kind + "_combo", game.score.combo == combo, "combo=%d" % game.score.combo)
+	_check(kind + "_speed", _near(b.linear_velocity.x, 100.0, 0.01) and _near(b.linear_velocity.y, 0.0, 0.01), str(b.linear_velocity))
+	# 用過就不再生效
+	_reset_score()
+	bm._apply_marks(b)
+	_check(kind + "_once", _near(float(b.get_meta("raw")), pts) and game.score.combo == 0, "")
+	_kill(b)
 	arr.clear()
 
 
-func _test_oil() -> void:
-	_marks_test("oil", 1.08, 0, 26.0)
+func _test_confetti() -> void:
+	_marks_test("confetti", 30.0, 0, 26.0)
 
 
 func _test_ember() -> void:
-	_marks_test("ember", 1.12, 2, 8.0)
+	_marks_test("ember", 0.0, 2, 8.0)
 
 
 func _test_fuse() -> void:
@@ -299,19 +308,19 @@ func _test_coin() -> void:
 # 資料驅動：預設值、執行期註冊的球種、未知 eff
 func _test_data() -> void:
 	_check("unknown_id_basic", String(BDB.def("no_such_ball")["name"]) == String(BDB.TYPES["basic"]["name"]), "")
-	_check("param_default", _near(float(BDB.param("basic", "hit_push", 123.0)), 123.0), "")
-	_check("param_value", _near(float(BDB.param("rubber", "hit_push", 0.0)), 195.0), "")
+	_check("param_default", int(BDB.param("basic", "hit_combo", 123)) == 123, "")
+	_check("param_value", int(BDB.param("beat", "hit_combo", 0)) == 1, "")
 
 	var ctr: Vector2 = game.board.center_of(game.board.parts[peg_idx])
-	BDB.register("t_rubber", {"name": "測試彈簧", "r": 24.0, "mass": 0.45, "eff": "rubber", "hit_push": 300.0})
+	BDB.register("t_beat", {"name": "測試節拍", "r": 24.0, "eff": "beat", "hit_combo": 3})
 	_reset_score()
-	var b := _ball("t_rubber", ctr + Vector2(0, -60))
+	var b := _ball("t_beat", ctr + Vector2(0, -60))
 	_hit(b, peg_idx)
-	_check("custom_rubber_push", _near(b.linear_velocity.y, -300.0, 0.5), str(b.linear_velocity))
+	_check("custom_beat_combo", game.score.combo == int(DB.def("hedgehog")["combo"]) + 3, "combo=%d" % game.score.combo)
 	_kill(b)
-	BDB.unregister("t_rubber")
+	BDB.unregister("t_beat")
 
-	BDB.register("t_odd", {"name": "測試怪", "r": 25.0, "mass": 0.8, "eff": "wobble"})
+	BDB.register("t_odd", {"name": "測試怪", "r": 25.0, "eff": "wobble"})
 	_reset_score()
 	var b2 := _ball("t_odd", ctr + Vector2(0, -60))
 	_hit(b2, peg_idx)
@@ -323,13 +332,36 @@ func _test_data() -> void:
 	BDB.unregister("t_odd")
 
 	# peg_chip 沒填 → 起始釘每次削 1
-	BDB.register("t_chip", {"name": "測試削", "r": 25.0, "mass": 0.8, "eff": ""})
+	BDB.register("t_chip", {"name": "測試削", "r": 25.0, "eff": ""})
 	var si: int = game.board.place_seed("stone", 5, 32)
 	var b4 := _ball("t_chip")
 	_hit(b4, si)
 	_check("custom_chip_peg_default", int(game.board.parts[si]["hp"]) == 3, "hp=%d" % int(game.board.parts[si]["hp"]))
 	_kill(b4)
 	BDB.unregister("t_chip")
+
+
+# 福袋珠：進洞時洞口點數 ×3、洞口倍率 +0.5；沒進洞同基本珠
+func _bag_in(hole: String) -> float:
+	var fp: Vector2i = game.board.foot(hole, 0)
+	var pi: int = game.board.place(hole, 4, G.ROWS - fp.y, 0)
+	var px: float = game.board.raw_center_of(game.board.parts[pi]).x
+	_reset_score()
+	var b := _ball("bag", Vector2(px, 900))
+	bm._settle(b, "test")
+	var t := float(game.score.shot_total)
+	bm.clear_all()
+	game.board.remove_idx(pi)
+	return t
+
+
+func _test_bag() -> void:
+	var t := _bag_in("clam")
+	_check("bag_hole", _near(t, 510.0), "total=%.3f" % t)
+	t = _bag_in("whale")
+	_check("bag_gold", _near(t, 1375.0), "total=%.3f" % t)
+	t = _settle_total("bag", 0.0, 0, 0, 1.0)
+	_check("bag_no_pocket", _near(t, 70.0), "total=%.3f" % t)
 
 
 # 複製洞：分身繼承來源球種

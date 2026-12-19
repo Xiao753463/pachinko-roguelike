@@ -241,11 +241,11 @@ var loadout: Array = []
 var ball_pool: Array = []          # 已解鎖的特殊球種 id
 const MAX_BALL_TYPES := 3
 const BALL_COST := {
-	"oil": 100, "fat": 170, "blade": 160, "spider": 140, "hive": 170,
-	"rubber": 140, "ember": 160, "mult": 200, "coin": 220, "fuse": 160, "lucky": 200,
+	"confetti": 100, "bag": 170, "blade": 160, "spider": 140, "hive": 170,
+	"beat": 140, "ember": 160, "mult": 200, "coin": 220, "fuse": 160, "lucky": 200,
 }
-var oil_marks: Array = []      # 油痕 {p, used, life}
-var ember_marks: Array = []    # 火痕 {p, used, life}
+var confetti_marks: Array = [] # 彩帶 {p, used, life, fx}
+var ember_marks: Array = []    # 火痕 {p, used, life, fx}
 var web_shots: Array = []      # 蜘蛛絲殘影 {a, b, t}
 var hover_ball := -1           # 游標停在 HUD 球數列上（顯示球種說明）
 var hover_btn := ""            # 游標下可按的按鈕（v4.40）："fire"、"shop:2"、"retry"…；停用的按鈕不算
@@ -323,7 +323,7 @@ func _start_level() -> void:
 	board.reset()
 	shot_paths.clear()
 	combo_lv = 0
-	oil_marks.clear()
+	confetti_marks.clear()
 	ember_marks.clear()
 	web_shots.clear()
 	# 魔王關：先決定本關的限制，再撒釘子與金幣
@@ -887,8 +887,8 @@ func _process(delta: float) -> void:
 
 
 func _update_special(delta: float) -> void:
-	# 油痕／火痕：用掉或超時就淡出移除
-	_decay_marks(oil_marks, delta)
+	# 彩帶／火痕：用掉或超時就淡出移除
+	_decay_marks(confetti_marks, delta)
 	_decay_marks(ember_marks, delta)
 	# 蜘蛛絲殘影
 	var j := web_shots.size() - 1
@@ -1270,9 +1270,9 @@ func on_ball_nudge(ball: RigidBody2D) -> void:
 
 
 # =====================================================================
-# 特殊球種的表現：油膩珠滴油、刀珠削起始釘、蜘蛛絲
+# 特殊球種的表現：彩帶珠撒彩帶、刀珠削起始釘、蜘蛛絲
 # =====================================================================
-# 痕跡（ball_mgr 依球種 eff 呼叫）：kind = "oil"／"ember"，effect 是踩到時的效果參數
+# 痕跡（ball_mgr 依球種 eff 呼叫）：kind = "confetti"／"ember"，effect 是踩到時的效果參數
 func add_mark(kind: String, pos: Vector2, life: float, effect: Dictionary) -> void:
 	var arr: Array = get(kind + "_marks")
 	arr.append({"p": pos, "used": false, "life": life, "fx": effect})
@@ -1280,9 +1280,9 @@ func add_mark(kind: String, pos: Vector2, life: float, effect: Dictionary) -> vo
 		arr.remove_at(0)
 
 
-func on_oil_hit(ball: RigidBody2D, at: Vector2) -> void:
-	_add_fx(at, Vector2.ZERO, 0.3, Color("#ffd45e"), 16.0, "pop")
-	_add_float(at + Vector2(0, -8), "油滑", Color("#ffd45e"), 12)
+func on_confetti_hit(ball: RigidBody2D, at: Vector2) -> void:
+	_add_fx(at, Vector2.ZERO, 0.3, Color("#ff7ac8"), 16.0, "pop")
+	_add_float(at + Vector2(0, -8), "彩帶 +30", Color("#ff7ac8"), 12)
 
 
 func on_ember_hit(ball: RigidBody2D, at: Vector2) -> void:
@@ -1915,7 +1915,7 @@ func _draw() -> void:
 	_draw_prev_paths(font)
 	# 還沒開局（從封面開圖鑑）時沒有牌庫與盤面資料，不畫對局 UI
 	if state != "select" and deck != null:
-		_draw_oil()
+		_draw_marks()
 		_draw_parts(font)
 		_draw_coins(font)
 		_draw_landing(font)
@@ -2186,18 +2186,32 @@ func _hazard_corners(fr: Rect2, pulse: float) -> void:
 
 
 
-func _draw_oil() -> void:
+const CONFETTI_COLS := [Color("#ff7ac8"), Color("#ffd166"), Color("#8ee66b"), Color("#ffffff")]
+
+
+func _draw_marks() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
-	for m in oil_marks:
+	# 彩帶：三片平塗彩色紙片＋粗黑邊，硬邊位移黑影，會輕輕晃
+	for m in confetti_marks:
 		var p: Vector2 = m["p"]
 		if bool(m.get("used", false)):
 			continue
-		var a := 0.34 + 0.10 * sin(t * 2.4 + p.x * 0.05)
-		draw_circle(p + Vector2(4, 4), 16.0, Color(0.04, 0.03, 0.06, 0.30))
-		draw_circle(p, 17.0, C_INK)
-		draw_circle(p, 13.0, Color(1.0, 0.82, 0.26, 0.90))
-		draw_circle(p + Vector2(-4, -4), 4.5, Color(1.0, 0.97, 0.72, 0.95))
-		draw_arc(p, 10.0, PI * 0.2, PI * 0.8, 8, Color(0.55, 0.35, 0.05, 0.55), 2.0)
+		var sd := int(absf(p.x * 7.0 + p.y * 3.0))
+		for i in range(3):
+			var off := Vector2(float(i - 1) * 10.0, float((sd + i * 5) % 9) - 4.0)
+			var ang := sin(t * 2.2 + p.x * 0.07 + float(i)) * 0.35 + float(i) * 0.9
+			var col: Color = CONFETTI_COLS[(sd + i) % CONFETTI_COLS.size()]
+			var hx := Vector2(cos(ang), sin(ang)) * 6.0
+			var hy := Vector2(-sin(ang), cos(ang)) * 3.5
+			var c0 := p + off
+			var quad := PackedVector2Array([c0 - hx - hy, c0 + hx - hy, c0 + hx + hy, c0 - hx + hy])
+			var sh := PackedVector2Array()
+			for q in quad:
+				sh.append(q + Vector2(3, 3))
+			draw_colored_polygon(sh, Color(0.04, 0.03, 0.06, 0.30))
+			draw_colored_polygon(quad, col)
+			quad.append(quad[0])
+			draw_polyline(quad, C_INK, 2.0)
 	# 火痕：橘紅小火堆，會呼吸（漫畫火焰三尖）
 	for m in ember_marks:
 		var p2: Vector2 = m["p"]

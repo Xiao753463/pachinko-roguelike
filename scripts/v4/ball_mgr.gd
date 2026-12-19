@@ -25,6 +25,8 @@ const HIT_COOLDOWN_MS := 110
 const LAND_BASE := 70.0
 const LAND_PER_HIT := 0.06
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
+# 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
+const BALL_MASS := 0.8
 
 var host: Node2D = null
 var board = null
@@ -50,7 +52,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	var br: float = float(bdef.get("r", G.BALL_R))
 	var ball := RigidBody2D.new()
 	ball.position = pos
-	ball.mass = float(bdef.get("mass", 0.8))
+	ball.mass = BALL_MASS
 	ball.linear_damp = 0.02
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
@@ -59,12 +61,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.collision_mask = 2
 	ball.contact_monitor = true
 	ball.max_contacts_reported = 6
-	# 自訂物理彈性：大肥珠很悶、彈簧珠超彈
-	if bdef.has("mat_bounce"):
-		var pm := PhysicsMaterial.new()
-		pm.bounce = clampf(float(bdef["mat_bounce"]), 0.0, 1.05)
-		pm.friction = 0.12
-		ball.physics_material_override = pm
+	# 物理材質：全球種都用預設材質（不覆寫），彈性一致
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = br
@@ -78,7 +75,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("br", br)
 	ball.set_meta("btype", btype)
 	ball.set_meta("beff", BDB.eff(btype))   # 行為依資料表的 eff 分派，不看球種 id
-	ball.set_meta("oil_last", Vector2(-999, -999))
+	ball.set_meta("mark_last", Vector2(-999, -999))
 	ball.set_meta("web_used", false)
 	ball.set_meta("fuse_t", 0.0)
 	ball.set_meta("fuse_on", true)
@@ -262,10 +259,11 @@ func _bp(b: RigidBody2D, key: String, fallback: Variant) -> Variant:
 
 
 # =====================================================================
-# 痕跡（油膩珠滴油、火焰珠火痕）：eff 是 MARK_KINDS 之一的球沿路留痕，
-# 痕跡帶著留痕球種的效果參數，別的球壓到就生效，踩過一次就消失
+# 痕跡（彩帶珠撒彩帶、火焰珠火痕）：eff 是 MARK_KINDS 之一的球沿路留痕，
+# 痕跡帶著留痕球種的效果參數（加分、加連擊），別的球壓到就生效，踩過一次就消失。
+# 痕跡不改變球速或方向（v4.41 起所有球速度一致）
 # =====================================================================
-const MARK_KINDS := ["oil", "ember"]
+const MARK_KINDS := ["confetti", "ember"]
 
 
 func _drop_mark(b: RigidBody2D) -> void:
@@ -274,20 +272,18 @@ func _drop_mark(b: RigidBody2D) -> void:
 		return
 	if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
 		return
-	var last: Vector2 = b.get_meta("oil_last")
+	var last: Vector2 = b.get_meta("mark_last")
 	if b.position.distance_to(last) < float(_bp(b, "mark_gap", 46.0)):
 		return
-	b.set_meta("oil_last", b.position)
+	b.set_meta("mark_last", b.position)
 	if host.has_method("add_mark"):
 		host.add_mark(kind, b.position, float(_bp(b, "mark_life", 8.0)), {
-			"speed": float(_bp(b, "mark_speed", 1.0)),
+			"pts": float(_bp(b, "mark_pts", 0.0)),
 			"combo": int(_bp(b, "mark_combo", 0)),
-			"swerve_p": float(_bp(b, "swerve_p", 0.0)),
-			"swerve_deg": _bp(b, "swerve_deg", [0.0, 0.0]),
 		})
 
 
-# 每種痕跡每幀最多吃一個（先油後火）；球不吃和自己 eff 相同的痕跡
+# 每種痕跡每幀最多吃一個（先彩帶後火）；球不吃和自己 eff 相同的痕跡
 func _apply_marks(b: RigidBody2D) -> void:
 	var own := String(b.get_meta("beff"))
 	var br := float(b.get_meta("br"))
@@ -304,13 +300,9 @@ func _apply_marks(b: RigidBody2D) -> void:
 				continue
 			m["used"] = true
 			var fx: Dictionary = m.get("fx", {})
-			b.linear_velocity *= float(fx.get("speed", 1.0))
-			var sp := float(fx.get("swerve_p", 0.0))
-			if sp > 0.0 and randf() < sp:
-				# 低機率亂彈：速度方向偏 ±(lo~hi) 度
-				var rng: Array = fx.get("swerve_deg", [0.0, 0.0])
-				var a := randf_range(float(rng[0]), float(rng[1])) * (1.0 if randf() < 0.5 else -1.0)
-				b.linear_velocity = b.linear_velocity.rotated(deg_to_rad(a))
+			var pts := float(fx.get("pts", 0.0))
+			if pts > 0.0:
+				b.set_meta("raw", float(b.get_meta("raw")) + pts)
 			var cmb := int(fx.get("combo", 0))
 			if cmb > 0:
 				score.add_combo(cmb)
@@ -386,11 +378,9 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		"hive":
 			if randf() < float(_bp(ball, "split_p", 0.45)) and int(ball.get_meta("splits")) < 2:
 				call_deferred("_split_late", ball)
-		"rubber":
-			var nd: Vector2 = ball.position - board.center_of(p)
-			if nd.length() < 4.0:
-				nd = Vector2(0.0, -1.0)
-			ball.linear_velocity += nd.normalized() * float(_bp(ball, "hit_push", 195.0))
+		"beat":
+			# 節拍珠：每次有效碰撞額外加連擊（碰撞分已用撞擊前的連擊算完）
+			score.add_combo(int(_bp(ball, "hit_combo", 1)))
 		"mult":
 			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(_bp(ball, "hit_mult", 1.06)))
 			if host.has_method("on_ball_mult"):
@@ -585,8 +575,9 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 	var pmul := 1.0
 	if not pocket.is_empty():
 		var pd: Dictionary = DB.def(String(pocket["id"]))
-		extra = float(pd["pts"])
-		pmul = float(pd.get("pocket_mult", 1.0))
+		# 福袋珠這類球種：進洞時洞口點數 ×pocket_pts_mul、洞口倍率 +pocket_mult_add
+		extra = float(pd["pts"]) * float(_bp(ball, "pocket_pts_mul", 1.0))
+		pmul = float(pd.get("pocket_mult", 1.0)) + float(_bp(ball, "pocket_mult_add", 0.0))
 	var total: float = ball_value(ball, extra, pmul)
 	var peff := ""
 	if not pocket.is_empty():
@@ -704,10 +695,6 @@ class BallVisual extends Node2D:
 			queue_redraw()
 
 	func _draw() -> void:
-		if btype == "oil":
-			draw_circle(Vector2.ZERO, radius + 8.0, Color(1.0, 0.82, 0.30, 0.16))
-		if btype == "fat":
-			draw_circle(Vector2.ZERO, radius + 5.0, Color(1.0, 0.55, 0.75, 0.18))
 		# 美式卡通彈珠：硬邊黑影＋粗黑輪廓＋金屬亮面（奶油色塊，不用漸層）
 		draw_circle(Vector2(6, 6), radius + 4.0, Color(0.05, 0.04, 0.07, 0.45))
 		draw_circle(Vector2.ZERO, radius + 4.0, C.INK)
@@ -731,9 +718,26 @@ class BallVisual extends Node2D:
 				var a2 := spin + float(i) * TAU / 4.0
 				draw_line(Vector2(cos(a2), sin(a2)) * radius, Vector2(cos(a2), sin(a2)) * (radius + 6.0),
 					Color(0.78, 0.63, 1.0, 0.55), 1.5)
-		elif btype == "fat":
-			# 肥珠：兩層同心暗環，看起來厚實
-			draw_arc(Vector2.ZERO, radius * 0.72, 0.0, TAU, 18, Color(0.75, 0.35, 0.5, 0.35), 3.0)
+		elif btype == "bag":
+			# 福袋：頂端兩片布耳（超出球頂）＋金色綁繩，袋身一條金色腰帶
+			var top := -radius
+			for sx in [-1.0, 1.0]:
+				var ear := PackedVector2Array([Vector2(sx * 2.0, top + 4.0), Vector2(sx * 13.0, top - 9.0),
+					Vector2(sx * 5.0, top - 11.0)])
+				draw_colored_polygon(ear, tint)
+				var ol := ear.duplicate()
+				ol.append(ear[0])
+				draw_polyline(ol, C.INK, 2.5)
+			draw_rect(Rect2(-8.0, top - 1.0, 16.0, 6.0), Color("#ffd166"))
+			draw_rect(Rect2(-8.0, top - 1.0, 16.0, 6.0), C.INK, false, 2.0)
+			draw_line(Vector2(-radius * 0.62, radius * 0.18), Vector2(radius * 0.62, radius * 0.18), Color("#ffd166"), 4.0)
+		elif btype == "confetti":
+			# 彩帶：四片平塗彩色小紙片
+			var cols := [Color("#ffd166"), Color("#5fe3e8"), Color("#8ee66b"), Color("#ffffff")]
+			for i in range(4):
+				var a5 := float(i) * TAU / 4.0 + 0.4
+				var cp := Vector2(cos(a5), sin(a5)) * (radius * 0.48)
+				draw_rect(Rect2(cp - Vector2(3.5, 2.5), Vector2(7, 5)), cols[i])
 		elif btype == "ember":
 			draw_circle(Vector2.ZERO, radius + 9.0, Color(1.0, 0.45, 0.16, 0.20))
 			draw_arc(Vector2.ZERO, radius + 4.0, 0.0, TAU, 20, Color(1.0, 0.6, 0.2, 0.7), 2.0)
@@ -743,9 +747,13 @@ class BallVisual extends Node2D:
 				var a3 := float(i) * TAU / 6.0
 				draw_circle(Vector2(cos(a3), sin(a3)) * (radius * 0.5), radius * 0.2,
 					Color(0.95, 0.75, 0.35, 0.55))
-		elif btype == "rubber":
-			draw_arc(Vector2.ZERO, radius + 3.0, 0.0, TAU, 20, Color(0.5, 1.0, 0.65, 0.55), 2.0)
-			draw_arc(Vector2.ZERO, radius * 0.6, 0.0, TAU, 14, Color(1, 1, 1, 0.25), 2.0)
+		elif btype == "beat":
+			# 節拍：兩個黑色八分音符（豎線＋音頭＋橫樑）
+			for i in range(2):
+				var nx := -5.0 + float(i) * 10.0
+				draw_line(Vector2(nx, 6), Vector2(nx, -9), C.INK, 2.5)
+				draw_circle(Vector2(nx - 2.5, 7), 3.6, C.INK)
+			draw_line(Vector2(-5, -9), Vector2(5, -9), C.INK, 3.0)
 		elif btype == "coin":
 			draw_arc(Vector2.ZERO, radius * 0.62, 0.0, TAU, 20, Color(0.55, 0.36, 0.05, 0.75), 2.6)
 			draw_circle(Vector2.ZERO, radius * 0.24, Color(1.0, 0.9, 0.45, 0.9))

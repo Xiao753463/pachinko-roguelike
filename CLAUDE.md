@@ -36,6 +36,7 @@ one section per version. Read the section for whatever system you touch.
   A new ball type is one entry in `ball_db.gd` `TYPES` plus its id in `SPECIALS`. Ball behavior dispatches on the type's `eff`
   (cached as meta `beff`) and reads its numbers with `BDB.param(id, key, default)`; never branch on a ball id.
   Don't special-case them in `board` or drawing code.
+  All balls share `BALL_MASS` and the default physics material (v4.41): a ball type must not change speed or bounciness, so don't add per-type `mass`/`mat_bounce`.
 - **Grid density:** `G.GS = 2`. Part data uses design cells; `DB.def()` multiplies `w,h` by `GS` (board is 28×38 cells,
   `CELL = 610/30`). Anything placed or scattered on the grid (pegs, coins, ban zones, arc-blocked area) must scale by `GS`.
   Tooltips still show design-cell sizes.
@@ -57,7 +58,7 @@ one section per version. Read the section for whatever system you touch.
   On a new level, board blueprints return to the deck and discard reshuffles in. Unique parts must never duplicate.
   `tests/consume_test.tscn` guards this.
 - **Determinism:** seed pegs, coins, loadouts, boss modifiers, shop shelves and the deck shuffle (`deck.reseed` at level start) use level-based RNG seeds, so the same level reproduces.
-  Keep new randomness seeded the same way. In-flight randomness (splits, nudges, lucky, oil swerve, portals) and the shop
+  Keep new randomness seeded the same way. In-flight randomness (splits, nudges, lucky, fuse burst, portals) and the shop
   use the unseeded global `randf()`, so `sim5` scores differ run to run; use `tests/ball_type_test.tscn` (seeded) for exact regressions.
 - **Run structure:** 9 levels, and every 3rd is a boss (`BOSS_EVERY`, target ×`BOSS_TARGET_MUL`, random restrictions).
   Reaching the target ends the level immediately. Target = `TARGET_BASE × TARGET_GROW^(level-1)`.
