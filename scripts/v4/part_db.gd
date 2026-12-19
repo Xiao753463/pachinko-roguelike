@@ -77,7 +77,7 @@ const PARTS := {
 	},
 	"woodpecker": {
 		"name": "啄木鳥", "tag": "啄", "cat": CAT_BUMPER, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "badge",
-		"r": 19.0, "bounce": 0.55, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0, "peck": 1, "peck_r": 2.5,
+		"r": 19.0, "bounce": 0.59, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0, "peck": 1, "peck_r": 2.5,
 		"rarity": "rare", "cost": 170, "dp": 2,
 		"color": Color("#3d3a52"),
 		"look": {"eyes": "dot", "beak": "long", "crest": Color("#ff4d4d")},
@@ -86,7 +86,7 @@ const PARTS := {
 	},
 	"hummingbird": {
 		"name": "蜂鳥", "tag": "蜂", "cat": CAT_MACHINE, "region": "sky", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
-		"bar_r": 19.0, "r": 0.0, "bounce": 0.52, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.56, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
 		"spin": 1.0, "rarity": "rare", "cost": 160, "dp": 2,
 		"color": Color("#46c7b8"),
 		"look": {"eyes": "dot", "beak": "long"},
@@ -95,7 +95,7 @@ const PARTS := {
 	},
 	"peacock": {
 		"name": "孔雀", "tag": "雀屏", "cat": CAT_SCORE, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.55, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
+		"r": 40.0, "bounce": 0.59, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
 		"mult_step": 1.15,
 		"rarity": "rare", "cost": 180, "dp": 2,
 		"color": Color("#3f7fd9"),
@@ -106,7 +106,7 @@ const PARTS := {
 	"bat": {
 		"name": "蝙蝠", "tag": "蝠", "cat": CAT_BUMPER, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "poly",
 		"poly": [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)],
-		"r": 0.0, "bounce": 1.0, "pts": 7, "combo": 2, "eff": "charge", "p": 1.0,
+		"r": 0.0, "bounce": 0.98, "pts": 7, "combo": 2, "eff": "charge", "p": 1.0,
 		"seek": true, "kick": 620.0,
 		"rarity": "rare", "cost": 140, "dp": 2,
 		"color": Color("#6b5a8e"),
@@ -155,11 +155,11 @@ const PARTS := {
 	},
 	"armadillo": {
 		"name": "犰狳", "tag": "狳", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 27.0, "bounce": 0.75, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 27.0, "bounce": 0.8, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
 		"rarity": "common", "cost": 60, "dp": 1,
 		"color": Color("#b9a48a"),
 		"look": {"eyes": "dot", "shell": "band"},
-		"desc": "縮成一顆硬球的犰狳：殼很硬但不太彈，+6 聲勢，球路容易被撞歪。",
+		"desc": "縮成一顆硬球的犰狳：硬殼一撞就彈開，+6 聲勢，球路容易被撞歪。",
 		"lore": "每晚被鋼珠砸，殼越砸越硬",
 	},
 	"turtle": {
@@ -174,7 +174,7 @@ const PARTS := {
 	"rhino": {
 		"name": "犀牛", "tag": "犀", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "poly",
 		"poly": [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)],
-		"r": 0.0, "bounce": 0.92, "pts": 5, "combo": 1, "eff": "charge", "p": 1.0,
+		"r": 0.0, "bounce": 0.9, "pts": 5, "combo": 1, "eff": "charge", "p": 1.0,
 		"kick": 650.0, "face_deg": 135.0, "cone": 120.0,
 		"rarity": "common", "cost": 70, "dp": 2,
 		"color": Color("#9aa3b5"),
@@ -185,7 +185,7 @@ const PARTS := {
 	"snake": {
 		"name": "蛇", "tag": "蛇", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "arc",
 		"arc": {"r0": 0.52, "r1": 1.0, "deg": 150.0},
-		"r": 0.0, "bounce": 0.96, "pts": 8, "combo": 2, "eff": "score", "p": 1.0,
+		"r": 0.0, "bounce": 0.94, "pts": 8, "combo": 2, "eff": "score", "p": 1.0,
 		"rarity": "rare", "cost": 150, "dp": 2,
 		"color": Color("#8cc63f"),
 		"look": {"eyes": "dot", "scales": true},
@@ -194,7 +194,7 @@ const PARTS := {
 	},
 	"kangaroo": {
 		"name": "袋鼠", "tag": "袋", "cat": CAT_RELAY, "region": "land", "layer": 1, "w": 2, "h": 1, "shape": "rect",
-		"bar_r": 14.0, "r": 0.0, "bounce": 0.5, "pts": 10, "combo": 1, "eff": "catch", "p": 1.0,
+		"bar_r": 14.0, "r": 0.0, "bounce": 0.54, "pts": 10, "combo": 1, "eff": "catch", "p": 1.0,
 		"aim": "up", "hold": 0.15, "throw": 900.0, "spread": 12.0, "throw_word": "蹬！",
 		"rarity": "rare", "cost": 190, "dp": 2,
 		"color": Color("#d9894a"),
@@ -204,7 +204,7 @@ const PARTS := {
 	},
 	"monkey": {
 		"name": "猴子", "tag": "猴", "cat": CAT_RELAY, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 36.0, "bounce": 0.5, "pts": 15, "combo": 2, "eff": "catch", "p": 1.0,
+		"r": 36.0, "bounce": 0.54, "pts": 15, "combo": 2, "eff": "catch", "p": 1.0,
 		"aim": "random", "hold": 0.25, "throw": 650.0, "spread": 0.0, "throw_word": "丟！",
 		"rarity": "epic", "cost": 260, "dp": 2,
 		"color": Color("#a8703f"),
@@ -223,7 +223,7 @@ const PARTS := {
 	},
 	"lion": {
 		"name": "獅子", "tag": "獅", "cat": CAT_SCORE, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 38.0, "bounce": 0.62, "pts": 15, "combo": 1, "eff": "roar", "p": 1.0, "roar": 2,
+		"r": 38.0, "bounce": 0.66, "pts": 15, "combo": 1, "eff": "roar", "p": 1.0, "roar": 2,
 		"rarity": "rare", "cost": 180, "dp": 3,
 		"color": Color("#f0b23c"),
 		"look": {"eyes": "dot", "mane": true, "ears": "round"},
@@ -234,7 +234,7 @@ const PARTS := {
 		"name": "大象", "tag": "象", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 3, "h": 2, "shape": "poly",
 		"poly": [Vector2(-1, -0.35), Vector2(-0.6, -1), Vector2(0.6, -1), Vector2(1, -0.35),
 			Vector2(1, 0.7), Vector2(0.7, 1), Vector2(-0.7, 1), Vector2(-1, 0.7)],
-		"r": 0.0, "bounce": 0.9, "pts": 8, "combo": 1, "eff": "charge", "p": 1.0,
+		"r": 0.0, "bounce": 0.88, "pts": 8, "combo": 1, "eff": "charge", "p": 1.0,
 		"kick": 900.0, "face_deg": 0.0, "cone": 0.0,
 		"face_scale": 0.3,
 		"rarity": "epic", "cost": 260, "dp": 3,
@@ -245,7 +245,7 @@ const PARTS := {
 	},
 	"giraffe": {
 		"name": "長頸鹿", "tag": "鹿", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 4, "h": 1, "shape": "rect",
-		"bar_r": 12.0, "r": 0.0, "bounce": 0.3, "pts": 4, "combo": 1, "eff": "guide", "p": 1.0,
+		"bar_r": 12.0, "r": 0.0, "bounce": 0.34, "pts": 4, "combo": 1, "eff": "guide", "p": 1.0,
 		"guide_pts": 12.0,
 		"rarity": "rare", "cost": 180, "dp": 2,
 		"color": Color("#f2c14e"),
@@ -264,7 +264,7 @@ const PARTS := {
 	},
 	"mole": {
 		"name": "鼴鼠", "tag": "鼴", "cat": CAT_SPECIAL, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 36.0, "bounce": 0.30, "pts": 22, "combo": 2, "eff": "portal", "p": 1.0,
+		"r": 36.0, "bounce": 0.34, "pts": 22, "combo": 2, "eff": "portal", "p": 1.0,
 		"rarity": "legend", "cost": 400, "dp": 3,
 		"color": Color("#5b4a5e"),
 		"look": {"eyes": "sleepy", "whiskers": true, "claws": true},
@@ -293,7 +293,7 @@ const PARTS := {
 	},
 	"crab": {
 		"name": "螃蟹", "tag": "蟹", "cat": CAT_RELAY, "region": "sea", "layer": 1, "w": 2, "h": 1, "shape": "rect",
-		"bar_r": 19.0, "r": 0.0, "bounce": 0.5, "pts": 16, "combo": 1, "eff": "catch", "p": 1.0,
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.54, "pts": 16, "combo": 1, "eff": "catch", "p": 1.0,
 		"aim": "side", "hold": 0.2, "throw": 600.0, "spread": 8.0, "throw_word": "夾！",
 		"rarity": "epic", "cost": 270, "dp": 2,
 		"color": Color("#ff6b4a"),
@@ -303,7 +303,7 @@ const PARTS := {
 	},
 	"dolphin": {
 		"name": "海豚", "tag": "豚", "cat": CAT_BUMPER, "region": "sea", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 34.0, "bounce": 0.6, "pts": 14, "combo": 2, "eff": "leap", "p": 1.0,
+		"r": 34.0, "bounce": 0.64, "pts": 14, "combo": 2, "eff": "leap", "p": 1.0,
 		"leap": 780.0,
 		"rarity": "epic", "cost": 270, "dp": 2,
 		"color": Color("#5fa8d3"),
@@ -335,7 +335,7 @@ const PARTS := {
 		"name": "河馬", "tag": "河馬", "cat": CAT_RELAY, "region": "sea", "layer": 1, "w": 3, "h": 2, "shape": "poly",
 		"poly": [Vector2(-1, -0.55), Vector2(-0.75, -1), Vector2(0.75, -1), Vector2(1, -0.55),
 			Vector2(1, 0.6), Vector2(0.8, 1), Vector2(-0.8, 1), Vector2(-1, 0.6)],
-		"r": 0.0, "bounce": 0.4, "pts": 14, "combo": 1, "eff": "catch", "p": 1.0,
+		"r": 0.0, "bounce": 0.44, "pts": 14, "combo": 1, "eff": "catch", "p": 1.0,
 		"aim": "facing", "face_deg": 0.0, "hold": 0.6, "throw": 750.0, "spread": 0.0, "throw_combo": 3, "throw_word": "呸！",
 		"face_scale": 0.3,
 		"rarity": "epic", "cost": 290, "dp": 3,
