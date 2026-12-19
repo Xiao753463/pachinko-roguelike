@@ -683,90 +683,20 @@ func _process(_delta: float) -> void:
 
 
 class BallVisual extends Node2D:
-	const C = preload("res://scripts/v4/comic.gd")
+	# 小豬彈珠（v4.42）：捲成一團的小豬，節點跟著球體旋轉，所以豬鼻會跟著滾
+	const PIG = preload("res://scripts/v4/pig_art.gd")
 	var radius := 10.0
 	var tint := Color("#f2f7ff")
 	var btype := "basic"
-	var spin := 0.0
+	var _last_rot := INF
 
-	func _process(delta: float) -> void:
-		if btype == "blade" or btype == "spider":
-			spin += delta * (14.0 if btype == "blade" else 3.0)
+	func _process(_delta: float) -> void:
+		# 影子固定落在螢幕右下：球一轉就重畫（反向旋轉影子位移）
+		var gr := global_rotation
+		if absf(gr - _last_rot) > 0.01:
+			_last_rot = gr
 			queue_redraw()
 
 	func _draw() -> void:
-		# 美式卡通彈珠：硬邊黑影＋粗黑輪廓＋金屬亮面（奶油色塊，不用漸層）
-		draw_circle(Vector2(6, 6), radius + 4.0, Color(0.05, 0.04, 0.07, 0.45))
-		draw_circle(Vector2.ZERO, radius + 4.0, C.INK)
-		draw_circle(Vector2.ZERO, radius, tint)
-		# 下緣硬陰影（暗一階的同色色塊）
-		draw_circle(Vector2(radius * 0.20, radius * 0.26), radius * 0.78, Color(tint.r * 0.62, tint.g * 0.62, tint.b * 0.68))
-		draw_circle(Vector2.ZERO, radius * 0.90, tint)
-		# 金屬高光：兩塊奶油白
-		draw_circle(Vector2(-radius * 0.32, -radius * 0.36), radius * 0.34, C.CREAM)
-		draw_circle(Vector2(-radius * 0.10, -radius * 0.55), radius * 0.10, Color(1, 1, 1, 1.0))
-		if btype == "blade":
-			# 刀輪：球外 3 片白色刃
-			for i in range(3):
-				var a := spin + float(i) * TAU / 3.0
-				var p0 := Vector2(cos(a), sin(a)) * (radius - 1.0)
-				var p1 := Vector2(cos(a + 0.55), sin(a + 0.55)) * (radius * 1.45)
-				draw_line(p0, p1, Color(0.85, 1.0, 1.0, 0.9), 3.0)
-		elif btype == "spider":
-			# 蛛網：四條細絲
-			for i in range(4):
-				var a2 := spin + float(i) * TAU / 4.0
-				draw_line(Vector2(cos(a2), sin(a2)) * radius, Vector2(cos(a2), sin(a2)) * (radius + 6.0),
-					Color(0.78, 0.63, 1.0, 0.55), 1.5)
-		elif btype == "bag":
-			# 福袋：頂端兩片布耳（超出球頂）＋金色綁繩，袋身一條金色腰帶
-			var top := -radius
-			for sx in [-1.0, 1.0]:
-				var ear := PackedVector2Array([Vector2(sx * 2.0, top + 4.0), Vector2(sx * 13.0, top - 9.0),
-					Vector2(sx * 5.0, top - 11.0)])
-				draw_colored_polygon(ear, tint)
-				var ol := ear.duplicate()
-				ol.append(ear[0])
-				draw_polyline(ol, C.INK, 2.5)
-			draw_rect(Rect2(-8.0, top - 1.0, 16.0, 6.0), Color("#ffd166"))
-			draw_rect(Rect2(-8.0, top - 1.0, 16.0, 6.0), C.INK, false, 2.0)
-			draw_line(Vector2(-radius * 0.62, radius * 0.18), Vector2(radius * 0.62, radius * 0.18), Color("#ffd166"), 4.0)
-		elif btype == "confetti":
-			# 彩帶：四片平塗彩色小紙片
-			var cols := [Color("#ffd166"), Color("#5fe3e8"), Color("#8ee66b"), Color("#ffffff")]
-			for i in range(4):
-				var a5 := float(i) * TAU / 4.0 + 0.4
-				var cp := Vector2(cos(a5), sin(a5)) * (radius * 0.48)
-				draw_rect(Rect2(cp - Vector2(3.5, 2.5), Vector2(7, 5)), cols[i])
-		elif btype == "ember":
-			draw_circle(Vector2.ZERO, radius + 9.0, Color(1.0, 0.45, 0.16, 0.20))
-			draw_arc(Vector2.ZERO, radius + 4.0, 0.0, TAU, 20, Color(1.0, 0.6, 0.2, 0.7), 2.0)
-		elif btype == "hive":
-			# 蜂巢：六顆小六角
-			for i in range(6):
-				var a3 := float(i) * TAU / 6.0
-				draw_circle(Vector2(cos(a3), sin(a3)) * (radius * 0.5), radius * 0.2,
-					Color(0.95, 0.75, 0.35, 0.55))
-		elif btype == "beat":
-			# 節拍：兩個黑色八分音符（豎線＋音頭＋橫樑）
-			for i in range(2):
-				var nx := -5.0 + float(i) * 10.0
-				draw_line(Vector2(nx, 6), Vector2(nx, -9), C.INK, 2.5)
-				draw_circle(Vector2(nx - 2.5, 7), 3.6, C.INK)
-			draw_line(Vector2(-5, -9), Vector2(5, -9), C.INK, 3.0)
-		elif btype == "coin":
-			draw_arc(Vector2.ZERO, radius * 0.62, 0.0, TAU, 20, Color(0.55, 0.36, 0.05, 0.75), 2.6)
-			draw_circle(Vector2.ZERO, radius * 0.24, Color(1.0, 0.9, 0.45, 0.9))
-		elif btype == "fuse":
-			draw_arc(Vector2.ZERO, radius + 4.0, -0.6, 0.6, 12, Color(1.0, 0.35, 0.2, 0.8), 3.0)
-			draw_circle(Vector2(0, -radius - 5.0), 3.0, Color(1.0, 0.85, 0.4, 0.9))
-		elif btype == "mult":
-			for i in range(2):
-				var x := -4.0 + float(i) * 8.0
-				draw_line(Vector2(x - 4, 4), Vector2(x, -4), Color(1, 0.95, 0.5, 0.8), 2.0)
-				draw_line(Vector2(x, -4), Vector2(x + 4, 4), Color(1, 0.95, 0.5, 0.8), 2.0)
-		elif btype == "lucky":
-			for i in range(3):
-				var a4 := -1.2 + float(i) * 1.2
-				draw_circle(Vector2(cos(a4), sin(a4)) * (radius * 0.45), 2.6,
-					Color(0.75, 1.0, 0.6, 0.85))
+		var off := Vector2(6, 6).rotated(-global_rotation)
+		PIG.draw_pig(self, Vector2.ZERO, radius, btype, 0.0, true, off)

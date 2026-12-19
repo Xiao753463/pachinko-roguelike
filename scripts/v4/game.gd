@@ -15,6 +15,7 @@ const DeckScript = preload("res://scripts/v4/deck_mgr.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
 const COMIC = preload("res://scripts/v4/comic.gd")
 const ART = preload("res://scripts/v4/animal_art.gd")
+const PIG = preload("res://scripts/v4/pig_art.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -2800,8 +2801,7 @@ func _draw_rail(font: Font) -> void:
 		COMIC.ctext(self, font, gx + 11.0, 688.0, "%d格" % lv, 16, COMIC.SKY, 2.6)
 	elif state != "flying":
 		# 待發射的球：只在拉把待命時畫，飛行中不畫（避免和空中的球重複）
-		COMIC.disc(self, Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, COMIC.SILVER, 3.5)
-		draw_circle(Vector2(G.RAIL_CH_X - 8.0, G.LAUNCH_Y - 8.0), 6.0, Color(1, 1, 1, 0.9))
+		PIG.draw_pig(self, Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, cur_ball_type())
 	COMIC.ctext(self, font, G.RAIL_CH_X, 950.0, "拉把", 10, Color(1, 1, 1, 0.75), 1.4)
 
 
@@ -2870,19 +2870,15 @@ func _draw_ball_row(font: Font) -> void:
 	for i in range(ball_index, balls_max):
 		var p := _ball_dot_pos(i)
 		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
-		var d: Dictionary = BDB.def(bid)
-		var c: Color = d["color"]
 		var cur := i == ball_index
-		var r := 19.0 if cur else 16.5
-		draw_circle(p + Vector2(2, 4), r * 0.95, Color(0.03, 0.02, 0.06, 0.45))
-		COMIC.disc(self, p, r, c, 3.5)
-		draw_circle(p + Vector2(-r * 0.34, -r * 0.36), r * 0.28, Color(1, 1, 1, 0.85))
-		COMIC.ctext(self, font, p.x, p.y + 7, String(d["tag"]), 14, COMIC.INK, 0.0)
+		var r := 15.5 if cur else 13.0
+		# 選取圈畫在小豬後面（耳朵與道具會超出圓身）
 		if cur:
-			draw_arc(p, r + 7.0, 0.0, TAU, 26, COMIC.RED, 3.5)
-			draw_arc(p, r + 3.0, 0.0, TAU, 26, Color(1, 1, 1, 0.9), 2.0)
+			draw_arc(p, 23.0, 0.0, TAU, 26, COMIC.RED, 3.5)
+			draw_arc(p, 19.5, 0.0, TAU, 26, Color(1, 1, 1, 0.9), 2.0)
 		elif hover_ball == i:
-			draw_arc(p, r + 7.0, 0.0, TAU, 26, COMIC.SKY, 2.5)
+			draw_arc(p, 22.0, 0.0, TAU, 26, COMIC.SKY, 2.5)
+		PIG.draw_pig(self, p, r, bid, 0.0, true, Vector2(2, 4))
 	if hover_ball >= ball_index and hover_ball < balls_max:
 		_draw_ball_tip(font)
 
@@ -3673,14 +3669,12 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		var desc := ""
 		var rar := "common"
 		var cat := "零件"
-		var bcol := COMIC.SILVER
 		if is_ball:
 			var bd: Dictionary = BDB.def(id)
 			nm = String(bd["name"])
 			desc = String(bd["desc"])
 			rar = "ball"
 			cat = "可解鎖"
-			bcol = bd["color"]
 		else:
 			var d: Dictionary = DB.def(id)
 			nm = String(d["name"])
@@ -3692,12 +3686,8 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		COMIC.rrect_outline(ci, r, 18.0, COMIC.INK, 6.0 if hov else 4.5)
 		ci.draw_rect(Rect2(r.position + Vector2(12, 11), Vector2(r.size.x - 24, 6)), _rar_color(rar), true)
 		if is_ball:
-			# 球種用實際球體：粗黑輪廓＋金屬亮面＋標籤字
-			var bp := Vector2(r.position.x + 46, r.position.y + 80)
-			var br := 21.0
-			COMIC.disc(ci, bp, br, bcol, 3.0)
-			ci.draw_circle(bp + Vector2(-br * 0.34, -br * 0.36), br * 0.28, Color(1, 1, 1, 0.85))
-			COMIC.ctext(ci, font, bp.x, bp.y + 6, String(BDB.def(id)["tag"]), 13, COMIC.INK, 0.0)
+			# 球種用實際的小豬彈珠（同盤面上的畫法）
+			PIG.draw_pig(ci, Vector2(r.position.x + 46, r.position.y + 80), 21.0, id)
 		else:
 			_draw_icon(ci, id, Vector2(r.position.x + 46, r.position.y + 80), 1.35)
 		var fs := 19
@@ -4058,7 +4048,6 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 		var nm := ""
 		var desc := ""
 		var sub2 := ""
-		var ucol: Color = COMIC.SILVER
 		ci.draw_rect(Rect2(r.position + Vector2(5, 6), r.size), Color(0.03, 0.02, 0.05, 0.32), true)
 		COMIC.rrect(ci, r, 14.0, C_WHITE)
 		COMIC.rrect_outline(ci, r, 14.0, COMIC.INK, 3.5)
@@ -4066,7 +4055,6 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 			var d: Dictionary = DB.def(id)
 			nm = String(d["name"])
 			desc = String(d["desc"])
-			ucol = d["color"]
 			sub2 = "%s・%s" % [String(DB.region_info(DB.region_of(String(id)))["short"]), String(d.get("cat", "零件"))]
 			ci.draw_rect(Rect2(r.position + Vector2(9, 8), Vector2(r.size.x - 18, 4)),
 				_rar_color(String(d.get("rarity", "common"))), true)
@@ -4074,7 +4062,6 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 			var bd: Dictionary = BDB.def(id)
 			nm = String(bd["name"])
 			desc = String(bd["desc"])
-			ucol = bd["color"]
 			sub2 = "球種・%s" % ("基本珠" if id == BDB.BASIC else "特殊")
 			ci.draw_rect(Rect2(r.position + Vector2(9, 8), Vector2(r.size.x - 18, 4)),
 				COMIC.SKY if id == BDB.BASIC else COMIC.RED, true)
@@ -4082,10 +4069,9 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 		if codex_tab == 0:
 			_draw_icon(ci, id, ip, 1.0)
 		else:
-			ip = Vector2(r.position.x + 38, r.position.y + 52)
-			COMIC.disc(ci, ip, 28.0, ucol, 3.0)
-			ci.draw_circle(ip + Vector2(-9, -10), 9.0, Color(1, 1, 1, 0.85))
-			COMIC.ctext(ci, font, ip.x, ip.y + 8, String(BDB.def(id)["tag"]), 15, COMIC.INK, 0.0)
+			# 小豬的耳朵與道具會超出圓身約 1.4 倍半徑，縮小一點避免壓到名稱
+			ip = Vector2(r.position.x + 36, r.position.y + 60)
+			PIG.draw_pig(ci, ip, 20.0, String(id))
 		var tx := r.position.x + 54.0
 		var tfs := 14
 		if codex_tab == 1:
