@@ -71,11 +71,23 @@ func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) 
 	return true
 
 
-# 這隻動物能不能放在 (cx, cy)：同一本體 layer 的格子要空，佔格的列也要完全落在牠的區域（空／陸／海）裡
+# 這隻動物能不能放在 (cx, cy)：同一本體 layer 的格子要空，佔格的列也要完全落在牠的區域（空／陸／海）裡。
+# v4.54：實體（L_MID）動物不能蓋在園方鐵樁上（鐵樁不能被取代）；光環與穿過型不碰撞，仍可疊在鐵樁上下。
 func can_place(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1) -> bool:
 	if not DB.region_fits(id, cy, h):
 		return false
+	if DB.layer_of(id) == DB.L_MID and seed_in(cx, cy, w, h):
+		return false
 	return cells_free(DB.layer_of(id), cx, cy, w, h, ignore)
+
+
+# 這塊格子範圍裡有沒有還沒被撞碎的園方鐵樁
+func seed_in(cx: int, cy: int, w: int, h: int) -> bool:
+	var area := G.cell_rect(cx, cy, w, h)
+	for p in parts:
+		if alive(p) and bool(p.get("seed", false)) and _overlap(raw_rect_of(p), area):
+			return true
+	return false
 
 
 func rect_of(p: Dictionary) -> Rect2:
@@ -118,7 +130,7 @@ func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
 
 
 func place_seed(id: String, cx: int, cy: int) -> int:
-	# 起始釘子：不佔格線，玩家把零件蓋上去就會把它取代掉。
+	# 起始釘子（園方鐵樁）：不佔格線，但 v4.54 起實體動物不能蓋上去（見 can_place），只能撞碎它。
 	# 它是「可破壞的釘子」，一般球削 1 點、刀珠削 2 點，耐久歸零就碎掉。
 	var d: Dictionary = DB.def(id)
 	var idx := parts.size()

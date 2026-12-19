@@ -892,3 +892,15 @@ python tests/make_font.py
 - `sim5`（三派各 3 關，bot 不會送牌）：群獸流 641／745／848、繁殖流 638／593／769、王者流 758／712／1030，三派 3 關全過。
 - 截圖：`tests/sell_shot.tscn` → `shots/v4_52_shop_sell_btn.png`、`v4_52_sell_panel.png`、`v4_52_sell_after.png`、
   `v4_52_sell_broke.png`、`v4_52_sell_min.png`、`v4_52_sell_many.png`（全部夥伴各 1 張，6 欄）。字型已重產。
+
+## v4.54 鐵樁不能被夥伴取代、送走夥伴沒有下限
+（2026-12-19，使用者規則調整；v4.53 編號保留給派遣點）
+- **夥伴不能蓋在園方鐵樁上**：`board.can_place()` 對實體（`L_MID`）動物多檢查 `seed_in()`，佔格碰到還沒撞碎的鐵樁就不能放（拖曳預覽變紅）。
+  光環（老鷹、貓頭鷹）與穿過型（雁群、蝸牛、沙丁魚、企鵝、終點站）不碰撞，仍可疊在鐵樁上下。鐵樁只能靠小豬撞碎（耐久 4），碎了那格才能放。
+  `place()`／`move_to()` 裡的 `_clear_seeds_at()` 保留當保險。點鐵樁的提示改成「園方鐵樁釘死了，拔不動也蓋不掉——讓小豬把它撞碎吧」，鐵樁說明同步改寫。
+- **送走夥伴沒有下限**：`SELL_MIN_DECK = 0`，牌組可以送到一張不剩；空了之後送走按鈕顯示「牌組已經空了，沒有夥伴可送」，阿撿說「都送光啦，機台上只剩小豬自己囉。」
+  空牌組時每顆球手牌是空的，照樣能開局、發射（`deck.draw()` 本來就處理空牌庫）。
+- 測試：`move_test` 的 `stone_replace` 改成「蓋不上去、撞碎後可以放」（466/466 OK）；`sell_test` 的下限檢查改成送到全空＋空牌組開局發射（`EMPTY`／`EMPTY_PLAY`／`EMPTY_LAUNCH`），全部 OK。
+  其他回歸：`consume_test` CHECK1..6、`ball_type_test`、`catch_test`、`verb_test`、`animal_region_test`、`part_fix_test`、`ui_fix_test` 6/6、`ui_ux_test` 12/12 全 OK。
+- `sim5`（三派各 6 關，未調數值）：群獸流 559／677／848／1096／887，第 6 關 236／883 OVER；
+  繁殖流 661／667／769／877／896，第 6 關 249／883 OVER；王者流 758／583／1030／706，第 5 關 456／694 OVER。

@@ -41,7 +41,7 @@ const SHOP_REROLL_COST := 20
 # 送走夥伴（v4.52）：付手續費請阿撿把夥伴送回原本園區，永久移出牌組；同一次進店越送越貴
 const SELL_BASE := 20          # 本次進店第 1 張的手續費
 const SELL_STEP := 20          # 每多送 1 張加價（線性：20、40、60…）
-const SELL_MIN_DECK := DRAW_PER_BALL   # 牌組至少留這麼多張（一回合抽得滿）
+const SELL_MIN_DECK := 0   # v4.54：沒有下限，可以把牌組送到一張不剩（只剩小豬自己衝）
 
 # 平塗粗框（依設計提案）：墨紫黑外框、桃紅機台、冷光青只給可按的東西、深紫盤面
 const C_BG := Color("#1d1834")
@@ -237,7 +237,7 @@ const RACC_BUY := "成交。牠今晚就去機台值班。"
 const RACC_SELL_OPEN := "想讓哪隻回老家休息？挑一隻，我幫你送。"
 const RACC_SELL := "這隻我幫你送回老家，手續費 %d。"
 const RACC_SELL_BROKE := "送牠回家的車錢還差 %d，我總不能用走的吧。"
-const RACC_SELL_MIN := "再送下去就沒人上機台啦，至少留 %d 隻。"
+const RACC_SELL_MIN := "都送光啦，機台上只剩小豬自己囉。"
 const INTRO_TIME := 2.6        # 關卡開場卡停留秒數（點一下或按鍵會提早淡出）
 const INTRO_TIME_BOSS := 3.2
 const INTRO_FADE := 0.35
@@ -947,7 +947,7 @@ func _reroll_shop() -> void:
 # =====================================================================
 # 送走夥伴（v4.52）：付手續費請阿撿把夥伴送回原本園區，永久移出牌組（精簡牌組用）
 #   牌組＝牌庫＋棄牌區＋機台上的圖紙（進店時手牌已歸棄牌區）
-#   手續費＝SELL_BASE + SELL_STEP × 本次進店已送張數；牌組至少留 SELL_MIN_DECK 張
+#   手續費＝SELL_BASE + SELL_STEP × 本次進店已送張數；沒有下限，牌組可以送到空
 # =====================================================================
 func _sell_price() -> int:
 	return SELL_BASE + SELL_STEP * sell_count
@@ -1023,8 +1023,8 @@ func _toggle_sell() -> void:
 	if sell_open:
 		var why := _sell_block()
 		if why == "min":
-			shop_note = "牌組只剩 %d 張，不能再送（至少留 %d 張）" % [_deck_size(), SELL_MIN_DECK]
-			_racc_say(RACC_SELL_MIN % SELL_MIN_DECK)
+			shop_note = "牌組已經空了，沒有夥伴可送"
+			_racc_say(RACC_SELL_MIN)
 		else:
 			shop_note = "點一隻夥伴送回老家　本次手續費 %d 代幣" % _sell_price()
 			_racc_say(RACC_SELL_OPEN)
@@ -1042,9 +1042,9 @@ func _sell_card(id: String) -> bool:
 	var price := _sell_price()
 	var why := _sell_block()
 	if why == "min":
-		shop_note = "牌組只剩 %d 張，不能再送（至少留 %d 張）" % [_deck_size(), SELL_MIN_DECK]
+		shop_note = "牌組已經空了，沒有夥伴可送"
 		shop_note_t = 1.8
-		_racc_say(RACC_SELL_MIN % SELL_MIN_DECK)
+		_racc_say(RACC_SELL_MIN)
 		message = shop_note
 		message_t = 1.8
 		queue_redraw()
@@ -2056,10 +2056,10 @@ func _on_press(pos: Vector2) -> void:
 	if under_animal:
 		_begin_move(under, pos)
 	elif under >= 0:
-		# 園方鐵樁：不能拖、不能轉、不能收；給明確回饋（動物仍可直接蓋上去取代它）
+		# 園方鐵樁：不能拖、不能轉、不能收，也不能被夥伴蓋掉（v4.54）；給明確回饋
 		_add_float(board.center_of(board.parts[under]) + Vector2(0, -18), "鐵樁拔不動", Color("#a9b8cd"), 15)
 		_add_fx(board.center_of(board.parts[under]), Vector2.ZERO, 0.3, Color("#a9b8cd"), 18.0, "ring")
-		message = "園方鐵樁釘死了，拔不動——把夥伴直接蓋上去就能取代它"
+		message = "園方鐵樁釘死了，拔不動也蓋不掉——讓小豬把它撞碎吧"
 		message_t = 1.8
 		queue_redraw()
 
@@ -4539,10 +4539,10 @@ func _draw_sell_panel(ci: CanvasItem, font: Font) -> void:
 	var why := _sell_block()
 	var n_deck := _deck_size()
 	var price := _sell_price()
-	var info := "本次手續費 %d 代幣　牌組 %d 張（至少留 %d 張）" % [price, n_deck, SELL_MIN_DECK]
+	var info := "本次手續費 %d 代幣　牌組 %d 張" % [price, n_deck]
 	var info_c := C_SLATE
 	if why == "min":
-		info = "牌組只剩 %d 張，已到下限，不能再送" % n_deck
+		info = "牌組已經空了，沒有夥伴可送"
 		info_c = COMIC.RED
 	elif why == "broke":
 		info = "手續費 %d 代幣，還差 %d" % [price, price - coin_total]

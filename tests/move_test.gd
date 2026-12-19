@@ -8,7 +8,7 @@ extends Node
 #   stone_over_bottom      壓著鐵樁的下層穿越帶／洞口仍搬得動，鐵樁留在原地
 #   stone_locked           點／拖鐵樁：不會進入搬動、位置不變、有「拔不動」提示
 #   stone_rotate           按著鐵樁按 Q／E／R 也轉不動
-#   stone_replace          動物仍然可以直接蓋上鐵樁取代它（v4.39 行為保留）
+#   stone_replace          v4.54 起實體動物不能蓋上鐵樁；鐵樁撞碎後那格就能放
 #   tray_drag              球種托盤底下的海洋夥伴：按住拖走搬得動；輕點仍只看說明
 #   rot_invalid_drop       搬動中轉角度、放到不合法位置 → 夥伴放回原位，不會消失
 #   stale_release          放開事件遺失、直接按下一隻 → 上一隻放回原位
@@ -243,10 +243,10 @@ func _stone_replace() -> void:
 		if String(d.get("region", "")) == "land" and int(d["layer"]) == DB.L_MID:
 			id = String(k)
 			break
-	var ok: bool = _fits(id, 10, 16, 0)
-	if ok:
-		board.place(id, 10, 16, 0)
-	_check("stone_replace", ok and not board.alive(board.parts[st]), id)
+	var blocked: bool = not _fits(id, 10, 16, 0)
+	board.damage_peg(st, 99)
+	var ok_after: bool = _fits(id, 10, 16, 0)
+	_check("stone_replace", blocked and ok_after and not board.alive(board.parts[st]), id)
 
 
 func _tray_drag() -> void:

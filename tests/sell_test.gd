@@ -4,7 +4,7 @@ extends Node
 #   1. 手續費 20 → 40 → 60（同一次進店線性加價）
 #   2. 離店／下次進店重新從 20 起算
 #   3. 代幣不夠不能送，代幣與牌組都不變
-#   4. 牌組到下限（SELL_MIN_DECK）不能再送
+#   4. v4.54 沒有下限：可以送到牌組全空；空了之後不能再送，空牌組照樣能開局、發射
 #   5. 送走後牌庫＋棄牌＋機台圖紙一致，沒有幽靈卡；送走機台上的圖紙，進新關不會回收
 #   6. consume_test 的不變式：牌組總張數守恆、放上機台的唯一件不會複製
 
@@ -51,20 +51,27 @@ func _ready() -> void:
 	_check("BROKE", not ok and game.coin_total == 15 and game._deck_size() == before
 		and game.shop_note.contains("差 5") and game._sell_block() == "broke")
 
-	# --- 4. 下限 ---
-	game.coin_total = 999
+	# --- 4. 沒有下限：送到全空 ---
+	game.coin_total = 99999
 	var guard := 0
-	while game._deck_size() > game.SELL_MIN_DECK and guard < 20:
+	while game._deck_size() > 0 and guard < 40:
 		var ids: Array = game._sell_ids()
 		game._sell_card(String(ids[0]))
 		guard += 1
-	var at_min: int = game._deck_size()
-	var coins_min: int = game.coin_total
-	var ids2: Array = game._sell_ids()
-	var ok2: bool = game._sell_card(String(ids2[0]))
-	print("  min deck=%d note=%s" % [at_min, game.shop_note])
-	_check("MIN", at_min == game.SELL_MIN_DECK and not ok2 and game.coin_total == coins_min
-		and game._sell_block() == "min" and _total() == game.SELL_MIN_DECK)
+	var coins_empty: int = game.coin_total
+	var ok2: bool = game._sell_card("sparrow")
+	print("  empty deck=%d note=%s" % [game._deck_size(), game.shop_note])
+	_check("EMPTY", game._deck_size() == 0 and _total() == 0 and game._sell_ids().is_empty()
+		and not ok2 and game.coin_total == coins_empty and game._sell_block() == "min")
+	# 空牌組照樣能進下一關、開球、發射（手牌是空的，沒有崩潰）
+	game._leave_shop()
+	await get_tree().process_frame
+	_check("EMPTY_PLAY hand=%d state=%s" % [game.hand.size(), game.state],
+		game.hand.is_empty() and game.state == "build")
+	game._launch(0.6)
+	for k in 30:
+		await get_tree().physics_frame
+	_check("EMPTY_LAUNCH state=%s" % game.state, game.state != "build" or game.ball_index > 0)
 
 	# --- 5. 送走機台上的圖紙：進新關不回收、不會變幽靈 ---
 	game.start_run("split")   # 5 張：兔子 麻雀 刺蝟 海膽 啄木鳥
@@ -102,11 +109,11 @@ func _ready() -> void:
 	_check("UNIQUE rabbit=%d" % _all_count("rabbit"), _all_count("rabbit") == 1 and _all_count("sparrow") == 0 and _total() == 4)
 
 	# --- 7. UI：按鈕不重疊、清單格子在面板內（牌組已在下限：格子 hover 停用） ---
-	game.coin_total = 999
+	game.coin_total = 0
 	game._open_shop()
 	game._toggle_sell()
 	game._update_hover(game._sell_rect(0, game._sell_ids().size()).get_center())
-	_check("HOVER_MIN disabled", game.hover_btn == "")
+	_check("HOVER_BROKE disabled", game.hover_btn == "")
 	game.start_run("nail")
 	await get_tree().process_frame
 	game.coin_total = 999
