@@ -809,3 +809,19 @@ python tests/make_font.py
   - 群獸流：641／745／848／1100 全過（換牌庫前 3 次都是 567／699～934／663 OVER）。
   - 繁殖流：616／642／769／859 全過。
   - 王者流：669／583／1030／690 全過。
+
+## v4.49 合併整理：遊戲名稱 DIABALLLLLA！、零件說明改用故事用語、鐵樁正名
+（2026-12-19，合併 v4.42 彈珠小豬化、v4.43 故事包裝、v4.45～v4.48 零件機制之後的收尾）
+- 遊戲名稱定為 **DIABALLLLLA！**（台語「豬仔球啦！」的諧音，見 `STORY.md` 第 9 節）：封面大標（`_draw_select`）與 `project.godot` 的 `config/name`（網頁分頁標題用半形 `DIABALLLLLA!`）。副標維持「金幣動物園・機台解放陣線」。
+- 起始石頭正名：`stone` 的顯示名稱「石頭」→「園方鐵樁」、tag「石」→「樁」；id 不變。
+- 用語統一：`part_db.gd`／`ball_db.gd` 的 `desc`、零件 agent 新增的飄字與效果摘要改用 v4.43 的故事用語
+  （連擊→接力、分→聲勢、洞口→終點站、分身→援軍、零件→夥伴、金幣→代幣、石頭／起始釘→鐵樁、球→小豬）。只改文字，數值不動。
+- 字型重產（`tests/make_font.py`），確認 `DIABL！樁` 等字都在子集內。
+- 回歸：`consume_test` CHECK1..6 OK、`ball_type_test` RESULT OK（指紋不變）、`catch_test` 15 項 OK、`verb_test` 24 項 OK、
+  `animal_region_test`／`part_fix_test` ALL OK、`ui_fix_test` 6/6、`ui_ux_test` 12/12。
+- `sim5`（三派各 6 關，不可重現）：
+  群獸流 641／698／848／881／887 過 5 關，第 6 關 236／883 OVER；
+  繁殖流 638／614／769／877／753 過 5 關，第 6 關 249／883 OVER；
+  王者流 758／1999／1030／725／920 過 5 關，第 6 關 225／883 OVER。
+  三派都在第 6 關（魔王）只打 3 顆球就結束，待查是否為「宵禁」限制造成的難度斷層。
+- 截圖：`shots/v4_49_select.png`（封面）、`v4_49_build.png`、`v4_49_codex.png`、`v4_49_shop.png`、`v4_49_boss_l9.png`。

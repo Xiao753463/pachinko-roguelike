@@ -1438,7 +1438,7 @@ func on_throw(ball: RigidBody2D, h: Dictionary) -> void:
 	_add_sfx(ball.position + Vector2(0, -G.BALL_R * 1.6), String(h.get("word", "丟！")), COMIC.YEL, 22)
 	_add_fx(ball.position, -v * 0.12, 0.22, COMIC.CREAM, 46.0, "speed")
 	if int(h.get("combo", 0)) > 0:
-		_add_float(ball.position + Vector2(0, -20), "連擊 +%d" % int(h["combo"]), Color("#ff8fb1"), 13)
+		_add_float(ball.position + Vector2(0, -20), "接力 +%d" % int(h["combo"]), Color("#ff8fb1"), 13)
 	_add_shake(SHAKE_HIT * 0.5)
 
 
@@ -1484,7 +1484,7 @@ func on_guide_end(ball: RigidBody2D, gain: float) -> void:
 func on_roar(ball: RigidBody2D, p: Dictionary, n: int) -> void:
 	var ctr: Vector2 = board.center_of(p)
 	_add_sfx(ctr + Vector2(0, -36), "吼！", COMIC.YEL, 28)
-	_add_float(ctr + Vector2(0, -60), "全體連擊 +%d" % n, Color("#ff8fb1"), 14)
+	_add_float(ctr + Vector2(0, -60), "全體接力 +%d" % n, Color("#ff8fb1"), 14)
 	_add_fx(ctr, Vector2.ZERO, 0.5, C_WARM, 60.0, "ring")
 	_add_shake(SHAKE_BIG * 0.8)
 
@@ -3531,7 +3531,7 @@ func _effect_summary(d: Dictionary) -> String:
 		"portal":
 			parts.append("傳送到另一隻")
 		"leap":
-			parts.append("把球往上拋")
+			parts.append("把小豬往上拋")
 		"catch":
 			parts.append(_catch_summary(d))
 		"echo":
@@ -3548,13 +3548,13 @@ func _effect_summary(d: Dictionary) -> String:
 		"slide":
 			parts.append("轉成滑行方向・速度不變")
 		"roar":
-			parts.append("吼叫：場上每顆小豬連擊 +%d" % int(d.get("roar", 2)))
+			parts.append("吼叫：場上每隻小豬接力 +%d" % int(d.get("roar", 2)))
 		"flock":
-			parts.append("每多一隻同種 +%d 分（最多 8 隻）" % int(d.get("flock_step", 2.0)))
+			parts.append("每多一隻同種 +%d 聲勢（最多 8 隻）" % int(d.get("flock_step", 2.0)))
 		"thorn":
 			parts.append("帶刺 %d 次・撞碎鐵樁 +%d" % [int(d.get("thorn_n", 3)), int(d.get("thorn_bonus", 30.0))])
 		"grow":
-			parts.append("每被撞 +%d 分（最多 ×3）" % int(d.get("grow_step", 2.0)))
+			parts.append("每被撞 +%d 聲勢（最多 ×3）" % int(d.get("grow_step", 2.0)))
 		"swing":
 			parts.append("擺動掃球")
 		"wheel":
@@ -3593,7 +3593,7 @@ func _catch_summary(d: Dictionary) -> String:
 			aim = "朝面向丟"
 	var s := "接住 %.2f 秒→%s %d" % [float(d.get("hold", 0.25)), aim, int(d.get("throw", 650.0))]
 	if int(d.get("throw_combo", 0)) > 0:
-		s += "・丟出連擊 +%d" % int(d["throw_combo"])
+		s += "・丟出接力 +%d" % int(d["throw_combo"])
 	return s
 
 
@@ -3640,7 +3640,7 @@ func _shape_name(shape: String, d: Dictionary) -> String:
 			return "多邊形"
 		"arc":
 			return "圓弧板"
-	return "零件"
+	return "夥伴"
 
 
 func _draw_ghost(ci: CanvasItem, font: Font) -> void:
@@ -4012,7 +4012,8 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	for cpos2 in [Vector2(682, 470), Vector2(692, 546), Vector2(668, 860), Vector2(680, 930)]:
 		_ci_crystal(ci, cpos2, 26.0, 15.0, COMIC.SKY)
 	# 大標：霧白字＋墨紫黑粗描邊
-	COMIC.ctext(ci, font, 360, 118, "彈珠台", 62, C_WHITE, 4.0)
+	# 遊戲名稱：台語「豬仔球啦！」的諧音（STORY.md 第 9 節）
+	COMIC.ctext(ci, font, 360, 118, "DIABALLLLLA！", 58, C_WHITE, 4.0)
 	COMIC.ctext(ci, font, 360, 172, "ROGUELIKE", 26, C_INK, 0.0)
 	var pill := Rect2(214, 140, 292, 44)
 	COMIC.rrect(ci, Rect2(pill.position + Vector2(0, 6), pill.size), 22.0, Color(0.03, 0.02, 0.06, 0.55))
