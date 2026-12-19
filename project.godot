@@ -18,6 +18,10 @@ config/name="DIABALLLLLA!"
 run/main_scene="res://Game.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
+[autoload]
+
+_mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
+
 [display]
 
 window/size/viewport_width=720
@@ -25,6 +29,10 @@ window/size/viewport_height=1280
 window/size/window_width_override=810
 window/size/window_height_override=1440
 window/stretch/mode="canvas_items"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")
 
 [physics]
 
@@ -34,4 +42,3 @@ common/physics_ticks_per_second=120
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-
