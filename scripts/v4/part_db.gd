@@ -53,6 +53,7 @@ const CAT_AUX := "輔助裝置"
 const CAT_POCKET := "洞口裝置"
 const CAT_FIELD := "經過效果"
 const CAT_RELAY := "接力動物"
+const CAT_HAZARD := "園方設施"
 
 const PARTS := {
 	# ================= 空：鳥類與飛行動物（第 0..9 列） =================
@@ -393,7 +394,80 @@ const PARTS := {
 		"desc": "園方釘進機台的鐵樁：每關開局撒在盤面，會被撞碎（耐久 4），拔不動，夥伴也不能蓋在上面，只能靠小豬撞碎。",
 		"lore": "不是動物，是園方釘進機台的鐵樁。撞倒它，那格就還給動物",
 	},
+
+	# ================= 園方設施（v4.59）：wild＋hazard，每關由 game._seed_hazards() 用關卡種子撒放 =================
+	# 共通欄位：hazard＝園方設施（玩家拔不動、夥伴不能蓋同一層）；hp＝耐久（撞壞給 break_pts 聲勢＋break_coins 代幣）；
+	# 效果動詞（ball_mgr 依 eff 分派，每個設施對每隻小豬只觸發一次）：
+	#   drain  撞到：這隻小豬聲勢 -drain_pts（不低於 0）、接力 -drain_combo（不低於 0）
+	#   damp   撞到：速度 ×damp_mul（反彈係數本身就很低）
+	#   watch  光環（半徑 aura_r 設計格）：小豬進入範圍，倍率 ×watch_mul（最低 ×0.5）；機身是 1×1 實體
+	#   glue   穿過：速度 ×glue_mul，接力歸零
+	#   fan    穿過：往上吹 fan_t 秒（重力被抵消再多推一點 fan_lift），再加一股往上的 fan_push
+	#   seal   底部終點站格子：這格倍率變 0、落在這格算沒進站；終點站動物蓋上去可以恢復
+	"fence": {
+		"name": "電擊柵欄", "tag": "柵", "cat": CAT_HAZARD, "region": "land", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 10.0, "r": 0.0, "bounce": 0.6, "pts": 0, "combo": 0, "eff": "drain", "p": 1.0,
+		"drain_pts": 30.0, "drain_combo": 2, "hp": 3, "break_pts": 40.0, "break_coins": 8, "unlock": 3, "weight": 3,
+		"rots": [0, 30, 150],
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "園方裝的電擊柵欄：小豬撞到會被電一下，這隻小豬聲勢 -30（不低於 0）、接力 -2，照常反彈。撞 3 下就拆掉了。",
+		"lore": "園方的第二招。電是從電鰻那邊偷接的，牠很不爽",
+	},
+	"pad": {
+		"name": "吸震墊", "tag": "墊", "cat": CAT_HAZARD, "region": "any", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 11.0, "r": 0.0, "bounce": 0.1, "pts": 0, "combo": 0, "eff": "damp", "p": 1.0,
+		"damp_mul": 0.45, "hp": 4, "break_pts": 30.0, "break_coins": 6, "unlock": 5, "weight": 1,
+		"rots": [30, 150],   # 一律斜放：反彈 0.1 的平墊會讓小豬停在上面
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#b81d30"),
+		"desc": "軟趴趴的吸震墊：小豬撞上去幾乎彈不起來（反彈 0.1），速度剩 45%。撞 4 下就拆掉了。",
+		"lore": "園方說這是「安全緩衝」，其實只是不想讓小豬彈太高",
+	},
+	"camera": {
+		"name": "監視器", "tag": "監", "cat": CAT_HAZARD, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 15.0, "bounce": 0.55, "pts": 0, "combo": 0, "eff": "watch", "p": 1.0,
+		"watch_mul": 0.85, "aura_r": 1.5, "hp": 2, "break_pts": 60.0, "break_coins": 12, "unlock": 7, "weight": 2,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "園方的監視器：小豬穿過紅色監視範圍會被拍到，這隻小豬倍率 ×0.85（最低 ×0.5）。撞中間的機身 2 下就拆掉了。",
+		"lore": "保全主任「哨子」最愛盯著它看。拆掉它，他就什麼都看不到了",
+	},
+	"glue": {
+		"name": "黏鼠板", "tag": "黏", "cat": CAT_HAZARD, "region": "land", "layer": 0, "w": 3, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "glue", "p": 1.0,
+		"glue_mul": 0.5, "unlock": 8, "weight": 2,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#f2c94c"),
+		"desc": "黏答答的黏鼠板（穿過型）：小豬穿過時速度剩一半，而且接力歸零。拆不掉，只能繞開。",
+		"lore": "本來是抓老鼠用的，老鼠們早就加入陣線了",
+	},
+	"fan": {
+		"name": "逆風扇", "tag": "扇", "cat": CAT_HAZARD, "region": "any", "layer": 0, "w": 2, "h": 2, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "fan", "p": 1.0,
+		"fan_t": 0.6, "fan_lift": 1.3, "fan_push": 160.0, "unlock": 7, "weight": 2,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "往上吹的逆風扇（穿過型）：小豬穿過時被往上吹 0.6 秒，打亂球路、浪費時間，不扣聲勢。拆不掉。",
+		"lore": "園長辦公室的冷氣都是用這種扇子吹的",
+	},
+	"seal": {
+		"name": "終點站封條", "tag": "封", "cat": CAT_HAZARD, "region": "any", "layer": 0, "w": 1, "h": 1, "shape": "seal",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "seal", "p": 1.0,
+		"unlock": 6, "boss_only": true,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "園方在底部終點站貼的封條：落在這格算沒進站（0 聲勢）。把終點站動物（蛤蜊、鯨魚……）蓋上去就能恢復這格。只在園方反撲關出現。",
+		"lore": "「本站暫停服務。」——園方",
+	},
 }
+
+# 園方設施（v4.59）：會撒在盤面上的種類（封條另外處理，只貼在魔王關的底部格子）
+const HAZARD_FIELD_IDS := ["fence", "pad", "camera", "glue", "fan"]
+
+
+static func is_hazard(id: String) -> bool:
+	return bool(def(id).get("hazard", false))
 
 
 # ===== 起始流派（三套起始牌庫；每套都有空／陸／海各一隻便宜碰撞件） =====

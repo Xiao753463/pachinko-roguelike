@@ -16,6 +16,7 @@ const BDB = preload("res://scripts/v4/ball_db.gd")
 const COMIC = preload("res://scripts/v4/comic.gd")
 const ART = preload("res://scripts/v4/animal_art.gd")
 const PIG = preload("res://scripts/v4/pig_art.gd")
+const HAZ = preload("res://scripts/v4/hazard_art.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -29,8 +30,16 @@ const LEVELS := 9
 const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3／6／9）
 # v4.55：一般關卡目標提高（550 → 620）；魔王倍率同步下修，魔王關的絕對目標維持 v4.54 的數字
 const BOSS_TARGET_MUL := 1.065   # 魔王關目標分數倍率（620×1.065 ≈ 舊版 550×1.20）
-const TARGET_BASE := 620.0
-const TARGET_GROW := 1.10   # v4.56：1.06 → 1.10，後段關卡逼玩家去補給站買高級夥伴
+const TARGET_BASE := 700.0   # v4.59：620 → 700（起始調高）
+const TARGET_GROW := 1.075   # v4.59：1.10 → 1.075（園方設施接手後段的難度成長）
+# 園方設施（v4.59）：第 N 關撒幾個（第 1 關在索引 0），種類依 part_db 的 unlock 關卡解鎖、weight 加權抽
+const HAZARD_COUNT := [0, 0, 1, 1, 2, 2, 2, 3, 3]
+const HAZARD_SEED_BASE := 7700
+const HAZARD_SEED_STEP := 19
+const HAZARD_GAP := 2            # 設施彼此至少隔幾個設計格
+const HAZARD_BOSS_EXTRA := 2     # 魔王限制「加裝設施」多撒幾個
+const SEAL_SEED_BASE := 6600
+const SEAL_SEED_STEP := 23
 # 底部終點站的格子倍率（v4.56）：每關用關卡種子打亂排列；終點站動物蓋住的格子改用動物效果
 # v4.56 收斂：×0.5～×2（平均 ×1.075），運氣成分降低
 const SLOT_MULS := [0.5, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.5, 1.5, 2.0]
@@ -139,6 +148,10 @@ var ban_rects: Array = []        # 禁放區（以格子座標存 Rect2）
 var balls_max := BALLS_PER_LEVEL # 本關球數（魔王關可能減球）
 var score_tax := 1.0             # 本關得分稅（魔王關可能打折）
 var peg_extra := 0               # 魔王關「釘子密林」額外釘子
+var hazard_extra := 0            # 魔王關「加裝設施」額外設施（v4.59）
+var seal_count := 0              # 魔王關「終點站封條」封幾格（v4.59）
+var hazard_new: Array = []       # 本關第一次出現的園方設施 id（開場卡顯示「園方新設施」）
+var hover_seal := -1             # 游標停在哪一格被封住的終點站上（說明視窗用）
 
 
 # =====================================================================
@@ -151,6 +164,8 @@ func _roll_boss() -> void:
 	balls_max = BALLS_PER_LEVEL
 	score_tax = 1.0
 	peg_extra = 0
+	hazard_extra = 0
+	seal_count = 0
 	if not boss:
 		return
 	var rng := RandomNumberGenerator.new()
@@ -158,6 +173,9 @@ func _roll_boss() -> void:
 	# 第 3 關 1 個、第 6 關 2 個、第 9 關 3 個限制（最後一關再加釘子密林）
 	var n: int = clampi(level / BOSS_EVERY, 1, 3)
 	var pool: Array = ["ban", "fewballs", "tax"]
+	# v4.59：第 6 關起多一種可能的手段「加裝設施」（第 3 關照舊，抽到的限制不變）
+	if level >= 2 * BOSS_EVERY:
+		pool.append("hazards")
 	for i in range(pool.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
 		var tmp = pool[i]
@@ -181,6 +199,14 @@ func _roll_boss() -> void:
 			"pegs":
 				peg_extra = 8
 				boss_mods.append({"id": id, "name": "加裝鐵樁", "desc": "園方連夜加裝鐵樁：起始鐵樁多 8 根"})
+			"hazards":
+				hazard_extra = HAZARD_BOSS_EXTRA
+				boss_mods.append({"id": id, "name": "加裝設施", "desc": "園方連夜加裝設施：本關多 %d 個園方設施" % HAZARD_BOSS_EXTRA})
+	# v4.59：終點站封條只在魔王關，第 6 關起固定出現（第 6 關封 1 格、第 9 關封 2 格）
+	if level >= int(DB.def("seal").get("unlock", 6)):
+		seal_count = 1 if level < LEVELS else 2
+		boss_mods.append({"id": "seal", "name": "終點站封條",
+			"desc": "園方貼上封條：底部 %d 格終點站暫停服務，落進去 0 聲勢" % seal_count})
 
 
 func _add_ban_zone(rng: RandomNumberGenerator) -> void:
@@ -446,8 +472,9 @@ func _start_level() -> void:
 	intro_t = intro_len
 	# 起始釘子就是「可破壞的釘子」，不再另外撒木箱路障
 	_seed_base_pegs()
-	_seed_coins()
 	_seed_slots()
+	_seed_hazards()
+	_seed_coins()
 	loadout = _roll_loadout()
 	var base_t := TARGET_BASE * pow(TARGET_GROW, float(level - 1))
 	target = roundf(base_t * (BOSS_TARGET_MUL if boss else 1.0))
@@ -516,6 +543,138 @@ func _seed_base_pegs() -> void:
 			continue
 		placed.append(Vector2i(cx, cy))
 		board.place_seed("stone", cx, cy)
+
+
+# =====================================================================
+# 園方設施（v4.59，見 HAZARDS_DESIGN.md）：每關用關卡種子撒放，同一關可重現
+# =====================================================================
+func hazard_count_for(lv: int) -> int:
+	return int(HAZARD_COUNT[clampi(lv - 1, 0, HAZARD_COUNT.size() - 1)])
+
+
+# 第 lv 關已解鎖、可以撒在盤面上的設施種類
+func hazard_pool(lv: int) -> Array:
+	var out: Array = []
+	for id in DB.HAZARD_FIELD_IDS:
+		if int(DB.def(String(id)).get("unlock", 99)) <= lv:
+			out.append(String(id))
+	return out
+
+
+func _seed_hazards() -> void:
+	hazard_new.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = HAZARD_SEED_BASE + level * HAZARD_SEED_STEP
+	var want := hazard_count_for(level) + hazard_extra
+	var pool := hazard_pool(level)
+	if want > 0 and pool.size() > 0:
+		# 這關剛解鎖的種類先各放一個，開場卡說的「園方新設施」才一定看得到
+		var queue: Array = []
+		for id in pool:
+			if int(DB.def(String(id))["unlock"]) == level:
+				queue.append(id)
+		while queue.size() < want:
+			queue.append(_pick_hazard(rng, pool))
+		queue = queue.slice(0, want)
+		var rects: Array = []
+		for id in queue:
+			if _place_hazard(rng, String(id), rects) and int(DB.def(String(id))["unlock"]) == level \
+					and not hazard_new.has(id):
+				hazard_new.append(id)
+	# 終點站封條：挑倍率 ×1 以上的格子封住（封 ×0.5 的爛格子等於沒封）
+	board.slot_seals.clear()
+	if seal_count > 0:
+		var srng := RandomNumberGenerator.new()
+		srng.seed = SEAL_SEED_BASE + level * SEAL_SEED_STEP
+		var cand: Array = []
+		for i in G.LAND_CELLS:
+			if i >= board.slot_muls.size() or float(board.slot_muls[i]) >= 0.99:
+				cand.append(i)
+		for i in range(cand.size() - 1, 0, -1):
+			var j := srng.randi_range(0, i)
+			var tmp = cand[i]
+			cand[i] = cand[j]
+			cand[j] = tmp
+		for k in mini(seal_count, cand.size()):
+			board.slot_seals[int(cand[k])] = true
+		if int(DB.def("seal").get("unlock", 6)) == level:
+			hazard_new.append("seal")
+	if debug:
+		print("HAZARDS L%d %s seals=%s new=%s" % [level, str(hazard_ids()), str(board.slot_seals.keys()), str(hazard_new)])
+
+
+func _pick_hazard(rng: RandomNumberGenerator, pool: Array) -> String:
+	var total := 0
+	for id in pool:
+		total += int(DB.def(String(id)).get("weight", 1))
+	var roll := rng.randi_range(1, maxi(1, total))
+	for id in pool:
+		roll -= int(DB.def(String(id)).get("weight", 1))
+		if roll <= 0:
+			return String(id)
+	return String(pool[0])
+
+
+# 撒一個設施：遵守區域、避開鐵樁／發射弧／發射口正下方／禁放區，彼此至少隔 HAZARD_GAP 個設計格
+func _place_hazard(rng: RandomNumberGenerator, id: String, rects: Array) -> bool:
+	var d: Dictionary = DB.def(id)
+	var rr := DB.region_rows(id)
+	var r_lo := maxi(rr.x, 2 * G.GS)
+	var r_hi := mini(rr.y, G.ROWS - 4 * G.GS)
+	var rots: Array = d.get("rots", [0])
+	var gap := HAZARD_GAP * G.GS
+	# 發射口正下方 3 欄（設計格）：第一隻小豬一出來會經過的地方
+	var launch := Rect2i(G.COLS - G.ARC_BLOCK_COLS - 3 * G.GS, 0, G.ARC_BLOCK_COLS + 3 * G.GS, G.ARC_BLOCK_ROWS + 6 * G.GS)
+	for _try in 400:
+		var rot := int(rots[rng.randi_range(0, rots.size() - 1)])
+		var fp: Vector2i = board.foot(id, rot)
+		if r_hi - fp.y < r_lo:
+			return false
+		var cx := rng.randi_range(0, G.COLS - fp.x)
+		var cy := rng.randi_range(r_lo, r_hi - fp.y)
+		var cell := Rect2i(cx, cy, fp.x, fp.y)
+		if cell.intersects(launch):
+			continue
+		if not board.can_place(id, cx, cy, fp.x, fp.y):
+			continue
+		if _ban_blocked(cx, cy, fp.x, fp.y):
+			continue
+		# 鐵樁不佔格：穿過型設施也不要壓在鐵樁上（看起來像同一格兩樣東西）
+		if _stone_near(cx - 1, cy - 1, fp.x + 2, fp.y + 2):
+			continue
+		var ok := true
+		for q in rects:
+			if (q as Rect2i).grow(gap).intersects(cell):
+				ok = false
+				break
+		if not ok:
+			continue
+		rects.append(cell)
+		board.place_hazard(id, cx, cy, rot)
+		return true
+	return false
+
+
+func _stone_near(cx: int, cy: int, w: int, h: int) -> bool:
+	var area := G.cell_rect(cx, cy, w, h)
+	for p in board.parts:
+		if board.alive(p) and bool(p.get("seed", false)) and not bool(p.get("hazard", false)) \
+				and board.raw_rect_of(p).intersects(area):
+			return true
+	return false
+
+
+# 盤面上活著的設施 id（測試與除錯用）
+func hazard_ids() -> Array:
+	var out: Array = []
+	for p in board.parts:
+		if board.alive(p) and bool(p.get("hazard", false)):
+			out.append(String(p["id"]))
+	return out
+
+
+func _is_hazard(idx: int) -> bool:
+	return idx >= 0 and idx < board.parts.size() and bool(board.parts[idx].get("hazard", false))
 
 
 # 派遣點上限＝派系上限＋額外派遣點（v4.56：點數會留到下一隻小豬，但不能超過上限）
@@ -1766,6 +1925,57 @@ func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> vo
 		_add_float(ctr + Vector2(0, -10), "樁 %d" % hp, Color("#b9c4d8"), 11)
 
 
+# =====================================================================
+# 園方設施的回饋（v4.59）
+# =====================================================================
+func on_hazard_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, info: Dictionary) -> void:
+	var at: Vector2 = ball.position + Vector2(0, -22)
+	var label := String(d["name"])
+	match String(d["eff"]):
+		"drain":
+			label = "電！-%d 聲勢" % int(info.get("pts", 0.0))
+			if int(info.get("combo", 0)) > 0:
+				label += "・接力 -%d" % int(info["combo"])
+			_add_fx(ball.position, Vector2.ZERO, 0.30, HAZ.YEL, 22.0, "ring")
+			for i in 4:
+				_add_fx(ball.position, Vector2(randf_range(-70, 70), randf_range(-70, 30)), 0.2, HAZ.YEL, 3.5, "spark")
+			_add_shake(SHAKE_HIT * 0.6)
+		"damp":
+			label = "吸震！"
+		"watch":
+			label = "被拍到 ×%.2f" % float(info.get("mult", 0.85))
+			_add_fx(board.raw_center_of(p), Vector2.ZERO, 0.4, C_BOSS_RED, 40.0, "ring")
+		"glue":
+			label = "黏住！接力歸零" if int(info.get("combo", 0)) > 0 else "黏住！"
+		"fan":
+			label = "逆風！"
+	_add_float(at, label, Color("#ff6b6b"), 15)
+
+
+func on_hazard_chip(ball: RigidBody2D, ctr: Vector2, d: Dictionary, hp: int) -> void:
+	_add_fx(ctr, Vector2.ZERO, 0.20, HAZ.YEL, 11.0, "pop")
+	for i in 2:
+		_add_fx(ctr, Vector2(randf_range(-40, 40), randf_range(-40, 20)), 0.18, C_BOSS_RED, 3.0, "spark")
+	_add_shake(SHAKE_HIT * 0.25)
+	_add_float(ctr + Vector2(0, -12), "%s %d" % [String(d.get("tag", "")), hp], Color("#ffb3b3"), 11)
+
+
+# 拆掉設施：這隻小豬的聲勢獎勵已由 ball_mgr 加進 raw；這裡給代幣（走 coin_total，跟撿代幣一樣）
+func on_hazard_broken(ball: RigidBody2D, ctr: Vector2, d: Dictionary, bonus: float) -> void:
+	var coins_got := int(d.get("break_coins", 0))
+	coin_total += coins_got
+	coin_taken += coins_got
+	_add_float(ctr + Vector2(0, -16), "拆掉了！+%d" % int(bonus), C_WARM, 17)
+	if coins_got > 0:
+		_add_float(ctr + Vector2(0, 8), "+%d 代幣" % coins_got, COMIC.YEL, 15)
+	_add_fx(ctr, Vector2.ZERO, 0.5, C_BOSS_RED, 38.0, "ring")
+	_add_fx(ctr, Vector2.ZERO, 0.45, COMIC.YEL, 26.0, "ring")
+	for i in 8:
+		_add_fx(ctr, Vector2(randf_range(-100, 100), randf_range(-120, 30)), 0.45,
+			C_BOSS_RED if i % 2 == 0 else HAZ.YEL, 5.0, "spark")
+	_add_shake(SHAKE_BIG * 0.7)
+
+
 func on_web_shot(from: Vector2, to: Vector2) -> void:
 	web_shots.append({"a": from, "b": to, "t": 0.75})
 	if web_shots.size() > 2:
@@ -1805,8 +2015,12 @@ func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float)
 
 
 # 沒落進底部終點站（出界、逾時、卡住）：這隻小豬 0 聲勢（v4.50）
-func on_ball_missed(pos: Vector2, _reason: String) -> void:
+func on_ball_missed(pos: Vector2, reason: String) -> void:
 	var at := Vector2(clampf(pos.x, G.FX0 + 60.0, G.FX1 - 60.0), clampf(pos.y, 200.0, G.LAND_Y - 40.0))
+	if reason == balls.SETTLE_SEALED:
+		_add_float(at, "封條！沒進站  0", C_BOSS_RED, 17)
+		_add_fx(Vector2(pos.x, G.LAND_Y + 18.0), Vector2.ZERO, 0.45, C_BOSS_RED, 30.0, "ring")
+		return
 	_add_float(at, "沒進終點站  0", COMIC.RED, 17)
 
 
@@ -1932,11 +2146,16 @@ func _update_hover(pos: Vector2) -> void:
 	var hp := -1
 	var hc := -1
 	var hb := -1
+	var hsl := -1
 	if state == "build":
 		if drag_idx < 0 and move_idx < 0:
 			hp = _part_at(pos)
 			if hp < 0:
 				hc = _hand_at(pos)
+			# 被封條封住的終點站格子也有說明（v4.59）
+			if hp < 0 and hc < 0 and pos.y >= G.LAND_Y and pos.y <= G.LAND_Y + G.LAND_H \
+					and pos.x >= G.FX0 and pos.x <= G.FX1 and board.slot_sealed(pos.x):
+				hsl = board.slot_index(pos.x)
 	if state != "select" and state != "prologue" and pos.y >= 836.0 and pos.y <= 890.0:
 		for i in range(ball_index, balls_max):
 			if _ball_dot_pos(i).distance_to(pos) <= 24.0:
@@ -1954,7 +2173,9 @@ func _update_hover(pos: Vector2) -> void:
 		var si := int(hbtn.substr(5))
 		if String(shop_items[si]["kind"]) == "part":
 			hs = si
-	if hp != hover_idx or hc != hover_card or hb != hover_ball or hbtn != hover_btn or hs != hover_shop:
+	if hp != hover_idx or hc != hover_card or hb != hover_ball or hbtn != hover_btn or hs != hover_shop \
+			or hsl != hover_seal:
+		hover_seal = hsl
 		hover_idx = hp
 		hover_card = hc
 		hover_ball = hb
@@ -2156,6 +2377,17 @@ func _on_press(pos: Vector2) -> void:
 		return
 	if under_animal:
 		_begin_move(under, pos)
+	elif _is_hazard(under):
+		# 園方設施（v4.59）：跟鐵樁一樣拔不動、轉不動、蓋不掉
+		var hz: Dictionary = board.parts[under]
+		_add_float(board.center_of(hz) + Vector2(0, -18), "設施拔不動", Color("#ff8a8a"), 15)
+		_add_fx(board.center_of(hz), Vector2.ZERO, 0.3, C_BOSS_RED, 18.0, "ring")
+		if hz.has("hp"):
+			message = "%s是園方裝的，拔不動也蓋不掉——讓小豬撞 %d 下把它拆了" % [String(DB.def(String(hz["id"]))["name"]), int(hz["hp"])]
+		else:
+			message = "%s是園方裝的，拔不動也拆不掉——只能讓小豬繞開" % String(DB.def(String(hz["id"]))["name"])
+		message_t = 1.8
+		queue_redraw()
 	elif under >= 0:
 		# 園方鐵樁：不能拖、不能轉、不能收，也不能被夥伴蓋掉（v4.54）；給明確回饋
 		_add_float(board.center_of(board.parts[under]) + Vector2(0, -18), "鐵樁拔不動", Color("#a9b8cd"), 15)
@@ -2603,22 +2835,27 @@ func _draw_boss_chips(font: Font) -> void:
 	COMIC.text(self, font, Vector2(area_x, rr.position.y + 18.0), "園方手段", 10, Color(1, 0.74, 0.76), 0.0)
 	var cx := area_x
 	var cy := rr.position.y + 22.0
+	# v4.59：第 9 關手段最多 6 項（加裝設施、終點站封條），超過 4 項時字縮小、列距收緊，三列放得下
+	var dense := boss_mods.size() > 4
+	var fs := 11 if dense else 12
+	var step := 16.0 if dense else 18.0
+	var ch := 15.0 if dense else 16.0
 	for m in boss_mods:
 		var label := _boss_chip_text(m)
-		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		var cw := tw + 26.0
+		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var cw := tw + 24.0
 		if cx + cw > area_x + area_w:
 			cx = area_x
-			cy += 18.0
+			cy += step
 			if cy > rr.position.y + 56.0:
 				break
-		var chip := Rect2(cx, cy, cw, 16.0)
-		COMIC.rrect(self, chip, 8.0, Color(0.08, 0.02, 0.05, 0.94))
-		COMIC.rrect_outline(self, chip, 8.0, Color(0.95, 0.30, 0.34, 0.9), 1.6)
-		draw_circle(Vector2(chip.position.x + 8.0, chip.get_center().y), 3.2, C_BOSS_RED)
-		COMIC.text(self, font, Vector2(chip.position.x + 14.0, chip.position.y + 11.5), label, 12,
+		var chip := Rect2(cx, cy, cw, ch)
+		COMIC.rrect(self, chip, 7.5, Color(0.08, 0.02, 0.05, 0.94))
+		COMIC.rrect_outline(self, chip, 7.5, Color(0.95, 0.30, 0.34, 0.9), 1.6)
+		draw_circle(Vector2(chip.position.x + 8.0, chip.get_center().y), 3.0, C_BOSS_RED)
+		COMIC.text(self, font, Vector2(chip.position.x + 14.0, chip.position.y + ch - 4.5), label, fs,
 			Color(1, 0.92, 0.92), 0.0)
-		cx += cw + 6.0
+		cx += cw + 5.0
 
 
 # 限制的短句：直接寫出「這條規則做什麼」，不要只給名稱
@@ -2632,6 +2869,10 @@ func _boss_chip_text(m: Dictionary) -> String:
 			return "管理費・聲勢 ×%.2f" % score_tax
 		"pegs":
 			return "加裝鐵樁・多 %d 根" % peg_extra
+		"hazards":
+			return "加裝設施・多 %d 個" % hazard_extra
+		"seal":
+			return "終點站封條・封 %d 格" % seal_count
 	return String(m.get("desc", m.get("name", "")))
 
 
@@ -2822,6 +3063,11 @@ func _draw_parts(font: Font) -> void:
 				continue
 			var d: Dictionary = DB.def(String(p["id"]))
 			var shape := String(d["shape"])
+			if bool(d.get("hazard", false)):
+				# 園方設施（v4.59）：自己的畫法（紅色機身＋警示斜紋），不套動物的外框與特徵
+				HAZ.draw(self, board, p, d, t, font)
+				_part_flash(p)
+				continue
 			if shape != "field":
 				_part_frame(p, d, shape)
 			match shape:
@@ -3369,7 +3615,10 @@ func _draw_landing(font: Font) -> void:
 		draw_rect(Rect2(r.position + Vector2(3, 3), r.size), Color(0.04, 0.03, 0.06, 0.40), true)
 		draw_rect(r, Color("#e2dff0") if not empty else _slot_color(sm), true)
 		draw_rect(r, C_INK, false, 3.0)
-		if empty:
+		if board.slot_seals.has(i):
+			# 園方封條（v4.59）：整格警示斜紋＋紅牌「封」；終點站動物蓋上去時被下面的洞口畫蓋掉
+			HAZ.seal_slot(self, r, font)
+		elif empty:
 			COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 5.0, _slot_text(sm), 13 if sm >= 0.99 else 12,
 				C_WHITE if sm >= 1.99 else C_INK, 0.0)
 	# 洞口零件覆蓋在上面（只有 zone 是洞口，下層的效果帶不算）
@@ -3819,6 +4068,8 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 		id = String(board.parts[hover_idx]["id"])
 	elif hover_card >= 0 and hover_card < hand.size():
 		id = String(hand[hover_card]["id"])
+	elif hover_seal >= 0:
+		id = "seal"
 	if id == "":
 		return
 	var d: Dictionary = DB.def(id)
@@ -3879,6 +4130,11 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	var sub := "%s・%s・%s・%s" % [String(DB.region_info(String(d.get("region", "any")))["name"]),
 		DB.LAYER_NAME[int(d["layer"])], _shape_name(String(d["shape"]), d),
 		"%d×%d格" % [int(int(d["w"]) / G.GS), int(int(d["h"]) / G.GS)]]
+	if String(d["shape"]) == "seal":
+		sub = "底部終點站・封住 1 格・魔王關限定"
+	elif bool(d.get("hazard", false)) and float(d.get("aura_r", 0.0)) > 0.0:
+		sub = "%s・監視範圍 %d×%d格・機身 1×1 實體" % [String(DB.region_info(String(d.get("region", "any")))["name"]),
+			int(float(d["aura_r"]) * 2.0), int(float(d["aura_r"]) * 2.0)]
 	COMIC.text(ci, font, r.position + Vector2(15, 61), sub, 16, COMIC.INK, 0.0)
 	var eff_y := r.position.y + 72.0
 	_wrap_ci(ci, font, eff, Rect2(r.position.x + 15.0, eff_y, r.size.x - 30.0,
@@ -3893,6 +4149,8 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 
 # 效果摘要：把所有資料驅動的效果欄位翻成一句話，new part 不用寫程式
 func _effect_summary(d: Dictionary) -> String:
+	if bool(d.get("hazard", false)):
+		return _hazard_summary(d)
 	var parts: Array = []
 	if float(d.get("pts", 0)) > 0.0:
 		parts.append("+%d 聲勢" % int(d["pts"]))
@@ -3962,6 +4220,31 @@ func _effect_summary(d: Dictionary) -> String:
 	return "・".join(parts) if parts.size() > 0 else "無效果"
 
 
+# 園方設施的摘要（v4.59）：減益＋耐久＋拆除獎勵
+func _hazard_summary(d: Dictionary) -> String:
+	var parts: Array = []
+	match String(d.get("eff", "")):
+		"drain":
+			parts.append("撞到：聲勢 -%d・接力 -%d" % [int(d.get("drain_pts", 30.0)), int(d.get("drain_combo", 2))])
+		"damp":
+			parts.append("撞到：速度 ×%.2f・反彈 %.1f" % [float(d.get("damp_mul", 0.45)), float(d.get("bounce", 0.1))])
+		"watch":
+			parts.append("進入範圍：倍率 ×%.2f（最低 ×0.5）" % float(d.get("watch_mul", 0.85)))
+		"glue":
+			parts.append("穿過：速度 ×%.1f・接力歸零" % float(d.get("glue_mul", 0.5)))
+		"fan":
+			parts.append("穿過：往上吹 %.1f 秒" % float(d.get("fan_t", 0.6)))
+		"seal":
+			parts.append("落在這格＝0 聲勢・終點站動物蓋上去可恢復")
+	if d.has("hp"):
+		parts.append("耐久 %d・拆掉 +%d 聲勢 +%d 代幣" % [int(d["hp"]), int(d.get("break_pts", 0.0)), int(d.get("break_coins", 0))])
+	elif String(d.get("eff", "")) != "seal":
+		parts.append("拆不掉")
+	if String(d.get("eff", "")) != "seal":
+		parts.append("每隻小豬一次")
+	return "・".join(parts)
+
+
 # 接住再丟的摘要：停留秒數＋丟的方向＋速度
 func _catch_summary(d: Dictionary) -> String:
 	var aim := ""
@@ -4023,6 +4306,8 @@ func _shape_name(shape: String, d: Dictionary) -> String:
 			return "多邊形"
 		"arc":
 			return "圓弧板"
+		"seal":
+			return "封條"
 	return "夥伴"
 
 
@@ -4263,6 +4548,7 @@ func _draw_intro_card(ci: CanvasItem, font: Font) -> void:
 		COMIC.ctext(ci, font, bub.get_center().x, bub.position.y + 58.0, String(info["line"]), 24, C_INK, 0.0)
 		COMIC.ctext(ci, font, G.VIEW_W * 0.5, 106.0, "突破線 %d　園方手段 %d 項" % [int(target), boss_mods.size()],
 			15, COMIC.YEL, 2.0)
+		_intro_hazard_line(ci, font, 160.0)
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 	ci.draw_set_transform(Vector2(0, cy), 0.0, Vector2(1.0, sy))
@@ -4280,7 +4566,28 @@ func _draw_intro_card(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 128.0, String(info["line"]), 19, C_INK, 0.0)
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 162.0,
 		"突破線 %d　小豬 %d 隻　點一下開始" % [int(target), balls_max], 12, C_SLATE, 0.0)
+	_intro_hazard_line(ci, font, card.end.y + 34.0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 開場卡下方的「園方新設施：xxx」（v4.59，該種設施第一次出現的關卡才顯示）：紅牌＋警示紋邊
+func _intro_hazard_line(ci: CanvasItem, font: Font, y: float) -> void:
+	if hazard_new.is_empty():
+		return
+	var names: Array = []
+	for id in hazard_new:
+		names.append(String(DB.def(String(id))["name"]))
+	var s := "園方新設施：%s" % "、".join(names)
+	var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var w := minf(G.VIEW_W - 40.0, tw + 64.0)
+	var r := Rect2(G.VIEW_W * 0.5 - w * 0.5, y - 22.0, w, 40.0)
+	ci.draw_rect(Rect2(r.position + Vector2(0, 6), r.size), Color(0.02, 0.0, 0.02, 0.55), true)
+	ci.draw_rect(r.grow(3.0), C_INK, true)
+	HAZ.stripes(ci, r, 7.0)
+	var inner := r.grow_individual(-16.0, -4.0, -16.0, -4.0)
+	ci.draw_rect(inner, C_BOSS_RED, true)
+	ci.draw_rect(inner, C_INK, false, 2.5)
+	COMIC.ctext(ci, font, r.get_center().x, r.get_center().y + 7.0, s, 18, COMIC.CREAM, 0.0)
 
 
 # 序章（v4.43）：STORY.md 2.1～2.3 濃縮成 4 張卡，只在直接執行遊戲時播一次，可跳過

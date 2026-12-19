@@ -19,6 +19,8 @@ var parts: Array = []
 const BOUNCE_BOOST := 1.2
 # 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
 var slot_muls: Array = []
+# 被園方封條封住的終點站格子（v4.59，只在魔王關；slot 索引 → true）
+var slot_seals: Dictionary = {}
 var occ: Array = [{}, {}, {}]
 var bodies: Dictionary = {}
 var rotors: Array = []
@@ -38,6 +40,7 @@ func reset() -> void:
 	rotors.clear()
 	parts.clear()
 	occ = [{}, {}, {}]
+	slot_seals.clear()
 
 
 func alive(p: Dictionary) -> bool:
@@ -85,11 +88,13 @@ func can_place(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1) -
 	return cells_free(DB.layer_of(id), cx, cy, w, h, ignore)
 
 
-# 這塊格子範圍裡有沒有還沒被撞碎的園方鐵樁
+# 這塊格子範圍裡有沒有還沒被撞碎的園方實體物件（鐵樁、v4.59 起也包含電擊柵欄、吸震墊、監視器機身）。
+# 只看實體層：穿過型設施（黏鼠板、逆風扇）只擋同一層，由佔格 cells_free 處理。
 func seed_in(cx: int, cy: int, w: int, h: int) -> bool:
 	var area := G.cell_rect(cx, cy, w, h)
 	for p in parts:
-		if alive(p) and bool(p.get("seed", false)) and _overlap(raw_rect_of(p), area):
+		if alive(p) and bool(p.get("seed", false)) and int(p["layer"]) == DB.L_MID \
+				and _overlap(raw_rect_of(p), area):
 			return true
 	return false
 
@@ -149,6 +154,42 @@ func place_seed(id: String, cx: int, cy: int) -> int:
 	return idx
 
 
+# 園方設施（v4.59）：跟一般零件一樣佔同一層的格子（夥伴不能蓋），但標成 seed＋hazard：
+# 玩家拔不動、轉不動、收不回，換關不回牌庫，群居不算牠。有 hp 的設施可以被撞壞（走 damage_peg）。
+func place_hazard(id: String, cx: int, cy: int, rot: int) -> int:
+	var d: Dictionary = DB.def(id)
+	var fp := foot(id, rot)
+	var idx := parts.size()
+	var p := {
+		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
+		"cw": fp.x, "ch": fp.y, "rot": rot, "card": -1, "seed": true, "hazard": true,
+		"boost": 1.0, "spin": 1.0, "hit_t": 0,
+	}
+	if d.has("hp"):
+		p["hp"] = int(d["hp"])
+		p["hp_max"] = int(d["hp"])
+	parts.append(p)
+	_occupy(idx, p)
+	if int(d["layer"]) == DB.L_MID:
+		_spawn_body(idx)
+	recalc_boost()
+	return idx
+
+
+# 光環型設施（監視器）：資料有 aura_r 的活著零件；機身被撞壞，光環跟著消失
+func auras() -> Array:
+	var out: Array = []
+	for p in parts:
+		if alive(p) and float(DB.def(String(p["id"])).get("aura_r", 0.0)) > 0.0:
+			out.append(p)
+	return out
+
+
+# 光環半徑（像素）：aura_r 是設計格
+static func aura_px(d: Dictionary) -> float:
+	return float(d.get("aura_r", 0.0)) * float(G.GS) * G.CELL
+
+
 # 回傳剩餘耐久（0 表示釘子被打碎了）
 func damage_peg(idx: int, amount: int) -> int:
 	if idx < 0 or idx >= parts.size():
@@ -167,7 +208,8 @@ func damage_peg(idx: int, amount: int) -> int:
 func _clear_seeds_at(cx: int, cy: int, w: int, h: int) -> void:
 	var area := G.cell_rect(cx, cy, w, h)
 	for p in parts:
-		if not alive(p) or not bool(p.get("seed", false)):
+		# 只清鐵樁；園方設施佔格，can_place 會先擋下，這裡不能把它清掉
+		if not alive(p) or not bool(p.get("seed", false)) or bool(p.get("hazard", false)):
 			continue
 		if _overlap(raw_rect_of(p), area):
 			remove_idx(int(p["idx"]))
@@ -408,12 +450,19 @@ func slot_index(x: float) -> int:
 	return clampi(int(floor((x - G.FX0) / w)), 0, G.LAND_CELLS - 1)
 
 
-# 這個 x 落點的終點站基本倍率（沒被終點站動物蓋住時用）
+# 這個 x 落點的終點站基本倍率（沒被終點站動物蓋住時用）；被封條封住的格子是 0
 func slot_mul_at(x: float) -> float:
 	var i := slot_index(x)
+	if slot_seals.has(i):
+		return 0.0
 	if i < slot_muls.size():
 		return float(slot_muls[i])
 	return 1.0
+
+
+# 這個落點是不是被封條封住、而且沒有終點站動物蓋掉封條（v4.59）
+func slot_sealed(x: float) -> bool:
+	return slot_seals.has(slot_index(x)) and pocket_at(x).is_empty()
 
 
 func pocket_at(x: float) -> Dictionary:

@@ -25,6 +25,9 @@ const LOOP_HITS := 6          # 這段時間內撞了這麼多次……
 const LOOP_PARTS := 2         # ……卻只撞這幾隻動物……
 const LOOP_SPAN_X := 140.0    # ……而且左右幾乎沒移動 → 原地彈跳迴圈（例如象鼻朝上一直彈）
 const TRACK_STEP := 0.1       # 軌跡取樣間隔（秒）
+const STUCK_GRACE := 0.5      # v4.59：被園方設施減速／吹起後這幾秒內不做困住判定（被黏住但還在前進不算困住）
+# 園方設施（v4.59）：倍率類減益最低到 ×0.5
+const HAZ_MULT_FLOOR := 0.5
 const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
@@ -35,6 +38,7 @@ const LAND_BASE := 70.0
 const LAND_PER_HIT := 0.06
 # 結算原因：只有落進底部終點站格子（SETTLE_LANDED）才計分（v4.50）
 const SETTLE_LANDED := "洞口"
+const SETTLE_SEALED := "封條"   # v4.59：落在封住的終點站格子，跟出界一樣 0 分
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
 const BALL_MASS := 0.8
@@ -207,6 +211,8 @@ func _physics_process(delta: float) -> void:
 			i -= 1
 			continue
 		_apply_fields(b, fields)
+		_apply_auras(b)
+		_fan_step(b, delta)
 		_apply_marks(b)
 		_type_step(b, delta)
 		_track_path(b)
@@ -270,6 +276,9 @@ func _stuck_check(b: RigidBody2D, t: float) -> bool:
 	while hl.size() > 0 and t - float((hl[0] as Vector2).x) > STUCK_WINDOW:
 		hl.pop_front()
 	b.set_meta("hitlog", hl)
+	# 剛被園方設施減速／吹起：被黏住但還在前進，不算困住
+	if t < float(b.get_meta("grace_until", -1.0)):
+		return false
 	# 軌跡還不滿一個觀察窗就不判斷
 	if trk.size() < 2 or t - float((trk[0] as Vector3).z) < STUCK_WINDOW - TRACK_STEP * 1.5:
 		return false
@@ -362,8 +371,116 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.10)))
 			if host.has_method("on_ball_mult"):
 				host.on_ball_mult(b, score.ball_mult)
+		elif bool(d.get("hazard", false)):
+			# 園方設施的穿過型（黏鼠板、逆風扇）：效果另外分派，不觸發一般場的回饋
+			_hazard_effect(b, f, d)
+			continue
 		if host.has_method("on_field_trigger"):
 			host.on_field_trigger(b, ctr, d)
+
+
+# 光環型園方設施（監視器）：小豬進入半徑 aura_r 就觸發一次（同一個設施對同一隻小豬只一次）
+func _apply_auras(b: RigidBody2D) -> void:
+	for a in board.auras():
+		var d: Dictionary = DB.def(String(a["id"]))
+		if b.position.distance_to(board.raw_center_of(a)) > board.aura_px(d):
+			continue
+		var used: Dictionary = b.get_meta("field_used")
+		var ai := int(a["idx"])
+		if used.has(ai):
+			continue
+		used[ai] = true
+		b.set_meta("field_used", used)
+		_hazard_effect(b, a, d)
+
+
+# 逆風扇：吹起的期間重力被抵消（再多一點往上），時間到恢復
+func _fan_step(b: RigidBody2D, delta: float) -> void:
+	if not b.has_meta("fan_left"):
+		return
+	var left := float(b.get_meta("fan_left")) - delta
+	if left <= 0.0:
+		b.remove_meta("fan_left")
+		b.gravity_scale = G.BALL_GRAVITY
+		return
+	b.set_meta("fan_left", left)
+
+
+# =====================================================================
+# 園方設施（v4.59）：依資料 eff 分派，不看 id。呼叫端保證同一個設施對同一隻小豬只進來一次。
+#   drain 扣聲勢＋接力｜damp 減速｜watch 倍率打折｜glue 減速＋接力歸零｜fan 往上吹
+# =====================================================================
+func _hazard_effect(b: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
+	var eff := String(d["eff"])
+	var info := {}
+	match eff:
+		"drain":
+			var before := float(b.get_meta("raw"))
+			var after := maxf(0.0, before - float(d.get("drain_pts", 30.0)))
+			b.set_meta("raw", after)
+			var cmb := mini(int(score.combo), int(d.get("drain_combo", 2)))
+			score.combo = maxi(0, int(score.combo) - int(d.get("drain_combo", 2)))
+			info = {"pts": before - after, "combo": cmb}
+		"damp":
+			b.linear_velocity *= float(d.get("damp_mul", 0.45))
+			_stuck_grace(b)
+		"watch":
+			score.ball_mult = maxf(HAZ_MULT_FLOOR, score.ball_mult * float(d.get("watch_mul", 0.85)))
+			info = {"mult": score.ball_mult}
+		"glue":
+			b.linear_velocity *= float(d.get("glue_mul", 0.5))
+			info = {"combo": int(score.combo)}
+			score.combo = 0
+			_stuck_grace(b)
+		"fan":
+			b.set_meta("fan_left", float(d.get("fan_t", 0.6)))
+			b.gravity_scale = G.BALL_GRAVITY * (1.0 - float(d.get("fan_lift", 1.0)))
+			b.linear_velocity.y = minf(b.linear_velocity.y, 0.0) - float(d.get("fan_push", 0.0))
+			_stuck_grace(b)
+		_:
+			return
+	if host != null and host.has_method("on_hazard_effect"):
+		host.on_hazard_effect(b, p, d, info)
+
+
+func _stuck_grace(b: RigidBody2D) -> void:
+	b.set_meta("grace_until", float(b.get_meta("life")) + STUCK_GRACE)
+	b.set_meta("idle", 0.0)
+
+
+# 撞到實體設施：先套效果（每隻小豬一次），有耐久的再削耐久（跟鐵樁同一套削法：一般 1、刀珠 2、帶刺多 1）
+func _hazard_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
+	p["hit_t"] = Time.get_ticks_msec()
+	var used: Dictionary = ball.get_meta("used")
+	if not used.has(idx):
+		used[idx] = true
+		ball.set_meta("used", used)
+		_hazard_effect(ball, p, d)
+	if p.has("hp"):
+		var chip := int(_bp(ball, "peg_chip", 1))
+		var thorned := int(ball.get_meta("thorns")) > 0
+		if thorned:
+			chip = 3 if chip >= 2 else 2
+			ball.set_meta("thorns", int(ball.get_meta("thorns")) - 1)
+		var ctr: Vector2 = board.center_of(p)
+		var hp: int = board.damage_peg(idx, chip)
+		_hazard_damaged(ball, ctr, d, hp)
+		if thorned and hp <= 0:
+			var tb := float(ball.get_meta("thorn_bonus"))
+			ball.set_meta("raw", float(ball.get_meta("raw")) + tb)
+			if host.has_method("on_thorn_break"):
+				host.on_thorn_break(ball, ctr, tb)
+
+
+# 設施被削耐久：拆掉時這隻小豬拿 break_pts 聲勢（走 raw，落進終點站才算），代幣由 host 加
+func _hazard_damaged(ball: RigidBody2D, ctr: Vector2, d: Dictionary, hp: int) -> void:
+	if hp <= 0:
+		var bonus := float(d.get("break_pts", 0.0))
+		ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
+		if host != null and host.has_method("on_hazard_broken"):
+			host.on_hazard_broken(ball, ctr, d, bonus)
+	elif host != null and host.has_method("on_hazard_chip"):
+		host.on_hazard_chip(ball, ctr, d, hp)
 
 
 # 球種行為參數（讀 ball_db，球種沒填就用 fallback＝基本珠行為）
@@ -470,12 +587,17 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 	hl.append(Vector2(float(ball.get_meta("life")), float(idx)))
 	ball.set_meta("hitlog", hl)
 
+	var d: Dictionary = DB.def(String(p["id"]))
+	# 園方設施（v4.59）：不是夥伴，不算接力、不給碰撞分，只套減益與耐久
+	if bool(d.get("hazard", false)):
+		_hazard_hit(ball, p, d, idx)
+		return
+
 	if int(ball.get_meta("hits")) >= HITS_CAP:
 		return  # 防爆：同一顆球最多計算 70 次碰撞
 	if score.hits_capped():
 		return  # 防爆：本投（含分裂球）碰撞次數上限
 
-	var d: Dictionary = DB.def(String(p["id"]))
 	var bt := String(ball.get_meta("btype"))
 	var gain: float = score.hit(p, d) * BDB.gain_mul(bt)
 	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
@@ -626,7 +748,7 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
 		if int(ball.get_meta("catches")) < CATCH_MAX:
 			call_deferred("_catch_late", ball, idx, d)
-	# 叩叩叩（啄木鳥）：順便削附近最近的一根石頭（園方鐵樁）peck 點
+	# 叩叩叩（啄木鳥）：順便削附近最近的一根石頭（園方鐵樁）或可拆的園方設施 peck 點
 	if int(d.get("peck", 0)) > 0:
 		_peck(ball, p, d)
 
@@ -646,8 +768,13 @@ func _peck(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 	if best < 0:
 		return
 	var sc: Vector2 = board.center_of(board.parts[best])
+	var target: Dictionary = board.parts[best]
+	var td: Dictionary = DB.def(String(target["id"]))
 	var hp: int = board.damage_peg(best, int(d["peck"]))
-	if host.has_method("on_peg_hit"):
+	if bool(td.get("hazard", false)):
+		# v4.59：也會叩最近的可拆園方設施，拆掉一樣給拆除獎勵
+		_hazard_damaged(ball, sc, td, hp)
+	elif host.has_method("on_peg_hit"):
 		host.on_peg_hit(ball, sc, hp, hp <= 0)
 	if host.has_method("on_peck"):
 		host.on_peck(ctr, sc)
@@ -996,6 +1123,11 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		ball.queue_free()
 		return
 	var x := clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0)
+	# v4.59：落在被封條封住（而且沒被終點站動物蓋掉）的格子＝沒進站，0 分
+	if board.slot_sealed(x):
+		ball.set_meta("settled", false)
+		_settle(ball, SETTLE_SEALED)
+		return
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))
 	var pocket: Dictionary = board.pocket_at(x)
