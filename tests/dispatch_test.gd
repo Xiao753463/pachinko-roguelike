@@ -35,7 +35,8 @@ func _ready() -> void:
 		and int(buds[1][0]) >= int(buds[2][0]) and int(buds[0][1]) == DB.dispatch_start_of("nail")
 		and int(buds[1][1]) == DB.dispatch_start_of("split") and int(buds[2][1]) == DB.dispatch_start_of("mult"))
 
-	# 群獸流：固定手牌 大象(3) 麻雀(1) 犀牛(2) 海膽(1)，牌庫留 刺蝟 + 犰狳×3
+	# 群獸流：固定手牌 大象 麻雀 犀牛 海膽，牌庫留 刺蝟 + 犰狳×3
+	# v4.63：點數改讀資料（大象 3→4），預算＝大象＋麻雀＋1，擺完兩隻剩 1 點
 	game.start_run("nail")
 	await get_tree().process_frame
 	var orig := _all_counts()
@@ -45,15 +46,15 @@ func _ready() -> void:
 	for id in ["hedgehog", "armadillo", "armadillo", "armadillo", "urchin", "rhino", "sparrow", "elephant"]:
 		game.deck.draw_pile.append(id)
 	game._begin_ball()
-	var cap: int = game.place_cap()
-	game.place_left = cap   # 擺放機制測試：從滿點開始
+	var cap: int = DB.dp("elephant") + DB.dp("sparrow") + DB.dp("urchin")
+	game.place_left = cap   # 擺放機制測試：從固定預算開始
 	print("HAND %s cap=%d" % [str(_ids(game.hand)), cap])
 
 	# CHECK2：擺大象（3）＋麻雀（1）
 	var e_part := _place_input(_find("elephant"))
 	var s_part := _place_input(_find("sparrow"))
 	print("AFTER elephant+sparrow left=%d parts=%d/%d" % [game.place_left, e_part, s_part])
-	_check(2, e_part >= 0 and s_part >= 0 and game.place_left == cap - 4)
+	_check(2, e_part >= 0 and s_part >= 0 and game.place_left == cap - DB.dp("elephant") - DB.dp("sparrow"))
 
 	# CHECK3：剩 1 點，犀牛（2）不可擺；海膽（1）可擺
 	var ri := _find("rhino")
@@ -65,7 +66,7 @@ func _ready() -> void:
 	_check(3, not game.can_afford(ri) and not started and game.can_afford(_find("urchin"))
 		and not bool(game.hand[ri]["placed"]))
 
-	# CHECK4：把大象拖回手牌，退 3 點
+	# CHECK4：把大象拖回手牌，退回大象的點數
 	var before_cnt: int = game.board.part_count()
 	var ppos: Vector2 = game.board.rect_of(game.board.parts[e_part]).get_center()
 	var hpos: Vector2 = game._hand_rect(_find("elephant")).get_center()
@@ -75,7 +76,7 @@ func _ready() -> void:
 	var ei := _find("elephant")
 	print("RETURN left=%d placed=%s alive=%s parts %d->%d" % [game.place_left, str(game.hand[ei]["placed"]),
 		str(game.board.alive(game.board.parts[e_part])), before_cnt, game.board.part_count()])
-	_check(4, game.place_left == cap - 1 and not bool(game.hand[ei]["placed"])
+	_check(4, game.place_left == cap - DB.dp("sparrow") and not bool(game.hand[ei]["placed"])
 		and not game.board.alive(game.board.parts[e_part]) and game.board.part_count() == before_cnt - 1)
 
 	# CHECK5：重新擺大象（剩 1）＋海膽（剩 0），再移動大象：不扣點、移得動

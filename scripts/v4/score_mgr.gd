@@ -53,7 +53,7 @@ static func part_pts(p: Dictionary, d: Dictionary) -> float:
 func hit(p: Dictionary, d: Dictionary) -> float:
 	var gain := roundf(part_pts(p, d) * float(p["boost"]) * combo_mul() * HIT_SCALE)
 	hits_total += 1
-	add_combo(int(d["combo"]))
+	add_combo(int(d["combo"]) + int(p.get("combo_add", 0)))
 	if events.size() < 400:
 		events.append({"id": String(p["id"]), "gain": gain, "combo": combo})
 	return gain

@@ -408,15 +408,27 @@ const FLOCK_MAX := 8   # 最多算 8 隻
 
 func _recalc_flock() -> void:
 	var count: Dictionary = {}
+	var region_n: Dictionary = {}
 	for p in parts:
 		if not alive(p) or bool(p.get("seed", false)):
 			continue
 		var id := String(p["id"])
 		count[id] = int(count.get(id, 0)) + 1
+		var rd: Dictionary = DB.def(id)
+		if not bool(rd.get("wild", false)):
+			var rg := String(rd.get("region", ""))
+			region_n[rg] = int(region_n.get(rg, 0)) + 1
 	for p in parts:
 		if not alive(p):
 			continue
 		var d: Dictionary = DB.def(String(p["id"]))
+		# v4.63 地盤（herd_*）：盤面上同區域的夥伴（含自己）達 herd_min 隻，接力改成 herd_combo，差額快取在 combo_add
+		if d.has("herd_min"):
+			var hn := int(region_n.get(String(d.get("herd_region", d.get("region", ""))), 0))
+			if hn >= int(d["herd_min"]):
+				p["combo_add"] = int(d.get("herd_combo", d["combo"])) - int(d["combo"])
+			else:
+				p.erase("combo_add")
 		if String(d["eff"]) != "flock":
 			p.erase("flock_add")
 			continue

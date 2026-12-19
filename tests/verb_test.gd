@@ -68,6 +68,7 @@ func _ready() -> void:
 	_test_thorn()
 	_test_grow()
 	_test_echo()
+	_test_herd()
 	await _extra_tests()
 	for d in dummies:
 		d.free()
@@ -316,3 +317,26 @@ func _test_echo() -> void:
 	_check("echo_not_echo", is_equal_approx(float(b4.get_meta("raw")), base + roundf(5.0 * (1.0 + SC.COMBO_STEP) * SC.HIT_SCALE)),
 		"raw=%.0f" % float(b4.get_meta("raw")))
 	_kill(b4)
+
+
+# v4.63 地盤（犰狳）：陸地夥伴（含自己、不含鐵樁／設施）滿 4 隻，接力 +1 → +2
+func _test_herd() -> void:
+	_reset()
+	var ai: int = board.place("armadillo", 2, land.x + 2, 0)
+	var others: Array = []
+	for k in 2:
+		others.append(board.place("hedgehog", 8 + k * 4, land.x + 2, 0))
+	board.place_seed("stone", 22, land.x + 2)
+	var pa: Dictionary = board.parts[ai]
+	_check("herd_off3", int(pa.get("combo_add", 0)) == 0, "add=%s" % pa.get("combo_add"))
+	game.score.begin_shot()
+	game.score.hit(pa, DB.def("armadillo"))
+	_check("herd_combo1", int(game.score.combo) == 1, "c=%d" % int(game.score.combo))
+	others.append(board.place("rabbit", 16, land.x + 6, 0))
+	_check("herd_on4", int(pa.get("combo_add", 0)) == 1, "add=%s" % pa.get("combo_add"))
+	game.score.begin_shot()
+	game.score.hit(pa, DB.def("armadillo"))
+	_check("herd_combo2", int(game.score.combo) == 2, "c=%d" % int(game.score.combo))
+	board.remove_idx(others[0])
+	_check("herd_off_again", int(pa.get("combo_add", 0)) == 0, "add=%s" % pa.get("combo_add"))
+	_check("herd_dp", DB.dp("armadillo") == 2 and DB.dp("elephant") == 4 and int(DB.def("elephant")["pts"]) == 10 and int(DB.def("elephant")["combo"]) == 2)

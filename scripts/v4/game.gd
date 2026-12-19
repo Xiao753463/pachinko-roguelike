@@ -3104,8 +3104,25 @@ func _part_facing(p: Dictionary, d: Dictionary) -> void:
 	ART.facing(self, d.get("look", {}), ctr, dir, balls.part_extent(p, dir), d["color"])
 
 
+# v4.63 地盤達成（combo_add > 0）：動物左上角一個洋紅小牌寫「接+N」（N＝達成後的接力）
+func _part_herd_chip(p: Dictionary, font: Font) -> void:
+	var cadd := int(p.get("combo_add", 0))
+	if cadd <= 0:
+		return
+	var d: Dictionary = DB.def(String(p["id"]))
+	var r: Rect2 = board.rect_of(p)
+	var s := "接+%d" % (int(d["combo"]) + cadd)
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
+	var box := Rect2(r.position.x - 2.0, r.position.y - 6.0, w, 15.0)
+	draw_rect(Rect2(box.position + Vector2(2, 2), box.size), COMIC.INK, true)
+	draw_rect(box, COMIC.RED, true)
+	draw_rect(box, COMIC.INK, false, 2.0)
+	COMIC.ctext(self, font, box.get_center().x, box.position.y + 11.5, s, 10, Color.WHITE, 0.0)
+
+
 # 群居／成長加成：動物右上角一個小黃牌寫「+N」（N＝目前多出來的點數）
 func _part_stack_chip(p: Dictionary, font: Font) -> void:
+	_part_herd_chip(p, font)
 	var add := float(p.get("flock_add", 0.0)) + float(p.get("grow_add", 0.0))
 	if add < 0.5:
 		return
@@ -4158,6 +4175,9 @@ func _effect_summary(d: Dictionary) -> String:
 		parts.append("+%d 聲勢" % int(d["pts"]))
 	if int(d.get("combo", 0)) > 0:
 		parts.append("接力 +%d" % int(d["combo"]))
+	if d.has("herd_min"):
+		var hr := String(d.get("herd_region", d.get("region", "any")))
+		parts.append("%s夥伴滿 %d 隻：接力 +%d" % [DB.REGIONS.get(hr, DB.REGIONS["any"])["name"], int(d["herd_min"]), int(d.get("herd_combo", 1))])
 	var eff := String(d.get("eff", "score"))
 	match eff:
 		"mult":
