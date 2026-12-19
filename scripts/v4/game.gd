@@ -75,6 +75,10 @@ const SHOP_ROW0 := 302.0
 const SHOP_ROW_GAP := 152.0
 const SHOP_REROLL := Rect2(46, 1036, 190, 56)
 const SHOP_LEAVE := Rect2(424, 1036, 250, 56)
+# 失敗／全破畫面的按鈕（v4.40）
+const RES_RETRY := Rect2(130, 704, 220, 56)
+const RES_MENU := Rect2(370, 704, 220, 56)
+const LEVELCLEAR_WAIT := 2.2   # 達標畫面停留秒數，之後自動進商店
 # 圖鑑版面（4 欄 × 7 列，一頁塞得下 26 種零件）
 const CDX_COLS := 4
 const CDX_W := 164.0
@@ -244,6 +248,9 @@ var oil_marks: Array = []      # 油痕 {p, used, life}
 var ember_marks: Array = []    # 火痕 {p, used, life}
 var web_shots: Array = []      # 蜘蛛絲殘影 {a, b, t}
 var hover_ball := -1           # 游標停在 HUD 球數列上（顯示球種說明）
+var hover_btn := ""            # 游標下可按的按鈕（v4.40）："fire"、"shop:2"、"retry"…；停用的按鈕不算
+var hover_shop := -1           # 游標下的商店零件卡索引（給說明視窗用）
+var _cursor_shape := Input.CURSOR_ARROW
 var ball_tip_pos := Vector2(-1, -1)
 # 發射鏡頭：放大倍率與平滑速度（結算後自動縮回 1.0）
 const CAM_FLIGHT_ZOOM := 1.35
@@ -872,7 +879,7 @@ func _process(delta: float) -> void:
 			if state_t > 1.2:
 				_after_shot()
 		"levelclear":
-			if state_t > 2.2:
+			if state_t > LEVELCLEAR_WAIT:
 				_open_shop()
 	queue_redraw()
 	if overlay != null:
@@ -1471,16 +1478,84 @@ func _update_hover(pos: Vector2) -> void:
 		for i in range(ball_index, balls_max):
 			if _ball_dot_pos(i).distance_to(pos) <= 24.0:
 				hb = i
-	if hp != hover_idx or hc != hover_card or hb != hover_ball:
+	var hbtn := _btn_at(pos)
+	var hs := -1
+	if hbtn.begins_with("shop:"):
+		var si := int(hbtn.substr(5))
+		if String(shop_items[si]["kind"]) == "part":
+			hs = si
+	if hp != hover_idx or hc != hover_card or hb != hover_ball or hbtn != hover_btn or hs != hover_shop:
 		hover_idx = hp
 		hover_card = hc
 		hover_ball = hb
+		hover_btn = hbtn
+		hover_shop = hs
 		queue_redraw()
 		if overlay != null:
 			overlay.queue_redraw()
+	# 游標形狀：可按的按鈕 → 手指；擺盤時可拖的零件／手牌／拉把 → 拖曳；其他 → 箭頭
+	var cs := Input.CURSOR_ARROW
+	if hover_btn != "":
+		cs = Input.CURSOR_POINTING_HAND
+	elif state == "build" and (hover_idx >= 0 or (hover_card >= 0 and place_left > 0) \
+			or _plunger_rect().has_point(pos)):
+		cs = Input.CURSOR_DRAG
+	if cs != _cursor_shape:
+		_cursor_shape = cs
+		Input.set_default_cursor_shape(cs)
+
+
+# 找出游標下「現在按得下去」的按鈕；停用的按鈕回傳空字串
+func _btn_at(pos: Vector2) -> String:
+	match state:
+		"build":
+			if BTN_MAIN.has_point(pos):
+				return "fire"
+		"shop":
+			if SHOP_REROLL.has_point(pos):
+				return "reroll" if coin_total >= SHOP_REROLL_COST else ""
+			if SHOP_LEAVE.has_point(pos):
+				return "leave"
+			for i in shop_items.size():
+				if _shop_rect(i).has_point(pos):
+					return "" if bool(shop_items[i]["sold"]) else "shop:%d" % i
+		"over", "clear":
+			if RES_RETRY.has_point(pos):
+				return "retry"
+			if RES_MENU.has_point(pos):
+				return "menu"
+		"select":
+			if CDX_OPEN.has_point(pos):
+				return "cdx_open"
+			for i in DB.SCHOOLS.size():
+				if _school_rect(i).has_point(pos):
+					return "school:%d" % i
+		"codex":
+			if CDX_TAB_PARTS.has_point(pos):
+				return "cdx_tab0"
+			if CDX_TAB_BALLS.has_point(pos):
+				return "cdx_tab1"
+			if CDX_BACK.has_point(pos):
+				return "cdx_back"
+	return ""
+
+
+# 共用按鈕（v4.40）：硬陰影固定不動，hover 時本體上移 3 px、外框加粗 1.5 px
+func _btn(ci: CanvasItem, r: Rect2, fill: Color, label: String, size: int, hovered: bool,
+		rad: float = 14.0, txt: Color = C_INK) -> void:
+	var font := _get_ui_font()
+	# 半透明陰影用單一多邊形填色，避免 rrect 的圓角圓形疊色變深
+	ci.draw_colored_polygon(COMIC.rrect_loop(Rect2(r.position + Vector2(0, 7), r.size), rad),
+		Color(0.03, 0.02, 0.06, 0.65))
+	var body := Rect2(r.position + Vector2(0, -3.0 if hovered else 0.0), r.size)
+	COMIC.rrect(ci, body, rad, fill)
+	COMIC.rrect_outline(ci, body, rad, C_INK, 6.5 if hovered else 5.0)
+	COMIC.ctext(ci, font, body.get_center().x, body.get_center().y + float(size) * 0.38, label, size, txt, 0.0)
 
 
 func _on_press(pos: Vector2) -> void:
+	# 觸控輕點不會先送 motion：按下時先更新 hover，說明視窗與按鈕狀態才會對
+	_update_hover(pos)
 	if state == "codex":
 		if CDX_TAB_PARTS.has_point(pos):
 			codex_tab = 0
@@ -1501,6 +1576,15 @@ func _on_press(pos: Vector2) -> void:
 			if _school_rect(i).has_point(pos):
 				start_run(String(DB.SCHOOLS[i]["id"]))
 				return
+		return
+	if state == "over" or state == "clear":
+		# 失敗／全破：再來一局（同流派）或回封面換流派；點彈窗外沒反應
+		if RES_RETRY.has_point(pos):
+			start_run(school)
+		elif RES_MENU.has_point(pos):
+			state = "select"
+			hover_btn = ""
+			queue_redraw()
 		return
 	if state == "levelclear":
 		# 達標畫面：點任意位置直接進商店（不點的話 2.2 秒後也會自動進）
@@ -1524,6 +1608,10 @@ func _on_press(pos: Vector2) -> void:
 			_add_fx(pos, Vector2.ZERO, 0.5, Color("#c9a6ff"), 34.0, "ring")
 			return
 	if state != "build":
+		return
+	if hover_ball >= 0:
+		# 點球種托盤：只顯示說明，不穿透到盤面
+		queue_redraw()
 		return
 	if BTN_MAIN.has_point(pos):
 		fire()
@@ -2715,6 +2803,11 @@ func _draw_hud(font: Font) -> void:
 	# 累計進度
 	var frac := clampf(level_score / maxf(1.0, target), 0.0, 1.0)
 	COMIC.text(self, font, Vector2(120, 44), "本關累計", 11, C_SLATE, 0.0)
+	# 標籤右側：還差幾分／已達標（v4.40）
+	var need := ceili(target - level_score)
+	var need_s := "已達標" if need <= 0 else "還差 %d 分" % need
+	var nw := font.get_string_size(need_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	COMIC.text(self, font, Vector2(408 - nw, 44), need_s, 11, COMIC.RED if need <= 0 else C_INK, 0.0)
 	var track := Rect2(120, 54, 288, 10)
 	COMIC.rrect(self, track, 5.0, Color("#dcd8ea"))
 	COMIC.rrect(self, Rect2(track.position, Vector2(maxf(6.0, track.size.x * frac), track.size.y)), 5.0, COMIC.RED)
@@ -2758,7 +2851,7 @@ func _draw_ball_row(font: Font) -> void:
 	COMIC.rrect(self, Rect2(tray.position + Vector2(0, 6), tray.size), 16.0, Color(0.03, 0.02, 0.06, 0.45))
 	COMIC.rrect(self, tray, 16.0, Color(0.06, 0.04, 0.10, 0.88))
 	COMIC.rrect_outline(self, tray, 16.0, C_INK, 4.0)
-	COMIC.text(self, font, Vector2(tray.position.x + 2.0, 828), "剩餘球種（滑過看說明）", 10,
+	COMIC.text(self, font, Vector2(tray.position.x + 2.0, 828), "剩餘球種（點選或滑過看說明）", 10,
 		Color(1, 1, 1, 0.72), 0.0)
 	for i in range(ball_index, balls_max):
 		var p := _ball_dot_pos(i)
@@ -2958,11 +3051,7 @@ func _draw_status(font: Font) -> void:
 			label = "本關結束"
 	# 主按鈕：冷光青膠囊（提案裡「只有可按的東西才用青」）
 	var btn_fill: Color = COMIC.SKY if enabled else Color("#8f86ad")
-	var shadow := Rect2(BTN_MAIN.position + Vector2(0, 7), BTN_MAIN.size)
-	COMIC.rrect(self, shadow, 25.0, Color(0.03, 0.02, 0.06, 0.65))
-	COMIC.rrect(self, BTN_MAIN, 25.0, btn_fill)
-	COMIC.rrect_outline(self, BTN_MAIN, 25.0, C_INK, 5.0)
-	COMIC.ctext(self, font, BTN_MAIN.get_center().x, BTN_MAIN.get_center().y + 7.0, label, 18, C_INK, 0.0)
+	_btn(self, BTN_MAIN, btn_fill, label, 18, hover_btn == "fire", 25.0)
 	# 牌堆資訊：霧白小面板
 	COMIC.rrect(self, INFO_BOX, 14.0, C_WHITE)
 	COMIC.rrect_outline(self, INFO_BOX, 14.0, C_INK, 4.0)
@@ -3024,7 +3113,11 @@ func paint_overlay(ci: CanvasItem) -> void:
 # 游標懸浮說明：滑到盤面上的零件（或手牌）就跳出功能視窗
 func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	var id := ""
-	if hover_idx >= 0 and hover_idx < board.parts.size() and board.alive(board.parts[hover_idx]):
+	if state == "shop":
+		# 商店零件卡（v4.40）：未售出的零件才跳說明，球種卡上已寫完整描述
+		if hover_shop >= 0 and hover_shop < shop_items.size() and not bool(shop_items[hover_shop]["sold"]):
+			id = String(shop_items[hover_shop]["id"])
+	elif hover_idx >= 0 and hover_idx < board.parts.size() and board.alive(board.parts[hover_idx]):
 		id = String(board.parts[hover_idx]["id"])
 	elif hover_card >= 0 and hover_card < hand.size():
 		id = String(hand[hover_card]["id"])
@@ -3040,6 +3133,10 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	var mpos := get_global_mouse_position()
 	if tip_pos.x >= 0.0:
 		mpos = tip_pos
+	if state == "shop" and hover_shop >= 0:
+		# 商店：說明視窗固定在卡片上緣，不蓋住正在看的那張卡
+		var sr := _shop_rect(hover_shop)
+		mpos = Vector2(sr.get_center().x - 120.0, sr.position.y - 6.0)
 	var x := clampf(mpos.x + 18.0, 8.0, G.VIEW_W - box_w - 8.0)
 	var y := clampf(mpos.y - box_h - 16.0, 8.0, G.VIEW_H - box_h - 8.0)
 	if y < 8.0:
@@ -3550,7 +3647,10 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		"彈珠撿到的金幣，換零件或解鎖球種", 12, COMIC.RED, 0.0)
 	for i in shop_items.size():
 		var it: Dictionary = shop_items[i]
-		var r := _shop_rect(i)
+		var r0 := _shop_rect(i)
+		var hov := hover_btn == "shop:%d" % i
+		# hover：卡片上移 3 px、外框加粗（陰影留在原位）
+		var r := Rect2(r0.position + Vector2(0, -3.0 if hov else 0.0), r0.size)
 		var id := String(it["id"])
 		var is_ball := String(it["kind"]) == "ball"
 		var sold := bool(it["sold"])
@@ -3573,9 +3673,9 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 			desc = String(d["desc"])
 			rar = String(d.get("rarity", "common"))
 			cat = String(d.get("cat", "零件"))
-		ci.draw_rect(Rect2(r.position + Vector2(6, 7), r.size), Color(0.04, 0.03, 0.06, 0.45), true)
+		ci.draw_rect(Rect2(r0.position + Vector2(6, 7), r0.size), Color(0.04, 0.03, 0.06, 0.45), true)
 		COMIC.rrect(ci, r, 18.0, C_WHITE)
-		COMIC.rrect_outline(ci, r, 18.0, COMIC.INK, 4.5)
+		COMIC.rrect_outline(ci, r, 18.0, COMIC.INK, 6.0 if hov else 4.5)
 		ci.draw_rect(Rect2(r.position + Vector2(12, 11), Vector2(r.size.x - 24, 6)), _rar_color(rar), true)
 		if is_ball:
 			# 球種用實際球體：粗黑輪廓＋金屬亮面＋標籤字
@@ -3601,6 +3701,14 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		COMIC.ctext(ci, font, pr.get_center().x, pr.position.y + 19, str(int(it["price"])), 15, COMIC.INK, 0.0)
 		_wrap_ci(ci, font, desc,
 			Rect2(r.position.x + 90, r.position.y + 72, r.size.x - 104, 66), 9, COMIC.INK)
+		if not sold and not afford:
+			# 買不起：整張變暗，價格下方標還差多少
+			ci.draw_colored_polygon(COMIC.rrect_loop(r, 18.0), Color(0.09, 0.07, 0.17, 0.42))
+			var lack := "差 %d" % (int(it["price"]) - coin_total)
+			var lr := Rect2(pr.position.x, pr.end.y + 4, pr.size.x, 20)
+			COMIC.rrect(ci, lr, 10.0, C_WHITE)
+			COMIC.rrect_outline(ci, lr, 10.0, COMIC.INK, 2.0)
+			COMIC.ctext(ci, font, lr.get_center().x, lr.position.y + 15, lack, 12, COMIC.RED, 0.0)
 		if sold:
 			ci.draw_set_transform(r.get_center(), -0.2)
 			COMIC.box(ci, Rect2(-58, -20, 116, 38), COMIC.RED, 3.0)
@@ -3630,19 +3738,15 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		COMIC.disc(ci, cpos, cr * 0.58, COMIC.YEL, 0.0)
 		COMIC.ctext(ci, font, cpos.x, cpos.y + cr * 0.42, "金", int(cr * 0.58), COMIC.INK, 0.0)
 	# 刷新（奶油色次要按鈕）＋離開（冷光青主按鈕）
-	var rr := SHOP_REROLL
-	ci.draw_rect(Rect2(rr.position + Vector2(5, 6), rr.size), Color(0.04, 0.03, 0.06, 0.45), true)
-	COMIC.rrect(ci, rr, 18.0, COMIC.CREAM)
-	COMIC.rrect_outline(ci, rr, 18.0, COMIC.INK, 4.0)
-	COMIC.ctext(ci, font, rr.get_center().x, rr.position.y + 34, "刷新 %d 金幣" % SHOP_REROLL_COST, 15, COMIC.INK, 0.0)
-	var lv := SHOP_LEAVE
-	ci.draw_rect(Rect2(lv.position + Vector2(5, 6), lv.size), Color(0.04, 0.03, 0.06, 0.45), true)
-	COMIC.rrect(ci, lv, 18.0, COMIC.SKY)
-	COMIC.rrect_outline(ci, lv, 18.0, COMIC.INK, 4.0)
+	if coin_total >= SHOP_REROLL_COST:
+		_btn(ci, SHOP_REROLL, COMIC.CREAM, "刷新 %d 金幣" % SHOP_REROLL_COST, 15, hover_btn == "reroll", 18.0)
+	else:
+		# 停用：灰底、不浮起
+		_btn(ci, SHOP_REROLL, Color("#8f86ad"), "刷新（金幣不足）", 14, false, 18.0)
 	var leave_t := "前往第 %d 關" % (level + 1)
 	if level >= LEVELS:
 		leave_t = "收工・全台制霸"
-	COMIC.ctext(ci, font, lv.get_center().x, lv.position.y + 35, leave_t, 17, COMIC.INK, 0.0)
+	_btn(ci, SHOP_LEAVE, COMIC.SKY, leave_t, 17, hover_btn == "leave", 18.0)
 	if shop_note_t > 0.0 and shop_note != "":
 		COMIC.ctext(ci, font, 360, 1004, shop_note, 14, COMIC.YEL, 2.0)
 	else:
@@ -3667,33 +3771,54 @@ func _result_popup(ci: CanvasItem, font: Font, box: Rect2, title: String, accent
 
 func _draw_levelclear(ci: CanvasItem, font: Font) -> void:
 	_page_bg(ci)
-	var ip := _result_popup(ci, font, Rect2(110, 400, 500, 250), "第 %d 關 達 標" % level, COMIC.RED, 26)
-	COMIC.ctext(ci, font, 360, ip.position.y + 40, "%d ／ %d" % [int(level_score), int(target)],
+	var ip := _result_popup(ci, font, Rect2(110, 390, 500, 280), "第 %d 關 達 標" % level, COMIC.RED, 26)
+	COMIC.ctext(ci, font, 360, ip.position.y + 38, "%d ／ %d" % [int(level_score), int(target)],
 		22, C_INK, 1.2)
-	COMIC.ctext(ci, font, 360, ip.position.y + 70, "%d 顆球：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 100, "最高連擊 %d" % score.combo_best, 15, COMIC.RED, 1.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 130, "點畫面進商店", 12, C_SLATE, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 66, "%d 顆球：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 94, "最高連擊 %d" % score.combo_best, 15, COMIC.RED, 1.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 120, "本關撿到 %d 金幣・持有 %d" % [coin_taken, coin_total],
+		13, C_INK, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 146, "點畫面繼續", 12, C_SLATE, 0.0)
+	# 倒數條：剩多久自動進商店
+	var k := clampf(1.0 - state_t / LEVELCLEAR_WAIT, 0.0, 1.0)
+	var bar := Rect2(210, ip.position.y + 158, 300, 8)
+	ci.draw_rect(bar, Color("#cfc9e2"), true)
+	ci.draw_rect(Rect2(bar.position, Vector2(bar.size.x * k, bar.size.y)), C_NEON, true)
+	ci.draw_rect(bar, C_INK, false, 2.0)
 
 
 func _draw_over(ci: CanvasItem, font: Font) -> void:
 	_page_bg(ci)
 	var ip := _result_popup(ci, font, Rect2(110, 420, 500, 250), "關 卡 失 敗", COMIC.RED, 28)
-	COMIC.ctext(ci, font, 360, ip.position.y + 36, "第 %d 關　%d ／ %d" % [level, int(level_score), int(target)],
+	COMIC.ctext(ci, font, 360, ip.position.y + 40, "第 %d 關　%d ／ %d" % [level, int(level_score), int(target)],
 		17, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 66, "%d 顆球：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 94, "歷關分數 %s" % str(level_scores), 11, C_SLATE, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 126, "按 R 重新開始", 15, COMIC.RED, 1.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 74, "%d 顆球：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 106, "歷關分數 %s" % _levels_text(), 11, C_SLATE, 0.0)
+	_draw_result_buttons(ci, "重新開始")
 
 
 func _draw_allclear(ci: CanvasItem, font: Font) -> void:
 	_page_bg(ci)
 	var ip := _result_popup(ci, font, Rect2(100, 400, 520, 280), "全 台 制 霸", COMIC.YEL, 30)
-	COMIC.ctext(ci, font, 360, ip.position.y + 40, "%d 關全破　最高連擊 %d" % [LEVELS, score.combo_best],
+	COMIC.ctext(ci, font, 360, ip.position.y + 44, "%d 關全破　最高連擊 %d" % [LEVELS, score.combo_best],
 		16, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 72, "牌庫 %d 張" %
+	COMIC.ctext(ci, font, 360, ip.position.y + 80, "牌庫 %d 張" %
 		(deck.draw_pile.size() + deck.discard_pile.size()), 13, C_SLATE, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 102, "歷關分數 %s" % str(level_scores), 11, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 140, "按 R 再開一台", 15, COMIC.RED, 1.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 116, "歷關分數 %s" % _levels_text(), 11, C_INK, 0.0)
+	_draw_result_buttons(ci, "再開一台")
+
+
+# 失敗／全破共用的兩顆按鈕：主按鈕（冷光青）重開、次要（奶油）回封面換流派
+func _draw_result_buttons(ci: CanvasItem, retry_label: String) -> void:
+	_btn(ci, RES_RETRY, COMIC.SKY, retry_label, 18, hover_btn == "retry")
+	_btn(ci, RES_MENU, COMIC.CREAM, "換流派", 18, hover_btn == "menu")
+
+
+func _levels_text() -> String:
+	var parts: Array = []
+	for s in level_scores:
+		parts.append(str(int(s)))
+	return "[" + ", ".join(parts) + "]"
 
 
 func _scores_text() -> String:
