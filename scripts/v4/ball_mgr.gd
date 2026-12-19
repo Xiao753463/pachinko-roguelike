@@ -16,7 +16,15 @@ const PG = preload("res://scripts/v4/part_geom.gd")
 
 const MAX_BALLS := 6
 const MAX_R := 17.0
-const LIFE := 10.0
+# v4.58：不再用 10 秒壽命判定出界；改成偵測「真的被困住」才救援／判停（見 _stuck_check）。
+# HARD_LIFE 只是防無限迴圈的保險（正常不會碰到）
+const HARD_LIFE := 45.0
+const STUCK_WINDOW := 3.0     # 看最近幾秒的軌跡
+const STUCK_SPAN := 90.0      # 這段時間內活動範圍長寬都小於它 → 困在原地
+const LOOP_HITS := 6          # 這段時間內撞了這麼多次……
+const LOOP_PARTS := 2         # ……卻只撞這幾隻動物……
+const LOOP_SPAN_X := 140.0    # ……而且左右幾乎沒移動 → 原地彈跳迴圈（例如象鼻朝上一直彈）
+const TRACK_STEP := 0.1       # 軌跡取樣間隔（秒）
 const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
@@ -215,9 +223,22 @@ func _physics_process(delta: float) -> void:
 			balls.remove_at(i)
 			i -= 1
 			continue
-		elif t > LIFE or b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
+		elif t > HARD_LIFE or b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
 				or b.position.y > G.VIEW_H + 40.0:
 			_settle(b, "出界")
+		elif _stuck_check(b, t):
+			# 真的被困住（原地打轉或同兩隻動物之間來回彈）：先推一把救援，推了 MAX_NUDGE 次還困住才判停
+			var n2 := int(b.get_meta("nudge")) + 1
+			b.set_meta("nudge", n2)
+			b.set_meta("trk", [])
+			b.set_meta("hitlog", [])
+			if n2 > MAX_NUDGE:
+				_settle(b, "停止")
+			else:
+				var side := -1.0 if randf() < 0.5 else 1.0
+				b.linear_velocity = Vector2(side * randf_range(220.0, 320.0), -260.0)
+				if host.has_method("on_ball_nudge"):
+					host.on_ball_nudge(b)
 		elif b.linear_velocity.length() < IDLE_SPEED:
 			var idle := float(b.get_meta("idle")) + delta
 			b.set_meta("idle", idle)
@@ -235,6 +256,42 @@ func _physics_process(delta: float) -> void:
 			b.set_meta("idle", 0.0)
 		i -= 1
 	queue_redraw()
+
+
+# 困住偵測（v4.58）：最近 STUCK_WINDOW 秒的軌跡夠小（原地打轉），或一直只撞同一兩隻動物、左右幾乎不動（彈跳迴圈）
+func _stuck_check(b: RigidBody2D, t: float) -> bool:
+	var trk: Array = b.get_meta("trk", [])
+	if trk.is_empty() or t - float((trk[trk.size() - 1] as Vector3).z) >= TRACK_STEP:
+		trk.append(Vector3(b.position.x, b.position.y, t))
+	while trk.size() > 0 and t - float((trk[0] as Vector3).z) > STUCK_WINDOW:
+		trk.pop_front()
+	b.set_meta("trk", trk)
+	var hl: Array = b.get_meta("hitlog", [])
+	while hl.size() > 0 and t - float((hl[0] as Vector2).x) > STUCK_WINDOW:
+		hl.pop_front()
+	b.set_meta("hitlog", hl)
+	# 軌跡還不滿一個觀察窗就不判斷
+	if trk.size() < 2 or t - float((trk[0] as Vector3).z) < STUCK_WINDOW - TRACK_STEP * 1.5:
+		return false
+	var x0 := INF
+	var x1 := -INF
+	var y0 := INF
+	var y1 := -INF
+	for v in trk:
+		var q := v as Vector3
+		x0 = minf(x0, q.x)
+		x1 = maxf(x1, q.x)
+		y0 = minf(y0, q.y)
+		y1 = maxf(y1, q.y)
+	if x1 - x0 < STUCK_SPAN and y1 - y0 < STUCK_SPAN:
+		return true
+	if hl.size() >= LOOP_HITS and x1 - x0 < LOOP_SPAN_X:
+		var seen := {}
+		for h in hl:
+			seen[int((h as Vector2).y)] = true
+		if seen.size() <= LOOP_PARTS:
+			return true
+	return false
 
 
 # 回彈到拉把：直接移除（不結算、不算這顆球）
@@ -408,6 +465,10 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		return
 	last[idx] = now
 	ball.set_meta("last_hit", last)
+	# 困住偵測用的撞擊紀錄：[壽命秒數, 動物索引]
+	var hl: Array = ball.get_meta("hitlog", [])
+	hl.append(Vector2(float(ball.get_meta("life")), float(idx)))
+	ball.set_meta("hitlog", hl)
 
 	if int(ball.get_meta("hits")) >= HITS_CAP:
 		return  # 防爆：同一顆球最多計算 70 次碰撞

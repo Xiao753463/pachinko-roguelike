@@ -154,11 +154,11 @@ const PARTS := {
 	},
 	"armadillo": {
 		"name": "犰狳", "tag": "狳", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 27.0, "bounce": 0.85, "pts": 9, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 27.0, "bounce": 0.62, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
 		"rarity": "common", "cost": 60, "dp": 1,
 		"color": Color("#b9a48a"),
 		"look": {"eyes": "dot", "shell": "band"},
-		"desc": "縮成一顆硬球的犰狳：又粗又彈，+9 聲勢，球路容易被彈歪。",
+		"desc": "縮成一顆硬球的犰狳：殼很硬但不太彈，+6 聲勢，球路容易被撞歪。",
 		"lore": "每晚被鋼珠砸，殼越砸越硬",
 	},
 	"turtle": {
