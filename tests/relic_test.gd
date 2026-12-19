@@ -75,6 +75,7 @@ func _ready() -> void:
 	_test_loot()
 	_test_loot_flow()
 	_test_targets()
+	_test_v467()
 
 	print("RESULT %s (%d checks)" % ["OK (0 fail)" if fails == 0 else "FAIL (%d fail)" % fails, total])
 	get_tree().quit()
@@ -84,7 +85,7 @@ func _ready() -> void:
 func _test_data() -> void:
 	var want := ["feed_bucket", "sunshade", "fish_net", "opening_ribbon", "piggy_bank", "rubber_gloves",
 		"whistle", "incubator", "paper_crown", "paint_bucket", "protest_horn", "office_key"]
-	var ok := RDB.ids().size() == 12
+	var ok := RDB.ids().size() == 32   # v4.67：第二批 20 件，共 32 件
 	for id in want:
 		var d: Dictionary = RDB.def(String(id))
 		ok = ok and not d.is_empty() and String(d.get("name", "")) != "" and String(d.get("desc", "")) != "" \
@@ -276,26 +277,20 @@ func _test_paint() -> void:
 	_set_relics([])
 
 
-# ---------------------------------------------------------------- 抗議大聲公：上限 2.6 → 3.0，只到 3.0
+# ---------------------------------------------------------------- 抗議大聲公（v4.67）：每隻小豬落地 +35，不再改接力上限
 func _test_horn() -> void:
 	_set_relics([])
 	game.score.combo = 200
 	_check("horn_off_cap", is_equal_approx(game.score.combo_mul(), SC.COMBO_CAP), "mul=%.2f" % game.score.combo_mul())
+	_check("horn_off_land", is_equal_approx(game.relic_land_bonus(null), 0.0))
 	_set_relics(["protest_horn"])
-	_check("horn_cap_3", is_equal_approx(game.score.combo_mul(), 3.0), "mul=%.2f" % game.score.combo_mul())
-	game.score.combo = 10
-	_check("horn_low_combo_same", is_equal_approx(game.score.combo_mul(), 1.5))
-	# 不重複：拿第二件不會成功，上限也不會再往上
+	_check("horn_cap_same", is_equal_approx(game.score.combo_mul(), SC.COMBO_CAP), "mul=%.2f" % game.score.combo_mul())
+	var a: float = game.relic_land_bonus(null)
+	var b: float = game.relic_land_bonus(null)
+	_check("horn_land_35", is_equal_approx(a, 35.0) and is_equal_approx(b, 35.0), "a=%.0f b=%.0f" % [a, b])
 	game.relic_slots = RDB.SLOTS_MAX
 	_check("horn_no_dup", not game.add_relic("protest_horn") and game.relics.count("protest_horn") == 1)
-	# 就算資料被疊兩次（假設情況），上限也夾在 COMBO_CAP_LIMIT
-	game.relics.append("protest_horn")
-	game._sync_relics()
-	game.score.combo = 200
-	_check("horn_limit", is_equal_approx(game.score.combo_mul(), RDB.COMBO_CAP_LIMIT), "mul=%.2f" % game.score.combo_mul())
 	_set_relics([])
-	game.score.combo = 200
-	_check("horn_removed", is_equal_approx(game.score.combo_mul(), SC.COMBO_CAP))
 
 
 # ---------------------------------------------------------------- 園長辦公室鑰匙：5 → 6 隻、宵禁 3 → 4 隻
@@ -481,13 +476,23 @@ func _test_loot() -> void:
 	_check("loot_rules_random_owned", all_ok, info)
 	# 傳說出現過（第 6 關），確認不是永遠抽不到
 	var seen_key := false
-	for k in 30:
-		var owned2: Array = []
-		if k % 2 == 1:
-			owned2 = ["protest_horn"]
-		if RDB.roll_loot(6, owned2).has("office_key"):
-			seen_key = true
-	_check("loot_l6_key_reachable", seen_key)
+	# v4.67：傳說有 3 件。稀有全部持有時，第 6 關的保證格一定退到傳說；其他傳說也持有時就是剩下那件
+	var rares: Array = []
+	var legends: Array = []
+	for id in RDB.ids():
+		if RDB.rar(String(id)) == "rare":
+			rares.append(String(id))
+		elif RDB.rar(String(id)) == "legend":
+			legends.append(String(id))
+	var all_reach := legends.size() == 3
+	for lg in legends:
+		var owned3: Array = rares.duplicate()
+		for other in legends:
+			if other != lg:
+				owned3.append(other)
+		all_reach = all_reach and RDB.roll_loot(6, owned3).has(lg)
+	seen_key = all_reach
+	_check("loot_l6_key_reachable", seen_key, str(legends))
 
 
 # 第 3、6 關魔王過關 → 三選一；第 9 關 → 直接補給站（之後收工）；放棄、拿取、滿格
@@ -554,3 +559,225 @@ func _test_targets() -> void:
 	_check("act_targets", ok, "ACT_STEP=%.2f %s" % [game.ACT_STEP, str(ts)])
 	_check("act_mul", is_equal_approx(game.act_mul(2), 1.0) and is_equal_approx(game.act_mul(4), 1.0 + game.ACT_STEP)
 		and is_equal_approx(game.act_mul(8), 1.0 + 2.0 * game.ACT_STEP))
+
+
+# ================================================================ v4.67 第二批 20 件
+func _test_v467() -> void:
+	var hs := SC.HIT_SCALE
+	# --- 失物招領箱：撞碎鐵樁 +3 代幣
+	_goto(1)
+	_set_relics(["lost_found"])
+	var bl := _ball(Vector2(300, 400))
+	var c0: int = game.coin_total
+	game.on_peg_hit(bl, Vector2(300, 400), 0, true)
+	_check("lost_found_coins", game.coin_total == c0 + 3, "%d→%d" % [c0, game.coin_total])
+	_set_relics([])
+	c0 = game.coin_total
+	game.on_peg_hit(bl, Vector2(300, 400), 0, true)
+	_check("lost_found_off", game.coin_total == c0)
+	_kill(bl)
+
+	# --- 止滑襪：吸震墊 0.45 → 0.725
+	board.reset()
+	var pi: int = board.place_hazard("pad", 4, 14, 30)
+	var pp: Dictionary = board.parts[pi]
+	_set_relics(["nonslip_sock"])
+	var bs := _ball(Vector2(300, 400))
+	bs.freeze = false
+	bs.linear_velocity = Vector2(400, 0)
+	bm._hazard_effect(bs, pp, DB.def("pad"))
+	_check("sock_damp", is_equal_approx(bs.linear_velocity.x, 400.0 * lerpf(float(DB.def("pad").get("damp_mul", 0.45)), 1.0, 0.5)),
+		"v=%.1f" % bs.linear_velocity.x)
+	_kill(bs)
+	_set_relics([])
+
+	# --- 小籠子：牌組 ≤ 8 張 +2；傷疤徽章：每次沒進站 +1（最多 8）
+	_goto(1)
+	_set_relics(["small_cage"])
+	game.score.flat_pts = game._relic_flat_pts()
+	_check("cage_thin", game._deck_size() <= 8 and is_equal_approx(game.score.flat_pts, 2.0), "deck=%d flat=%.0f" % [game._deck_size(), game.score.flat_pts])
+	_check("cage_hit", _gain("hedgehog") == roundf((4.0 + 2.0) * hs))
+	game.deck.add(["sparrow", "sparrow"])
+	_check("cage_fat", is_equal_approx(game._relic_flat_pts(), 0.0), "deck=%d" % game._deck_size())
+	_set_relics(["scar_badge"])
+	game.miss_total = 0
+	game.on_ball_missed(Vector2(300, 600), "出界")
+	game.on_ball_missed(Vector2(300, 600), "出界")
+	_check("scar_2", is_equal_approx(game._relic_flat_pts(), 2.0), "miss=%d" % game.miss_total)
+	game.miss_total = 30
+	_check("scar_cap8", is_equal_approx(game._relic_flat_pts(), 8.0))
+	game.miss_total = 0
+	game.score.flat_pts = 0.0
+	_set_relics([])
+
+	# --- 末班車票：最後 1 隻起始倍率 ×1.25；員工名牌：第 1 隻派遣點 +1；多一個飯碗：上限 +1
+	_set_relics(["last_ticket"])
+	_goto(1)
+	_check("ticket_first_plain", is_equal_approx(game.score.ball_mult, 1.0))
+	game.ball_index = game.balls_max - 1
+	game._begin_ball()
+	_check("ticket_last", is_equal_approx(game.score.ball_mult, 1.25), "mult=%.3f" % game.score.ball_mult)
+	_set_relics([])
+	_goto(1)
+	var left0: int = game.place_left
+	var cap0: int = game.place_cap()
+	_set_relics(["name_tag", "extra_bowl"])
+	_goto(1)
+	_check("name_tag_start", game.place_left == left0 + 1, "%d→%d" % [left0, game.place_left])
+	_check("bowl_cap", game.place_cap() == cap0 + 1)
+	_set_relics([])
+
+	# --- 接力棒：接力 12 → 倍率 ×1.2，每投一次
+	_goto(1)
+	_set_relics(["relay_baton"])
+	var bb := _ball(Vector2(300, 400))
+	game.relic_shot.clear()
+	game.score.ball_mult = 1.0
+	game.score.combo = 11
+	game._relic_hit_event(bb)
+	var m11: float = game.score.ball_mult
+	game.score.combo = 12
+	game._relic_hit_event(bb)
+	var m12: float = game.score.ball_mult
+	game._relic_hit_event(bb)
+	_check("baton_x12", is_equal_approx(m11, 1.0) and is_equal_approx(m12, 1.2) and is_equal_approx(game.score.ball_mult, 1.2),
+		"%.2f %.2f %.2f" % [m11, m12, game.score.ball_mult])
+	_kill(bb)
+	_set_relics([])
+
+	# --- 草原旗幟：陸地夥伴 ≥ 6 隻，陸地夥伴 +4
+	_goto(1)
+	board.reset()
+	var land: Vector2i = DB.region_rows_of("land")
+	_set_relics(["herd_flag"])
+	for k in 5:
+		board.place("hedgehog", 2 + k * 5, land.x + 2, 0)
+	var g5 := _gain("hedgehog")
+	board.place("hedgehog", 2, land.x + 8, 0)
+	var g6 := _gain("hedgehog")
+	var gsky := _gain("sparrow")
+	_check("flag_6", g5 == roundf(4.0 * hs) and g6 == roundf((4.0 + 4.0) * hs) and gsky == roundf(4.0 * hs),
+		"5=%.0f 6=%.0f sky=%.0f" % [g5, g6, gsky])
+	_set_relics([])
+
+	# --- 象腳印章：衝撞速度 ×1.15、接力 +1
+	board.reset()
+	_set_relics(["hoof_stamp"])
+	var ei: int = board.place("elephant", 10, land.x + 6, 0)
+	var be := _ball(board.raw_center_of(board.parts[ei]) + Vector2(-60, 0))
+	be.freeze = false
+	game.score.combo = 0
+	bm._part_effect(be, board.parts[ei], DB.def("elephant"), ei)
+	var want_v: float = float(DB.def("elephant")["kick"]) * float(bm.IMPULSE_SCALE) * 1.15
+	_check("hoof_speed", absf(be.linear_velocity.length() - want_v) < 1.0 and game.score.combo == 1,
+		"v=%.0f want=%.0f combo=%d" % [be.linear_velocity.length(), want_v, game.score.combo])
+	_kill(be)
+	_set_relics([])
+
+	# --- 美工刀：封條少 1 張（第 6 關 1→0、第 9 關 2→1）
+	_set_relics(["box_cutter"])
+	_goto(6)
+	var s6: int = game.seal_count
+	_goto(9)
+	var s9: int = game.seal_count
+	_check("cutter_seals", s6 == 0 and s9 == 1 and board.slot_seals.size() == 1, "l6=%d l9=%d" % [s6, s9])
+	_set_relics([])
+
+	# --- 鐵剪：電擊柵欄（耐久 3）一下削 2
+	_goto(1)
+	board.reset()
+	_set_relics(["bolt_cutter"])
+	var fi: int = board.place_hazard("fence", 4, 14, 0)
+	var bf := _ball(Vector2(300, 400))
+	bm._hazard_hit(bf, board.parts[fi], DB.def("fence"), fi)
+	_check("bolt_chip2", int(board.parts[fi].get("hp", 0)) == int(DB.def("fence")["hp"]) - 2, "hp=%d" % int(board.parts[fi].get("hp", 0)))
+	_kill(bf)
+	_set_relics([])
+
+	# --- 阿撿的會員卡：翻垃圾桶 20 → 10、送走手續費減半
+	game.sell_count = 0
+	var fee0: int = game._sell_price()
+	_set_relics(["member_card"])
+	_check("card_reroll", game.reroll_cost() == 10)
+	_check("card_sell_half", game._sell_price() == fee0 / 2, "%d→%d" % [fee0, game._sell_price()])
+	_set_relics([])
+
+	# --- 園長的旋轉椅：倍率上限 2.2 → 2.6；金飼料盆：夥伴 ×1.2（鐵樁不吃）
+	_set_relics(["swivel_chair", "golden_trough"])
+	_check("chair_cap", is_equal_approx(game.score.mult_cap, 2.6))
+	_check("trough_pts", _gain("hedgehog") == roundf(4.0 * 1.2 * hs) and _gain("stone", true) == roundf(float(DB.def("stone")["pts"]) * hs))
+	_set_relics([])
+	_check("chair_off", is_equal_approx(game.score.mult_cap, SC.BALL_MULT_CAP))
+
+	# --- 全家福：同時 4 隻小豬 → 每隻 +30，每投一次
+	_set_relics(["family_photo"])
+	game.relic_shot.clear()
+	var crowd: Array = []
+	for k in 3:
+		crowd.append(_ball(Vector2(200 + k * 40, 400)))
+	for b in crowd:
+		b.set_meta("raw", 0.0)
+	game._relic_split_event()
+	var r3 := float(crowd[0].get_meta("raw"))
+	crowd.append(_ball(Vector2(400, 400)))
+	crowd[3].set_meta("raw", 0.0)
+	game._relic_split_event()
+	game._relic_split_event()
+	_check("photo_4", is_equal_approx(r3, 0.0) and is_equal_approx(float(crowd[0].get_meta("raw")), 30.0)
+		and is_equal_approx(float(crowd[3].get_meta("raw")), 30.0), "r3=%.0f r=%.0f" % [r3, float(crowd[0].get_meta("raw"))])
+	for b in crowd:
+		_kill(b)
+	_set_relics([])
+
+	# --- 救生圈：每關 1 次，沒進站改算 ×0.5
+	_goto(1)
+	_set_relics(["life_ring"])
+	game.relic_used.clear()
+	game.score.begin_shot()
+	var br1 := _ball(Vector2(300, 700))
+	br1.set_meta("raw", 100.0)
+	bm._settle(br1, "出界")
+	var saved: float = game.score.shot_total
+	game.score.begin_shot()
+	var br2 := _ball(Vector2(300, 700))
+	br2.set_meta("raw", 100.0)
+	bm._settle(br2, "出界")
+	_check("ring_once", saved > 0.0 and is_equal_approx(game.score.shot_total, 0.0), "saved=%.0f second=%.0f" % [saved, game.score.shot_total])
+	_set_relics([])
+
+	# --- 許願池硬幣：最高那格 +0.5
+	_set_relics([])
+	_goto(4)
+	var hi0: float = 0.0
+	for m in board.slot_muls:
+		hi0 = maxf(hi0, float(m))
+	_set_relics(["wishing_coin"])
+	_goto(4)
+	var hi1: float = 0.0
+	for m in board.slot_muls:
+		hi1 = maxf(hi1, float(m))
+	_check("wish_high", is_equal_approx(hi1, hi0 + 0.5), "%.2f→%.2f" % [hi0, hi1])
+	_set_relics([])
+
+	# --- 連署書：每打倒一個魔王 +6%
+	_set_relics(["petition"])
+	game.level = 1
+	var p1: float = game.relic_land_mul()
+	game.level = 4
+	var p4: float = game.relic_land_mul()
+	game.level = 7
+	var p7: float = game.relic_land_mul()
+	_check("petition", is_equal_approx(p1, 1.0) and is_equal_approx(p4, 1.06) and is_equal_approx(p7, 1.12), "%.2f %.2f %.2f" % [p1, p4, p7])
+	_set_relics([])
+
+	# --- 園長的金庫：撿代幣 ×2
+	_goto(1)
+	_set_relics(["coin_vault"])
+	var bc := _ball(Vector2(300, 500))
+	game.coins.clear()
+	game.coins.append({"p": Vector2(300, 500), "val": 8, "taken": false})
+	var cv0: int = game.coin_total
+	game._collect_coins()
+	_check("vault_x2", game.coin_total == cv0 + 16, "%d→%d" % [cv0, game.coin_total])
+	_kill(bc)
+	_set_relics([])

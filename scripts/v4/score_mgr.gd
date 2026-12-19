@@ -29,6 +29,11 @@ var events: Array = []
 # 抗爭道具（v4.65）：game._sync_relics() 寫入；沒有道具時等於原本的公式
 var combo_cap := COMBO_CAP        # 接力加成上限（抗議大聲公放寬）
 var region_pts := {}              # 區域 → 夥伴被撞時本身聲勢 +N（飼料桶、遮陽棚、撈網）
+var mult_cap := BALL_MULT_CAP     # v4.67 倍率上限（園長的旋轉椅放寬）
+var pts_mul := 1.0                # v4.67 夥伴聲勢倍率（金飼料盆）
+var flat_pts := 0.0               # v4.67 夥伴被撞時一律 +N（小籠子、傷疤徽章；game 每隻小豬重算）
+var herd: Array = []              # v4.67 [{region, min, val}]：該區夥伴達 min 隻時 +val（草原旗幟）
+var region_count := Callable()    # v4.67 回傳 {區域: 機台上夥伴數}（game 接到 board.region_counts）
 
 
 func begin_shot() -> void:
@@ -55,13 +60,33 @@ static func part_pts(p: Dictionary, d: Dictionary) -> float:
 
 # 抗爭道具的區域加成：只給夥伴（鐵樁、設施不算）
 func relic_pts(p: Dictionary, d: Dictionary) -> float:
-	if region_pts.is_empty() or bool(p.get("seed", false)):
+	if bool(p.get("seed", false)):
 		return 0.0
-	return float(region_pts.get(String(d.get("region", "")), 0.0))
+	var rg := String(d.get("region", ""))
+	var v := flat_pts + float(region_pts.get(rg, 0.0))
+	if not herd.is_empty() and region_count.is_valid():
+		var cnt: Dictionary = region_count.call()
+		for h in herd:
+			if String(h["region"]) == rg and int(cnt.get(rg, 0)) >= int(h["min"]):
+				v += float(h["val"])
+	return v
+
+
+# 草原旗幟這類「達成條件才加」的加成目前有沒有生效（回饋用）
+func herd_active(d: Dictionary) -> bool:
+	if herd.is_empty() or not region_count.is_valid():
+		return false
+	var rg := String(d.get("region", ""))
+	var cnt: Dictionary = region_count.call()
+	for h in herd:
+		if String(h["region"]) == rg and int(cnt.get(rg, 0)) >= int(h["min"]):
+			return true
+	return false
 
 
 func hit(p: Dictionary, d: Dictionary) -> float:
-	var gain := roundf((part_pts(p, d) + relic_pts(p, d)) * float(p["boost"]) * combo_mul() * HIT_SCALE)
+	var pm := pts_mul if not bool(p.get("seed", false)) else 1.0
+	var gain := roundf((part_pts(p, d) + relic_pts(p, d)) * pm * float(p["boost"]) * combo_mul() * HIT_SCALE)
 	hits_total += 1
 	add_combo(int(d["combo"]) + int(p.get("combo_add", 0)))
 	if events.size() < 400:

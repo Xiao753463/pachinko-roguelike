@@ -151,5 +151,166 @@ static func icon(ci: CanvasItem, c: Vector2, r: float, kind: String, col: Color)
 			COMIC.poly(ci, shaft, col, w * 0.9)
 			ci.draw_line(c + Vector2(r * 0.42, r * 0.42), c + Vector2(r * 0.2, r * 0.66), INK, w * 1.2)
 			ci.draw_line(c + Vector2(r * 0.66, r * 0.62), c + Vector2(r * 0.46, r * 0.84), INK, w * 1.2)
+		# ---------- v4.67 第二批 ----------
+		"box":
+			var bx := Rect2(c + Vector2(-r * 0.8, -r * 0.35), Vector2(r * 1.6, r * 1.15))
+			COMIC.rrect(ci, bx, r * 0.08, col)
+			COMIC.rrect_outline(ci, bx, r * 0.08, INK, w)
+			var lid := PackedVector2Array([c + Vector2(-r * 0.9, -r * 0.35), c + Vector2(-r * 0.6, -r * 0.8),
+				c + Vector2(r * 0.6, -r * 0.8), c + Vector2(r * 0.9, -r * 0.35)])
+			COMIC.poly(ci, lid, col.lightened(0.2), w * 0.9)
+			COMIC.disc(ci, c + Vector2(-r * 0.2, r * 0.25), r * 0.22, COMIC.YEL, w * 0.6)
+			COMIC.disc(ci, c + Vector2(r * 0.3, r * 0.35), r * 0.18, COMIC.YEL, w * 0.6)
+		"sock":
+			var sk := PackedVector2Array([c + Vector2(-r * 0.35, -r * 0.9), c + Vector2(r * 0.25, -r * 0.9),
+				c + Vector2(r * 0.25, r * 0.25), c + Vector2(r * 0.85, r * 0.45), c + Vector2(r * 0.8, r * 0.9),
+				c + Vector2(-r * 0.2, r * 0.9), c + Vector2(-r * 0.35, r * 0.5)])
+			COMIC.poly(ci, sk, col, w)
+			for k in 3:
+				ci.draw_circle(c + Vector2(-r * 0.05 + float(k) * r * 0.28, r * 0.72), r * 0.07, INK)
+			ci.draw_line(c + Vector2(-r * 0.35, -r * 0.6), c + Vector2(r * 0.25, -r * 0.6), INK, w * 0.7)
+		"cage":
+			var cg := Rect2(c + Vector2(-r * 0.75, -r * 0.6), Vector2(r * 1.5, r * 1.45))
+			ci.draw_arc(c + Vector2(0, -r * 0.6), r * 0.75, PI, TAU, 14, INK, w)
+			for k in 5:
+				var x := -r * 0.75 + float(k) * r * 0.375
+				ci.draw_line(c + Vector2(x, -r * 0.6), c + Vector2(x, r * 0.85), col.darkened(0.3), w)
+			ci.draw_line(c + Vector2(-r * 0.85, r * 0.85), c + Vector2(r * 0.85, r * 0.85), INK, w * 1.3)
+			# 被拆開的一根
+			ci.draw_line(c + Vector2(r * 0.2, -r * 0.2), c + Vector2(r * 0.95, -r * 0.55), COMIC.RED, w)
+		"ticket":
+			var tk := Rect2(c + Vector2(-r * 0.9, -r * 0.5), Vector2(r * 1.8, r * 1.0))
+			COMIC.rrect(ci, tk, r * 0.1, col)
+			COMIC.rrect_outline(ci, tk, r * 0.1, INK, w)
+			for k in 4:
+				ci.draw_circle(c + Vector2(r * 0.35, -r * 0.35 + float(k) * r * 0.23), r * 0.05, INK)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.65, -r * 0.2), Vector2(r * 0.75, r * 0.15)), INK, true)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.65, r * 0.1), Vector2(r * 0.5, r * 0.12)), INK, true)
+		"tag":
+			var tg := Rect2(c + Vector2(-r * 0.8, -r * 0.45), Vector2(r * 1.6, r * 1.1))
+			COMIC.rrect(ci, tg, r * 0.12, CREAM)
+			COMIC.rrect_outline(ci, tg, r * 0.12, INK, w)
+			ci.draw_rect(Rect2(tg.position + Vector2(w * 0.5, w * 0.5), Vector2(tg.size.x - w, r * 0.3)), col, true)
+			ci.draw_line(c + Vector2(0, -r * 0.95), c + Vector2(0, -r * 0.45), INK, w)
+			COMIC.disc(ci, c + Vector2(-r * 0.35, r * 0.25), r * 0.22, Color("#ffc2d4"), w * 0.6)
+			ci.draw_line(c + Vector2(r * 0.05, r * 0.2), c + Vector2(r * 0.6, r * 0.2), INK, w * 0.7)
+			ci.draw_line(c + Vector2(r * 0.05, r * 0.42), c + Vector2(r * 0.45, r * 0.42), INK, w * 0.7)
+		"scar":
+			COMIC.disc(ci, c, r * 0.85, col, w)
+			ci.draw_line(c + Vector2(-r * 0.5, -r * 0.45), c + Vector2(r * 0.45, r * 0.5), INK, w * 1.2)
+			for k in 3:
+				var t := -0.3 + float(k) * 0.3
+				var m := c + Vector2(t * r, t * r)
+				ci.draw_line(m + Vector2(-r * 0.18, r * 0.18), m + Vector2(r * 0.18, -r * 0.18), INK, w * 0.8)
+		"baton":
+			var bt := PackedVector2Array([c + Vector2(-r * 0.85, r * 0.5), c + Vector2(r * 0.55, -r * 0.85),
+				c + Vector2(r * 0.85, -r * 0.55), c + Vector2(-r * 0.55, r * 0.85)])
+			COMIC.poly(ci, bt, col, w)
+			ci.draw_line(c + Vector2(-r * 0.25, -r * 0.05), c + Vector2(r * 0.05, r * 0.25), CREAM, w)
+			ci.draw_line(c + Vector2(r * 0.1, -r * 0.4), c + Vector2(r * 0.4, -r * 0.1), CREAM, w)
+		"flag":
+			ci.draw_line(c + Vector2(-r * 0.6, -r * 0.9), c + Vector2(-r * 0.6, r * 0.95), Color("#a0643a"), w * 1.3)
+			var fl := PackedVector2Array([c + Vector2(-r * 0.6, -r * 0.85), c + Vector2(r * 0.9, -r * 0.55),
+				c + Vector2(r * 0.6, -r * 0.2), c + Vector2(r * 0.9, r * 0.15), c + Vector2(-r * 0.6, r * 0.1)])
+			COMIC.poly(ci, fl, col, w)
+			COMIC.disc(ci, c + Vector2(r * 0.05, -r * 0.35), r * 0.16, CREAM, w * 0.6)
+		"stamp":
+			var hd := Rect2(c + Vector2(-r * 0.25, -r * 0.9), Vector2(r * 0.5, r * 0.75))
+			COMIC.rrect(ci, hd, r * 0.15, Color("#a0643a"))
+			COMIC.rrect_outline(ci, hd, r * 0.15, INK, w * 0.8)
+			var bs := Rect2(c + Vector2(-r * 0.8, -r * 0.2), Vector2(r * 1.6, r * 0.45))
+			COMIC.rrect(ci, bs, r * 0.08, col)
+			COMIC.rrect_outline(ci, bs, r * 0.08, INK, w)
+			# 印出來的腳印
+			COMIC.disc(ci, c + Vector2(0, r * 0.65), r * 0.26, COMIC.RED, w * 0.5)
+			for k in 3:
+				ci.draw_circle(c + Vector2((float(k) - 1.0) * r * 0.2, r * 0.36), r * 0.07, COMIC.RED)
+		"cutter":
+			var bl := PackedVector2Array([c + Vector2(-r * 0.9, r * 0.35), c + Vector2(r * 0.2, -r * 0.75),
+				c + Vector2(r * 0.55, -r * 0.4), c + Vector2(-r * 0.55, r * 0.7)])
+			COMIC.poly(ci, bl, col, w)
+			var tip := PackedVector2Array([c + Vector2(r * 0.2, -r * 0.75), c + Vector2(r * 0.9, -r * 0.95),
+				c + Vector2(r * 0.55, -r * 0.4)])
+			COMIC.poly(ci, tip, COMIC.SILVER, w * 0.8)
+			for k in 3:
+				var m := c + Vector2(-r * 0.45 + float(k) * r * 0.25, r * 0.3 - float(k) * r * 0.25)
+				ci.draw_line(m, m + Vector2(r * 0.12, r * 0.12), INK, w * 0.6)
+		"pliers":
+			for sx in [-1.0, 1.0]:
+				ci.draw_line(c + Vector2(sx * r * 0.15, -r * 0.1), c + Vector2(sx * r * 0.65, r * 0.9), col, w * 2.2)
+				ci.draw_line(c + Vector2(sx * r * 0.15, -r * 0.1), c + Vector2(-sx * r * 0.2, -r * 0.9), COMIC.SILVER, w * 1.8)
+			COMIC.disc(ci, c + Vector2(0, -r * 0.1), r * 0.16, COMIC.SILVER, w * 0.7)
+		"card":
+			var cd := Rect2(c + Vector2(-r * 0.9, -r * 0.6), Vector2(r * 1.8, r * 1.2))
+			COMIC.rrect(ci, cd, r * 0.15, col)
+			COMIC.rrect_outline(ci, cd, r * 0.15, INK, w)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.9 + w, -r * 0.3), Vector2(r * 1.8 - w * 2.0, r * 0.22)), INK, true)
+			COMIC.disc(ci, c + Vector2(r * 0.45, r * 0.25), r * 0.2, COMIC.YEL, w * 0.6)
+			# 浣熊尾巴條紋
+			ci.draw_line(c + Vector2(-r * 0.65, r * 0.25), c + Vector2(-r * 0.1, r * 0.25), INK, w * 0.7)
+		"bowl":
+			var bw := PackedVector2Array([c + Vector2(-r * 0.95, -r * 0.1), c + Vector2(r * 0.95, -r * 0.1),
+				c + Vector2(r * 0.6, r * 0.7), c + Vector2(-r * 0.6, r * 0.7)])
+			COMIC.poly(ci, bw, col, w)
+			ci.draw_line(c + Vector2(-r * 0.7, r * 0.2), c + Vector2(r * 0.7, r * 0.2), COMIC.RED, w)
+			for k in 3:
+				ci.draw_circle(c + Vector2((float(k) - 1.0) * r * 0.4, -r * 0.3), r * 0.2, Color("#ffe08a"))
+		"chair":
+			var back := Rect2(c + Vector2(-r * 0.55, -r * 0.95), Vector2(r * 1.1, r * 0.9))
+			COMIC.rrect(ci, back, r * 0.25, col)
+			COMIC.rrect_outline(ci, back, r * 0.25, INK, w)
+			var seat := Rect2(c + Vector2(-r * 0.7, -r * 0.1), Vector2(r * 1.4, r * 0.35))
+			COMIC.rrect(ci, seat, r * 0.12, col.darkened(0.15))
+			COMIC.rrect_outline(ci, seat, r * 0.12, INK, w)
+			ci.draw_line(c + Vector2(0, r * 0.25), c + Vector2(0, r * 0.7), INK, w * 1.2)
+			ci.draw_line(c + Vector2(-r * 0.6, r * 0.85), c + Vector2(r * 0.6, r * 0.85), INK, w * 1.2)
+		"photo":
+			var fr := Rect2(c + Vector2(-r * 0.9, -r * 0.7), Vector2(r * 1.8, r * 1.4))
+			COMIC.rrect(ci, fr, r * 0.06, CREAM)
+			COMIC.rrect_outline(ci, fr, r * 0.06, INK, w)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.7, -r * 0.5), Vector2(r * 1.4, r * 1.0)), col, true)
+			for k in 4:
+				COMIC.disc(ci, c + Vector2(-r * 0.5 + float(k) * r * 0.33, r * 0.15), r * 0.17, Color("#ffb3c8"), w * 0.5)
+		"ring":
+			ci.draw_arc(c, r * 0.65, 0.0, TAU, 24, INK, r * 0.55)
+			ci.draw_arc(c, r * 0.65, 0.0, TAU, 24, col, r * 0.42)
+			for k in 4:
+				var a := float(k) * PI * 0.5 + PI * 0.25
+				ci.draw_line(c + Vector2(cos(a), sin(a)) * r * 0.45, c + Vector2(cos(a), sin(a)) * r * 0.85, CREAM, r * 0.22)
+		"coin":
+			COMIC.disc(ci, c, r * 0.8, col, w)
+			ci.draw_arc(c, r * 0.55, 0.0, TAU, 20, INK, w * 0.6)
+			# 許願的星星
+			var st := PackedVector2Array()
+			for k in 10:
+				var rr := r * (0.38 if k % 2 == 0 else 0.16)
+				var a := -PI * 0.5 + float(k) * PI / 5.0
+				st.append(c + Vector2(cos(a), sin(a)) * rr)
+			ci.draw_colored_polygon(st, INK)
+		"scroll":
+			var sh := Rect2(c + Vector2(-r * 0.65, -r * 0.8), Vector2(r * 1.3, r * 1.6))
+			COMIC.rrect(ci, sh, r * 0.06, col)
+			COMIC.rrect_outline(ci, sh, r * 0.06, INK, w)
+			for k in 4:
+				ci.draw_line(c + Vector2(-r * 0.45, -r * 0.5 + float(k) * r * 0.3), c + Vector2(r * 0.45, -r * 0.5 + float(k) * r * 0.3), INK, w * 0.6)
+			ci.draw_line(c + Vector2(r * 0.0, r * 0.6), c + Vector2(r * 0.45, r * 0.5), COMIC.RED, w)
+		"trough":
+			var tr := PackedVector2Array([c + Vector2(-r * 0.95, -r * 0.15), c + Vector2(r * 0.95, -r * 0.15),
+				c + Vector2(r * 0.7, r * 0.65), c + Vector2(-r * 0.7, r * 0.65)])
+			COMIC.poly(ci, tr, col, w)
+			for k in 4:
+				ci.draw_circle(c + Vector2(-r * 0.55 + float(k) * r * 0.37, -r * 0.3), r * 0.17, Color("#ffe08a"))
+			for k in 3:
+				var a := -PI * 0.75 + float(k) * PI * 0.25
+				ci.draw_line(c + Vector2(0, -r * 0.3) + Vector2(cos(a), sin(a)) * r * 0.55, c + Vector2(0, -r * 0.3) + Vector2(cos(a), sin(a)) * r * 0.85, COMIC.YEL, w * 0.8)
+		"safe":
+			var sf := Rect2(c + Vector2(-r * 0.8, -r * 0.8), Vector2(r * 1.6, r * 1.6))
+			COMIC.rrect(ci, sf, r * 0.12, col)
+			COMIC.rrect_outline(ci, sf, r * 0.12, INK, w)
+			COMIC.disc(ci, c, r * 0.42, COMIC.SILVER.darkened(0.1), w * 0.8)
+			for k in 4:
+				var a := float(k) * PI * 0.5
+				ci.draw_line(c, c + Vector2(cos(a), sin(a)) * r * 0.42, INK, w * 0.7)
+			ci.draw_circle(c, r * 0.1, COMIC.YEL)
 		_:
 			COMIC.disc(ci, c, r * 0.7, col, w)

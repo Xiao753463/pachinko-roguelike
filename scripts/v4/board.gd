@@ -404,11 +404,17 @@ func recalc_boost() -> void:
 # 群居（flock）：盤面上同一種動物越多，每隻的點數越高。
 # 放置／移除／移動時（recalc_boost）算一次快取在 flock_add，碰撞時不必重新掃描。
 const FLOCK_MAX := 8   # 最多算 8 隻
+var region_cache: Dictionary = {}   # v4.67：區域 → 機台上夥伴數（不含鐵樁、園方設施），_recalc_flock 更新
+
+
+func region_counts() -> Dictionary:
+	return region_cache
 
 
 func _recalc_flock() -> void:
 	var count: Dictionary = {}
 	var region_n: Dictionary = {}
+	region_cache = region_n
 	for p in parts:
 		if not alive(p) or bool(p.get("seed", false)):
 			continue

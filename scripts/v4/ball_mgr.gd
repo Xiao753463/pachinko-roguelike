@@ -62,6 +62,10 @@ var flame_tick := 0
 # 抗爭道具（v4.65）：game._sync_relics() 寫入
 var split_decay_add := 0.0     # 育嬰室保溫燈：援軍每層保留比例 +N
 var no_drain_pts := false      # 絕緣手套：電擊柵欄不扣聲勢
+var slow_resist := 0.0         # v4.67 止滑襪：吸震墊、黏鼠板的減速只吃 (1-N)
+var chip_add := 0              # v4.67 鐵剪：撞鐵樁、設施多削 N 點耐久
+var charge_mul := 0.0          # v4.67 象腳印章：衝撞甩出速度 ×(1+N)
+var charge_combo := 0          # v4.67 象腳印章：衝撞時接力 +N
 
 
 func setup(host_node: Node2D, board_node, score_mgr) -> void:
@@ -371,7 +375,7 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			var sdir := Vector2.RIGHT.rotated(deg_to_rad(float(int(f.get("rot", 0)))))
 			b.linear_velocity = sdir * maxf(b.linear_velocity.length(), float(d.get("slide_min", 180.0)))
 		elif eff == "boost":
-			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.10)))
+			score.ball_mult = minf(score.mult_cap, score.ball_mult * float(d.get("mult_step", 1.10)))
 			if host.has_method("on_ball_mult"):
 				host.on_ball_mult(b, score.ball_mult)
 		elif bool(d.get("hazard", false)):
@@ -426,14 +430,15 @@ func _hazard_effect(b: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 			score.combo = maxi(0, int(score.combo) - int(d.get("drain_combo", 2)))
 			info = {"pts": before - after, "combo": cmb, "immune": no_drain_pts}
 		"damp":
-			b.linear_velocity *= float(d.get("damp_mul", 0.45))
+			b.linear_velocity *= lerpf(float(d.get("damp_mul", 0.45)), 1.0, slow_resist)
+			info = {"resist": slow_resist > 0.0}
 			_stuck_grace(b)
 		"watch":
 			score.ball_mult = maxf(HAZ_MULT_FLOOR, score.ball_mult * float(d.get("watch_mul", 0.85)))
 			info = {"mult": score.ball_mult}
 		"glue":
-			b.linear_velocity *= float(d.get("glue_mul", 0.5))
-			info = {"combo": int(score.combo)}
+			b.linear_velocity *= lerpf(float(d.get("glue_mul", 0.5)), 1.0, slow_resist)
+			info = {"combo": int(score.combo), "resist": slow_resist > 0.0}
 			score.combo = 0
 			_stuck_grace(b)
 		"fan":
@@ -466,6 +471,7 @@ func _hazard_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> v
 		if thorned:
 			chip = 3 if chip >= 2 else 2
 			ball.set_meta("thorns", int(ball.get_meta("thorns")) - 1)
+		chip += chip_add
 		var ctr: Vector2 = board.center_of(p)
 		var hp: int = board.damage_peg(idx, chip)
 		_hazard_damaged(ball, ctr, d, hp)
@@ -616,6 +622,7 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		if thorned:
 			chip2 = 3 if chip2 >= 2 else 2
 			ball.set_meta("thorns", int(ball.get_meta("thorns")) - 1)
+		chip2 += chip_add
 		var pctr: Vector2 = board.center_of(p)
 		var php: int = board.damage_peg(idx, chip2)
 		if host.has_method("on_peg_hit"):
@@ -639,7 +646,7 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 			# 節拍珠：每次有效碰撞額外加連擊（碰撞分已用撞擊前的連擊算完）
 			score.add_combo(int(_bp(ball, "hit_combo", 1)))
 		"mult":
-			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(_bp(ball, "hit_mult", 1.06)))
+			score.ball_mult = minf(score.mult_cap, score.ball_mult * float(_bp(ball, "hit_mult", 1.06)))
 			if host.has_method("on_ball_mult"):
 				host.on_ball_mult(ball, score.ball_mult)
 		"lucky":
@@ -691,7 +698,7 @@ func _echo(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
 func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
 	var eff := String(d["eff"])
 	if eff == "mult":
-		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.4)))
+		score.ball_mult = minf(score.mult_cap, score.ball_mult * float(d.get("mult_step", 1.4)))
 		if host.has_method("on_ball_mult"):
 			host.on_ball_mult(ball, score.ball_mult)
 	elif eff == "split":
@@ -735,7 +742,9 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		# 衝撞：不管從哪邊撞來，一律朝動物面對的方向推出去（蝙蝠回聲定位：推向最近、還沒碰過的動物）
 		var cdir := charge_dir(ball, p, d, idx)
 		if cdir != Vector2.ZERO:
-			ball.linear_velocity = cdir * float(d.get("kick", 650.0)) * IMPULSE_SCALE
+			ball.linear_velocity = cdir * float(d.get("kick", 650.0)) * IMPULSE_SCALE * (1.0 + charge_mul)
+			if charge_combo > 0:
+				score.add_combo(charge_combo)
 			if host.has_method("on_charge"):
 				host.on_charge(ball, p, d, cdir)
 	elif eff == "guide":
@@ -1024,7 +1033,7 @@ func _lucky_roll(ball: RigidBody2D) -> void:
 			host.on_lucky(ball, "+%d 連擊" % c, Color("#ffd166"))
 	else:
 		var m := float(_bp(ball, "luck_mult", 1.05))
-		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * m)
+		score.ball_mult = minf(score.mult_cap, score.ball_mult * m)
 		if host.has_method("on_lucky"):
 			host.on_lucky(ball, "倍率 ×%.2f" % m, Color("#8ee6c8"))
 
@@ -1146,6 +1155,19 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		return
 	ball.set_meta("settled", true)
 	# v4.50：小豬一定要落進最底下的終點站格子才計分；出界、逾時、卡住都是 0 分
+	# v4.67 救生圈（抗爭道具）：每關 1 次，沒進站的小豬改算落在 ×save 的格子（host 決定給不給）
+	if reason != SETTLE_LANDED and host != null and host.has_method("relic_miss_save"):
+		var save := float(host.relic_miss_save(ball))
+		if save > 0.0:
+			var stotal: float = ball_value(ball, 0.0, save)
+			score.shot_total += stotal
+			balls.erase(ball)
+			if host.has_method("on_ball_path"):
+				host.on_ball_path(ball.get_meta("path"))
+			if host.has_method("on_ball_landed"):
+				host.on_ball_landed(Vector2(clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0), G.LAND_Y), stotal, {}, save)
+			ball.queue_free()
+			return
 	if reason != SETTLE_LANDED:
 		if host != null and host.get("debug") == true:
 			print("MISS reason=%s hits=%d raw=%.0f" % [reason, int(ball.get_meta("hits")), float(ball.get_meta("raw"))])
@@ -1176,6 +1198,8 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 	# 抗爭道具的落地加成（開幕彩帶等）：加在 extra，照樣乘倍率，仍只走 ball_value
 	if host != null and host.has_method("relic_land_bonus"):
 		extra += float(host.relic_land_bonus(ball))
+	if host != null and host.has_method("relic_land_mul"):
+		pmul *= float(host.relic_land_mul())
 	var total: float = ball_value(ball, extra, pmul)
 	var peff := ""
 	if not pocket.is_empty():
