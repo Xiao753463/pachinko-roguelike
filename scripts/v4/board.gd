@@ -15,6 +15,8 @@ const PG = preload("res://scripts/v4/part_geom.gd")
 const ROTOR_OMEGA := 2.0
 
 var parts: Array = []
+# v4.57：動物本體的反彈係數全域放大（小豬撞動物彈得更高）；牆壁與底盤不變
+const BOUNCE_BOOST := 1.2
 # 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
 var slot_muls: Array = []
 var occ: Array = [{}, {}, {}]
@@ -264,7 +266,7 @@ func _spawn_body(idx: int) -> void:
 		rb.position = ctr
 		rb.sync_to_physics = true
 		var mat := PhysicsMaterial.new()
-		mat.bounce = float(d["bounce"])
+		mat.bounce = float(d["bounce"]) * BOUNCE_BOOST
 		mat.friction = 0.06
 		rb.physics_material_override = mat
 		rb.collision_layer = 2
@@ -290,7 +292,7 @@ func _spawn_body(idx: int) -> void:
 	var sb := StaticBody2D.new()
 	sb.position = ctr
 	var mat2 := PhysicsMaterial.new()
-	mat2.bounce = float(d["bounce"])
+	mat2.bounce = float(d["bounce"]) * BOUNCE_BOOST
 	mat2.friction = 0.04
 	sb.physics_material_override = mat2
 	if shape == "arc":

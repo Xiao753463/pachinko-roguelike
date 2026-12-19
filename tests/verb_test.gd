@@ -121,7 +121,7 @@ func _test_charge() -> void:
 	var face := Vector2(1, 1).normalized()
 	var b := _ball("basic", rc + face * 30.0)
 	_hit(b, ri)
-	_check("charge_front", b.linear_velocity.distance_to(face * 650.0) < 1.0, "v=%s" % b.linear_velocity)
+	_check("charge_front", b.linear_velocity.distance_to(face * 650.0 * BM.IMPULSE_SCALE) < 1.0, "v=%s" % b.linear_velocity)
 	_kill(b)
 	var b2 := _ball("basic", rc - face * 30.0)
 	_hit(b2, ri)
@@ -131,7 +131,7 @@ func _test_charge() -> void:
 	var ec: Vector2 = board.raw_center_of(board.parts[ei])
 	var b3 := _ball("basic", ec + Vector2(-20, 40))
 	_hit(b3, ei)
-	_check("charge_any", b3.linear_velocity.distance_to(Vector2(900, 0)) < 1.0, "v=%s" % b3.linear_velocity)
+	_check("charge_any", b3.linear_velocity.distance_to(Vector2(900, 0) * BM.IMPULSE_SCALE) < 1.0, "v=%s" % b3.linear_velocity)
 	_kill(b3)
 	_reset()
 	var bi: int = board.place("bat", 10, sky.x + 2, 0)
@@ -140,7 +140,7 @@ func _test_charge() -> void:
 	var bc: Vector2 = board.raw_center_of(board.parts[bi])
 	var b4 := _ball("basic", bc + Vector2(0, 40))
 	_hit(b4, bi)
-	var want: Vector2 = (board.raw_center_of(board.parts[ai]) - b4.position).normalized() * 620.0
+	var want: Vector2 = (board.raw_center_of(board.parts[ai]) - b4.position).normalized() * 620.0 * BM.IMPULSE_SCALE
 	_check("charge_seek", b4.linear_velocity.distance_to(want) < 1.0, "v=%s want=%s" % [b4.linear_velocity, want])
 	_kill(b4)
 

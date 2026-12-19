@@ -397,12 +397,12 @@ const PARTS := {
 
 
 # ===== 起始流派（三套起始牌庫；每套都有空／陸／海各一隻便宜碰撞件） =====
-# 派遣點（v4.56）：dispatch_start＝每關開局點數、dispatch_gain＝之後每隻小豬補充的點數、
+# 派遣點（v4.56，v4.57 開局改 2）：dispatch_start＝每關開局點數、dispatch_gain＝之後每隻小豬補充的點數、
 # dispatch＝上限（用不完的點數會留到下一隻小豬，但不能超過上限）。一關可花的總點數約等於起始牌組的總耗費，
 # 牌不會在一關中段就全部擺完。
 const SCHOOLS := [
 	{
-		"id": "nail", "name": "群獸流", "tag": "密度", "dispatch_start": 3, "dispatch_gain": 2, "dispatch": 5,
+		"id": "nail", "name": "群獸流", "tag": "密度", "dispatch_start": 2, "dispatch_gain": 2, "dispatch": 5,
 		"desc": "開局是麻雀、刺蝟、海膽各 1 隻＋3 隻犰狳＋犀牛＋大象：小動物鋪密度，大象把小豬甩回去多撞幾輪。",
 		"color": Color("#dbe7f5"),
 		"deck": [
@@ -412,7 +412,7 @@ const SCHOOLS := [
 		],
 	},
 	{
-		"id": "split", "name": "繁殖流", "tag": "增殖", "dispatch_start": 3, "dispatch_gain": 1, "dispatch": 4,
+		"id": "split", "name": "繁殖流", "tag": "增殖", "dispatch_start": 2, "dispatch_gain": 1, "dispatch": 4,
 		"desc": "開局是 1 隻兔子＋麻雀、刺蝟、海膽各 1 隻＋1 隻啄木鳥：先把兔子擺在球路交會處，生出援軍。",
 		"color": Color("#8ee6c8"),
 		"deck": [
@@ -422,7 +422,7 @@ const SCHOOLS := [
 		],
 	},
 	{
-		"id": "mult", "name": "王者流", "tag": "倍數", "dispatch_start": 3, "dispatch_gain": 2, "dispatch": 4,
+		"id": "mult", "name": "王者流", "tag": "倍數", "dispatch_start": 2, "dispatch_gain": 2, "dispatch": 4,
 		"desc": "開局是 2 頭獅子＋2 隻孔雀＋麻雀、刺蝟、海膽各 1 隻：每一分都靠倍率放大，動物少但單次很痛。",
 		"color": Color("#ffd166"),
 		"deck": [

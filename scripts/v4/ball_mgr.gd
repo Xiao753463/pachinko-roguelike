@@ -30,6 +30,8 @@ const SETTLE_LANDED := "洞口"
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
 const BALL_MASS := 0.8
+# v4.57：動物推出小豬的力道（彈射、衝撞、躍起、接住再丟）全域放大，彈得更大力
+const IMPULSE_SCALE := 1.25
 # 接住再丟（catch）：每顆球最多被接 CATCH_MAX 次；被接住時球凍結、壽命暫停、卡球救援忽略
 const CATCH_MAX := 6
 const CATCH_SNAP := 0.08   # 從碰撞點移到動物手上／嘴裡的時間
@@ -523,11 +525,11 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
 			ball.linear_velocity += tan2 * 220.0 * sgn + dir * 90.0
 		else:
-			ball.linear_velocity += dir * float(d.get("kick", 400.0))
+			ball.linear_velocity += dir * float(d.get("kick", 400.0)) * IMPULSE_SCALE
 	elif eff == "leap":
 		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
 		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
-		ball.linear_velocity = Vector2(side * 160.0 + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)))
+		ball.linear_velocity = Vector2(side * 160.0 + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
 		if host.has_method("on_leap"):
 			host.on_leap(ball, board.center_of(p))
 	elif eff == "portal":
@@ -546,7 +548,7 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		# 衝撞：不管從哪邊撞來，一律朝動物面對的方向推出去（蝙蝠回聲定位：推向最近、還沒碰過的動物）
 		var cdir := charge_dir(ball, p, d, idx)
 		if cdir != Vector2.ZERO:
-			ball.linear_velocity = cdir * float(d.get("kick", 650.0))
+			ball.linear_velocity = cdir * float(d.get("kick", 650.0)) * IMPULSE_SCALE
 			if host.has_method("on_charge"):
 				host.on_charge(ball, p, d, cdir)
 	elif eff == "guide":
@@ -619,7 +621,7 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	ball.angular_velocity = 0.0
 	ball.set_meta("hold", {
 		"t": 0.0, "dur": float(d.get("hold", 0.25)), "from": ball.position, "to": spot,
-		"vel": dir * float(d.get("throw", 650.0)), "combo": int(d.get("throw_combo", 0)),
+		"vel": dir * float(d.get("throw", 650.0)) * IMPULSE_SCALE, "combo": int(d.get("throw_combo", 0)),
 		"pi": idx, "word": String(d.get("throw_word", "丟！")),
 	})
 	if host.has_method("on_catch"):
