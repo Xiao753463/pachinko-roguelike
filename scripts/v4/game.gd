@@ -38,6 +38,10 @@ const COIN_BIG := 25
 const COIN_BIG_RATE := 0.22
 const SHOP_SLOTS := 6
 const SHOP_REROLL_COST := 20
+# 送走夥伴（v4.52）：付手續費請阿撿把夥伴送回原本園區，永久移出牌組；同一次進店越送越貴
+const SELL_BASE := 20          # 本次進店第 1 張的手續費
+const SELL_STEP := 20          # 每多送 1 張加價（線性：20、40、60…）
+const SELL_MIN_DECK := DRAW_PER_BALL   # 牌組至少留這麼多張（一回合抽得滿）
 
 # 平塗粗框（依設計提案）：墨紫黑外框、桃紅機台、冷光青只給可按的東西、深紫盤面
 const C_BG := Color("#1d1834")
@@ -76,6 +80,8 @@ const SHOP_ROW0 := 302.0
 const SHOP_ROW_GAP := 152.0
 const SHOP_REROLL := Rect2(46, 1036, 190, 56)
 const SHOP_LEAVE := Rect2(424, 1036, 250, 56)
+const SHOP_SELL := Rect2(250, 1036, 160, 56)     # 送走夥伴：夾在翻垃圾桶與出發之間
+const SELL_PANEL := Rect2(30, 290, 660, 500)     # 送走清單：打開時取代貨架區
 # 失敗／全破畫面的按鈕（v4.40）
 const PRO_SKIP := Rect2(90, 1060, 240, 60)
 const PRO_NEXT := Rect2(390, 1060, 240, 60)
@@ -228,6 +234,10 @@ const RACC_BROKE := "代幣不夠喔，還差 %d。我也是要吃飯的。"
 const RACC_REROLL := "等一下，我再翻一個垃圾桶。"
 const RACC_RARE := "這隻我藏很久了，便宜你啦。"
 const RACC_BUY := "成交。牠今晚就去機台值班。"
+const RACC_SELL_OPEN := "想讓哪隻回老家休息？挑一隻，我幫你送。"
+const RACC_SELL := "這隻我幫你送回老家，手續費 %d。"
+const RACC_SELL_BROKE := "送牠回家的車錢還差 %d，我總不能用走的吧。"
+const RACC_SELL_MIN := "再送下去就沒人上機台啦，至少留 %d 隻。"
 const INTRO_TIME := 2.6        # 關卡開場卡停留秒數（點一下或按鍵會提早淡出）
 const INTRO_TIME_BOSS := 3.2
 const INTRO_FADE := 0.35
@@ -300,6 +310,9 @@ var shop_items: Array = []     # 商店貨架 [{kind, id, price, sold}]
 var shop_note := ""
 var shop_note_t := 0.0
 var shop_rng := RandomNumberGenerator.new()   # 商店洗牌用：開店時以關卡重設種子，同一關貨架可重現
+var sell_open := false         # 送走清單是否打開（v4.52）
+var sell_count := 0            # 本次進店已送走幾張（離店／下次進店歸零）
+var sell_board_skip := {}      # 送走的是機台上的圖紙：id → 張數，進新關回收圖紙時跳過
 # 圖鑑（v4.15）：把 26 種零件與 12 種球種整理成兩頁卡片
 var codex_tab := 0             # 0=零件 1=球種
 var codex_back := "select"     # 從哪裡打開的，關掉時回去
@@ -388,6 +401,9 @@ func start_run(school_id: String) -> void:
 	ball_pool.clear()
 	shop_items.clear()
 	shop_note = ""
+	sell_open = false
+	sell_count = 0
+	sell_board_skip.clear()
 	_start_level()
 
 
@@ -397,11 +413,17 @@ func _start_level() -> void:
 		var back: Array = []
 		for p in board.parts:
 			if not bool(p.get("seed", false)):
-				back.append(String(p["id"]))
+				var pid := String(p["id"])
+				# 在補給站送走的機台圖紙不回牌庫（v4.52）
+				if int(sell_board_skip.get(pid, 0)) > 0:
+					sell_board_skip[pid] = int(sell_board_skip[pid]) - 1
+					continue
+				back.append(pid)
 		if back.size() > 0:
 			deck.add(back)
 		# 進新關卡也把棄牌區洗回牌庫：換關後每個零件都回到抽牌循環
 		deck.reshuffle()
+	sell_board_skip.clear()
 	# 牌庫洗牌改用關卡種子（含第 1 關），同一關、同樣的購買順序會抽到相同的手牌
 	if deck != null:
 		deck.reseed(DECK_SEED_BASE + level * DECK_SEED_STEP)
@@ -799,6 +821,14 @@ func _open_shop() -> void:
 	state_t = 0.0
 	shop_note = ""
 	shop_note_t = 0.0
+	sell_open = false
+	sell_count = 0
+	# 殘留手牌（沒放上機台的）先歸棄牌區，送走清單才算得到每一張
+	if deck != null:
+		for h in hand:
+			if not bool(h["placed"]):
+				deck.discard(String(h["id"]))
+	hand.clear()
 	# 以關卡當種子（刷新沿用同一個 RNG 往下抽），同一關、同樣的刷新次數會得到相同貨架
 	shop_rng.seed = 5300 + level * 43
 	_roll_shop()
@@ -914,6 +944,133 @@ func _reroll_shop() -> void:
 	queue_redraw()
 
 
+# =====================================================================
+# 送走夥伴（v4.52）：付手續費請阿撿把夥伴送回原本園區，永久移出牌組（精簡牌組用）
+#   牌組＝牌庫＋棄牌區＋機台上的圖紙（進店時手牌已歸棄牌區）
+#   手續費＝SELL_BASE + SELL_STEP × 本次進店已送張數；牌組至少留 SELL_MIN_DECK 張
+# =====================================================================
+func _sell_price() -> int:
+	return SELL_BASE + SELL_STEP * sell_count
+
+
+# 牌組每種夥伴的張數（已扣掉這次送走的機台圖紙）
+func _deck_counts() -> Dictionary:
+	var out := {}
+	if deck == null:
+		return out
+	for c in deck.draw_pile:
+		out[String(c)] = int(out.get(String(c), 0)) + 1
+	for c in deck.discard_pile:
+		out[String(c)] = int(out.get(String(c), 0)) + 1
+	for h in hand:
+		if not bool(h["placed"]):
+			out[String(h["id"])] = int(out.get(String(h["id"]), 0)) + 1
+	if board != null:
+		for p in board.parts:
+			if not bool(p.get("seed", false)):
+				var pid := String(p["id"])
+				out[pid] = int(out.get(pid, 0)) + 1
+	for pid in sell_board_skip:
+		out[pid] = int(out.get(pid, 0)) - int(sell_board_skip[pid])
+		if int(out[pid]) <= 0:
+			out.erase(pid)
+	return out
+
+
+func _deck_size() -> int:
+	var n := 0
+	var cnt := _deck_counts()
+	for k in cnt:
+		n += int(cnt[k])
+	return n
+
+
+# 送走清單的排列：照夥伴表順序（固定，不受牌序影響）
+func _sell_ids() -> Array:
+	var cnt := _deck_counts()
+	var out: Array = []
+	for id in DB.card_ids():
+		if cnt.has(String(id)):
+			out.append(String(id))
+	for k in cnt:
+		if not out.has(String(k)):
+			out.append(String(k))
+	return out
+
+
+# 清單格子：種類少用 4 欄大格，多了改 5／6 欄
+func _sell_rect(i: int, n: int) -> Rect2:
+	var cols := 4 if n <= 16 else (5 if n <= 25 else 6)
+	var rows := maxi(1, int(ceil(float(n) / float(cols))))
+	var x0 := SELL_PANEL.position.x + 16.0
+	var y0 := SELL_PANEL.position.y + 70.0
+	var pw := (SELL_PANEL.size.x - 32.0) / float(cols)
+	var ph := minf(104.0, (SELL_PANEL.end.y - 14.0 - y0) / float(rows))
+	return Rect2(x0 + float(i % cols) * pw + 4.0, y0 + float(floori(float(i) / float(cols))) * ph + 3.0, pw - 8.0, ph - 6.0)
+
+
+# 為什麼現在不能送：空字串＝可以送
+func _sell_block() -> String:
+	if _deck_size() <= SELL_MIN_DECK:
+		return "min"
+	if coin_total < _sell_price():
+		return "broke"
+	return ""
+
+
+func _toggle_sell() -> void:
+	sell_open = not sell_open
+	if sell_open:
+		var why := _sell_block()
+		if why == "min":
+			shop_note = "牌組只剩 %d 張，不能再送（至少留 %d 張）" % [_deck_size(), SELL_MIN_DECK]
+			_racc_say(RACC_SELL_MIN % SELL_MIN_DECK)
+		else:
+			shop_note = "點一隻夥伴送回老家　本次手續費 %d 代幣" % _sell_price()
+			_racc_say(RACC_SELL_OPEN)
+		shop_note_t = 2.2
+	queue_redraw()
+
+
+# 送走一張 id：先從牌庫／棄牌區拿，沒有才記成「機台圖紙不回收」
+func _sell_card(id: String) -> bool:
+	if state != "shop" or deck == null:
+		return false
+	var cnt := _deck_counts()
+	if int(cnt.get(id, 0)) <= 0:
+		return false
+	var price := _sell_price()
+	var why := _sell_block()
+	if why == "min":
+		shop_note = "牌組只剩 %d 張，不能再送（至少留 %d 張）" % [_deck_size(), SELL_MIN_DECK]
+		shop_note_t = 1.8
+		_racc_say(RACC_SELL_MIN % SELL_MIN_DECK)
+		message = shop_note
+		message_t = 1.8
+		queue_redraw()
+		return false
+	if why == "broke":
+		shop_note = "代幣不夠，還差 %d" % (price - coin_total)
+		shop_note_t = 1.8
+		_racc_say(RACC_SELL_BROKE % (price - coin_total))
+		message = shop_note
+		message_t = 1.8
+		queue_redraw()
+		return false
+	if not deck.remove_one(id):
+		sell_board_skip[id] = int(sell_board_skip.get(id, 0)) + 1
+	coin_total -= price
+	sell_count += 1
+	shop_note = "%s送回老家　牌組 -1 張（-%d 代幣）" % [String(DB.def(id)["name"]), price]
+	shop_note_t = 2.0
+	message = shop_note
+	message_t = 2.0
+	_racc_say(RACC_SELL % price)
+	_add_fx(Vector2(360, 300), Vector2.ZERO, 0.6, COMIC.ROSE, 44.0, "ring")
+	queue_redraw()
+	return true
+
+
 func _next_prologue() -> void:
 	prologue_page += 1
 	if prologue_page >= PROLOGUE.size():
@@ -936,6 +1093,8 @@ func _racc_say(line: String) -> void:
 func _leave_shop() -> void:
 	if state != "shop":
 		return
+	sell_open = false
+	sell_count = 0
 	if level >= LEVELS:
 		state = "clear"
 		state_t = 0.0
@@ -1621,6 +1780,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if state == "codex":
 					state = codex_back
 					queue_redraw()
+				elif state == "shop" and sell_open:
+					sell_open = false
+					queue_redraw()
 				elif state == "shop":
 					_leave_shop()
 				return
@@ -1731,6 +1893,14 @@ func _btn_at(pos: Vector2) -> String:
 				return "reroll" if coin_total >= SHOP_REROLL_COST else ""
 			if SHOP_LEAVE.has_point(pos):
 				return "leave"
+			if SHOP_SELL.has_point(pos):
+				return "sell_toggle"
+			if sell_open:
+				var sids := _sell_ids()
+				for i in sids.size():
+					if _sell_rect(i, sids.size()).has_point(pos):
+						return "sell:%d" % i if _sell_block() == "" else ""
+				return ""
 			for i in shop_items.size():
 				if _shop_rect(i).has_point(pos):
 					return "" if bool(shop_items[i]["sold"]) else "shop:%d" % i
@@ -1825,6 +1995,17 @@ func _on_press(pos: Vector2) -> void:
 			return
 		if SHOP_LEAVE.has_point(pos):
 			_leave_shop()
+			return
+		if SHOP_SELL.has_point(pos):
+			_toggle_sell()
+			return
+		if sell_open:
+			# 送走清單打開時貨架收起，點不到；點停用的卡也給提示（差額／下限）
+			var sids := _sell_ids()
+			for i in sids.size():
+				if _sell_rect(i, sids.size()).has_point(pos):
+					_sell_card(String(sids[i]))
+					return
 			return
 		for i in shop_items.size():
 			if _shop_rect(i).has_point(pos):
@@ -4227,7 +4408,10 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect_outline(ci, strip, 14.0, COMIC.INK, 3.0)
 	COMIC.ctext(ci, font, strip.get_center().x, strip.position.y + 19,
 		"小豬搶回的代幣，換夥伴或特訓小豬", 12, COMIC.RED, 0.0)
-	for i in shop_items.size():
+	if sell_open:
+		_draw_sell_panel(ci, font)
+	# 送走清單打開時貨架收起（v4.52）
+	for i in (0 if sell_open else shop_items.size()):
 		var it: Dictionary = shop_items[i]
 		var r0 := _shop_rect(i)
 		var hov := hover_btn == "shop:%d" % i
@@ -4291,9 +4475,8 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 			COMIC.ctext(ci, font, 0, 8, "已售出", 18, COMIC.CREAM, 0.0)
 			ci.draw_set_transform(Vector2.ZERO)
 	# 牌庫現況＋幾顆金幣裝飾（填中間空位）
-	var deck_n := 0
-	if deck != null:
-		deck_n = int(deck.total_cards())
+	# 含機台上的圖紙（進新關會回牌庫），與送走清單的張數一致
+	var deck_n := _deck_size()
 	COMIC.ctext(ci, font, 360, 818, "牌庫 %d 張　・　本關搶回 %d 代幣" % [deck_n, coin_taken],
 		13, Color(1, 1, 1, 0.82), 1.2)
 	var unlocked := "尚未解鎖（開局 %d 隻都是%s）" % [BALLS_PER_LEVEL, _ball_short(BDB.BASIC)]
@@ -4326,6 +4509,11 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 	else:
 		# 停用：灰底、不浮起
 		_btn(ci, SHOP_REROLL, Color("#8f86ad"), "翻垃圾桶（代幣不足）", 13, false, 18.0)
+	# 送走夥伴（v4.52）：打開時變成「回到貨架」
+	if sell_open:
+		_btn(ci, SHOP_SELL, COMIC.CREAM, "回到貨架", 15, hover_btn == "sell_toggle", 18.0)
+	else:
+		_btn(ci, SHOP_SELL, COMIC.ROSE, "送走夥伴 %d" % _sell_price(), 15, hover_btn == "sell_toggle", 18.0)
 	var leave_t := "出發：%s" % area_name(level + 1)
 	if level >= LEVELS:
 		leave_t = "收工・解放全園"
@@ -4333,8 +4521,59 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 	if shop_note_t > 0.0 and shop_note != "":
 		COMIC.ctext(ci, font, 360, 1016, shop_note, 14, COMIC.YEL, 2.0)
 	else:
-		COMIC.ctext(ci, font, 360, 1016, "夥伴：牌庫 +2 張　特訓小豬：每關最多 3 種　ESC 離開", 12, C_WHITE, 1.6)
+		if sell_open:
+			COMIC.ctext(ci, font, 360, 1016, "點夥伴送回老家　每多送 1 張手續費 +%d　ESC 收起" % SELL_STEP, 12, C_WHITE, 1.6)
+		else:
+			COMIC.ctext(ci, font, 360, 1016, "夥伴：牌庫 +2 張　特訓小豬：每關最多 3 種　ESC 離開", 12, C_WHITE, 1.6)
 	COMIC.ctext(ci, font, 360, 1156, "代幣只能在機台搶：小豬滾過代幣就自動入袋", 12, Color(1, 1, 1, 0.65), 1.4)
+
+
+# 送走清單（v4.52）：取代貨架區，列出牌組裡每種夥伴與張數，點一下送走一張
+func _draw_sell_panel(ci: CanvasItem, font: Font) -> void:
+	var pr := SELL_PANEL
+	ci.draw_rect(Rect2(pr.position + Vector2(8, 9), pr.size), Color(0.03, 0.02, 0.06, 0.5), true)
+	COMIC.rrect(ci, pr, 20.0, COMIC.PAPER)
+	COMIC.rrect_outline(ci, pr, 20.0, COMIC.INK, 5.0)
+	COMIC.ctext(ci, font, pr.get_center().x, pr.position.y + 32.0,
+		"送走夥伴：付手續費，請阿撿送牠回老家", 18, COMIC.INK, 0.0)
+	var why := _sell_block()
+	var n_deck := _deck_size()
+	var price := _sell_price()
+	var info := "本次手續費 %d 代幣　牌組 %d 張（至少留 %d 張）" % [price, n_deck, SELL_MIN_DECK]
+	var info_c := C_SLATE
+	if why == "min":
+		info = "牌組只剩 %d 張，已到下限，不能再送" % n_deck
+		info_c = COMIC.RED
+	elif why == "broke":
+		info = "手續費 %d 代幣，還差 %d" % [price, price - coin_total]
+		info_c = COMIC.RED
+	COMIC.ctext(ci, font, pr.get_center().x, pr.position.y + 58.0, info, 14, info_c, 0.0)
+	var ids := _sell_ids()
+	var cnt := _deck_counts()
+	for i in ids.size():
+		var id := String(ids[i])
+		var r0 := _sell_rect(i, ids.size())
+		var hov := hover_btn == "sell:%d" % i
+		var r := Rect2(r0.position + Vector2(0, -3.0 if hov else 0.0), r0.size)
+		var d: Dictionary = DB.def(id)
+		ci.draw_rect(Rect2(r0.position + Vector2(4, 5), r0.size), Color(0.04, 0.03, 0.06, 0.35), true)
+		COMIC.rrect(ci, r, 12.0, C_WHITE)
+		COMIC.rrect_outline(ci, r, 12.0, COMIC.INK, 4.5 if hov else 3.0)
+		# 圖示＋名字（格子小時字跟著縮）
+		var isz := clampf(r.size.y / 72.0, 0.55, 1.35)
+		_draw_icon(ci, id, Vector2(r.position.x + r.size.x * 0.5, r.position.y + r.size.y * 0.40), isz)
+		var nm := String(d["name"])
+		var fs := 15
+		while fs > 9 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 12.0:
+			fs -= 1
+		COMIC.ctext(ci, font, r.get_center().x, r.end.y - 9.0, nm, fs, COMIC.INK, 0.0)
+		# 張數徽章
+		var br := Rect2(r.end.x - 40.0, r.position.y + 5.0, 34.0, 20.0)
+		COMIC.rrect(ci, br, 10.0, COMIC.YEL)
+		COMIC.rrect_outline(ci, br, 10.0, COMIC.INK, 2.0)
+		COMIC.ctext(ci, font, br.get_center().x, br.position.y + 15.0, "×%d" % int(cnt.get(id, 0)), 12, COMIC.INK, 0.0)
+		if why != "":
+			ci.draw_colored_polygon(COMIC.rrect_loop(r, 12.0), Color(0.09, 0.07, 0.17, 0.42))
 
 
 # 浣熊阿撿（v4.43）：灰色圓臉＋黑色眼罩＋奶油口鼻＋條紋尾巴，平塗粗框、硬陰影；talk 時嘴巴張開
