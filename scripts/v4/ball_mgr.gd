@@ -35,6 +35,8 @@ const CATCH_SNAP := 0.08   # 從碰撞點移到動物手上／嘴裡的時間
 const GROW_MAX_MUL := 3.0
 # 模仿（echo）不能重播的效果（避免互相無限模仿；洞口不是碰撞）
 const ECHO_SKIP := ["echo"]
+# 模仿時只補分、不重播效果的動詞（導引要沿著長條身體滑，鸚鵡是圓的）
+const ECHO_PTS_ONLY := ["guide"]
 
 var host: Node2D = null
 var board = null
@@ -151,6 +153,24 @@ func _advance_guide(b, delta: float) -> void:
 		b.set_meta("gpath", [])
 		b.freeze = false
 		b.linear_velocity = b.get_meta("gvel")
+		if b.has_meta("gbonus"):
+			_guide_bonus(b)
+
+
+# 長頸鹿滑到底：拿 guide_pts 的分（跟碰撞分同一個公式：聚光燈、連擊倍率、球種加成）
+func _guide_bonus(b: RigidBody2D) -> void:
+	var gb: Dictionary = b.get_meta("gbonus")
+	b.remove_meta("gbonus")
+	var pi := int(gb["pi"])
+	var boost := 1.0
+	if pi >= 0 and pi < board.parts.size():
+		boost = float(board.parts[pi].get("boost", 1.0))
+	var gain := roundf(float(gb["pts"]) * boost * score.combo_mul() * SC.HIT_SCALE) * BDB.gain_mul(String(b.get_meta("btype")))
+	if gain <= 0.0:
+		return
+	b.set_meta("raw", float(b.get_meta("raw")) + gain)
+	if host.has_method("on_guide_end"):
+		host.on_guide_end(b, gain)
 
 
 func _physics_process(delta: float) -> void:
@@ -263,6 +283,10 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0)
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
+		elif eff == "slide":
+			# 滑行（企鵝）：方向轉成企鵝面向（旋轉 0° 朝右），速率不變（太慢的球給一點底速，免得停在冰上）
+			var sdir := Vector2.RIGHT.rotated(deg_to_rad(float(int(f.get("rot", 0)))))
+			b.linear_velocity = sdir * maxf(b.linear_velocity.length(), float(d.get("slide_min", 180.0)))
 		elif eff == "boost":
 			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.10)))
 			if host.has_method("on_ball_mult"):
@@ -420,6 +444,9 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		"lucky":
 			_lucky_roll(ball)
 
+	# 衝撞（犀牛）只在從正面某個角度範圍撞上才觸發，其他方向當一般碰撞（不消耗這隻的效果）
+	if String(d["eff"]) == "charge" and not charge_in_cone(ball, p, d):
+		return
 	var used: Dictionary = ball.get_meta("used")
 	if used.has(idx):
 		return
@@ -450,7 +477,8 @@ func _echo(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
 	var bonus := roundf(SC.part_pts(sp, sd) * k * float(p["boost"]) * score.combo_mul() * SC.HIT_SCALE) \
 		* BDB.gain_mul(String(ball.get_meta("btype")))
 	ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
-	_part_effect(ball, p, sd, idx)
+	if not ECHO_PTS_ONLY.has(String(sd["eff"])):
+		_part_effect(ball, p, sd, idx)
 	if host.has_method("on_echo"):
 		host.on_echo(ball, p, sd, bonus)
 
@@ -502,6 +530,17 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		ball.set_meta("thorn_bonus", maxf(float(ball.get_meta("thorn_bonus")), float(d.get("thorn_bonus", 30.0))))
 		if host.has_method("on_thorn"):
 			host.on_thorn(ball, int(ball.get_meta("thorns")))
+	elif eff == "charge":
+		# 衝撞：不管從哪邊撞來，一律朝動物面對的方向推出去（蝙蝠回聲定位：推向最近、還沒碰過的動物）
+		var cdir := charge_dir(ball, p, d, idx)
+		if cdir != Vector2.ZERO:
+			ball.linear_velocity = cdir * float(d.get("kick", 650.0))
+			if host.has_method("on_charge"):
+				host.on_charge(ball, p, d, cdir)
+	elif eff == "guide":
+		# 導引：沿著動物的長軸滑到底（凍結＋手動擺位，跟軌道同一招），物理回呼裡不能凍結，延後一幀
+		if int(p.get("cw", 0)) > 0 and String(DB.def(String(p["id"]))["shape"]) == "rect":
+			call_deferred("_guide_late", ball, idx, d)
 	elif eff == "catch":
 		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
 		if int(ball.get_meta("catches")) < CATCH_MAX:
@@ -561,6 +600,107 @@ func _advance_hold(b: RigidBody2D, delta: float) -> void:
 		score.add_combo(cmb)
 	if host.has_method("on_throw"):
 		host.on_throw(b, h)
+
+
+# =====================================================================
+# 衝撞（charge）：犀牛、大象；seek＝蝙蝠回聲定位
+#   kick 推出速度  face_deg 面向（0＝旋轉 0° 時朝上，順時針）  cone 正面觸發角度（0＝任何方向）
+# =====================================================================
+func face_vec(p: Dictionary, d: Dictionary) -> Vector2:
+	return Vector2(0.0, -1.0).rotated(deg_to_rad(float(int(p.get("rot", 0))) + float(d.get("face_deg", 0.0))))
+
+
+func charge_in_cone(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> bool:
+	var cone := float(d.get("cone", 0.0))
+	if cone <= 0.0 or bool(d.get("seek", false)):
+		return true
+	var rel: Vector2 = ball.position - board.raw_center_of(p)
+	if rel.length() < 1.0:
+		return true
+	return absf(rel.angle_to(face_vec(p, d))) <= deg_to_rad(cone * 0.5)
+
+
+func charge_dir(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> Vector2:
+	if not bool(d.get("seek", false)):
+		return face_vec(p, d)
+	# 回聲定位：最近一隻還沒被這顆球觸發過的實體動物（不含石頭、不含自己）；都碰過就找最近的任何一隻
+	var used: Dictionary = ball.get_meta("used")
+	var best := Vector2.ZERO
+	var best_d := INF
+	var any := Vector2.ZERO
+	var any_d := INF
+	for q in board.parts:
+		if not board.alive(q) or int(q["layer"]) != DB.L_MID or bool(q.get("seed", false)) or int(q["idx"]) == idx:
+			continue
+		var c: Vector2 = board.raw_center_of(q)
+		var dist: float = ball.position.distance_to(c)
+		if dist < 1.0:
+			continue
+		if dist < any_d:
+			any_d = dist
+			any = c
+		if not used.has(int(q["idx"])) and dist < best_d:
+			best_d = dist
+			best = c
+	var tgt := best if best_d < INF else any
+	if (best_d == INF and any_d == INF):
+		return Vector2.ZERO
+	return (tgt - ball.position).normalized()
+
+
+# =====================================================================
+# 導引（guide）：長頸鹿。小豬貼著長條身體的那一側，沿長軸滑到底，滑到底再拿 guide_pts 的分。
+# 方向：撞上時沿長軸的速度分量；分量太小就往下滑（橫擺時沿原本的水平方向）。
+# =====================================================================
+const GUIDE_MIN := 420.0
+const GUIDE_MAX := 900.0
+
+
+func _guide_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")) or ball.has_meta("hold"):
+		return
+	if ball.has_meta("gpath") and (ball.get_meta("gpath") as Array).size() > 0:
+		return
+	if idx < 0 or idx >= board.parts.size() or not board.alive(board.parts[idx]):
+		return
+	var p: Dictionary = board.parts[idx]
+	var pd: Dictionary = DB.def(String(p["id"]))
+	var g := guide_path(ball.position, ball.linear_velocity, p, pd, float(ball.get_meta("br")))
+	ball.freeze = true
+	ball.set_meta("gpath", [g["start"], g["end"]])
+	ball.set_meta("gi", 0)
+	ball.set_meta("gspeed", float(g["speed"]))
+	ball.set_meta("gvel", g["vel"])
+	ball.set_meta("gbonus", {"pts": float(d.get("guide_pts", 0.0)), "pi": idx})
+	ball.position = g["start"]
+	if host.has_method("on_guide"):
+		host.on_guide(ball, p, d)
+
+
+# 滑行路線（世界座標）：start／end 是球心位置（貼在桿子外側），vel 是滑到底時放出去的速度
+func guide_path(pos: Vector2, vel: Vector2, p: Dictionary, pd: Dictionary, br: float) -> Dictionary:
+	var ctr: Vector2 = board.raw_center_of(p)
+	var axis := Vector2.RIGHT.rotated(deg_to_rad(float(int(p.get("rot", 0)))))
+	var nrm := Vector2(-axis.y, axis.x)
+	var rel := pos - ctr
+	if rel.dot(nrm) < 0.0:
+		nrm = -nrm
+	var half := PG.bar_half(pd)
+	var off := PG.bar_radius(pd) + br + 2.0
+	var along := vel.dot(axis)
+	var sgn := signf(along)
+	if absf(along) < 80.0:
+		sgn = signf(axis.y) if absf(axis.y) > 0.1 else (signf(vel.x) if absf(vel.x) > 1.0 else 1.0)
+	if sgn == 0.0:
+		sgn = 1.0
+	var t := clampf(rel.dot(axis), -half, half)
+	var spd := clampf(vel.length(), GUIDE_MIN, GUIDE_MAX)
+	return {
+		"start": ctr + axis * t + nrm * off,
+		"end": ctr + axis * (half * sgn) + nrm * off,
+		"speed": spd,
+		"vel": axis * sgn * spd,
+	}
 
 
 # 被接住的球（給繪圖與測試用）

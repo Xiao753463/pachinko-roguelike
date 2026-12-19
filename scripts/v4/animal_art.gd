@@ -185,6 +185,30 @@ static func front(ci: CanvasItem, look: Dictionary, ctr: Vector2, r: float, col:
 					INK, 1.5)
 
 
+# ---------- 面向記號（衝撞、朝面向丟的動物）：象鼻，或一個奶油色箭頭 ----------
+# dir 是面向（單位向量），reach 是從 ctr 到本體邊緣的距離
+static func facing(ci: CanvasItem, look: Dictionary, ctr: Vector2, dir: Vector2, reach: float, col: Color) -> void:
+	var nv := Vector2(-dir.y, dir.x)
+	if bool(look.get("trunk", false)):
+		# 象鼻：從臉往面向伸出去的粗管，末端微捲
+		var p0 := ctr + dir * reach * 0.05
+		var p1 := ctr + dir * reach * 0.62 + nv * reach * 0.06
+		var p2 := ctr + dir * reach * 0.92 - nv * reach * 0.04
+		var pts := PackedVector2Array([p0, p1, p2])
+		var w := maxf(10.0, reach * 0.30)
+		ci.draw_polyline(pts, INK, w + 6.0)
+		ci.draw_polyline(pts, col.lightened(0.12), w)
+		# 象鼻上的皺褶
+		for k in 3:
+			var q := p0.lerp(p2, 0.3 + 0.2 * float(k))
+			ci.draw_line(q - nv * w * 0.35, q + nv * w * 0.35, INK, 2.0)
+		ci.draw_arc(p2 + nv * w * 0.45, w * 0.45, 0.0, TAU, 10, INK, 3.0)
+		return
+	var tip := ctr + dir * (reach - 2.0)
+	var tri := PackedVector2Array([tip, tip - dir * 14.0 + nv * 9.0, tip - dir * 9.0, tip - dir * 14.0 - nv * 9.0])
+	COMIC.poly(ci, tri, CREAM, 2.5)
+
+
 # ---------- 群體剪影（雁群、魚群） ----------
 # kind：天空的鳥畫成 V 字小鳥，海裡的畫成小魚；dir 為行進方向
 static func flock(ci: CanvasItem, look: Dictionary, a: Vector2, b: Vector2, region: String, t: float, size: float) -> void:

@@ -76,7 +76,106 @@ func _ready() -> void:
 
 # 之後批次的測試接在這裡
 func _extra_tests() -> void:
-	await get_tree().process_frame
+	_test_charge()
+	_test_slide()
+	_test_bar_collider()
+	await _test_guide()
+
+
+#   charge_front / charge_back  犀牛：正面 120° 內撞上朝角的方向衝 650；背面撞不觸發、也不消耗效果
+#   charge_any                  大象：任何方向撞上都朝象鼻（rot 90 → 右）甩 900
+#   charge_seek                 蝙蝠：推向最近還沒碰過的動物
+func _test_charge() -> void:
+	_reset()
+	var ri: int = board.place("rhino", 6, land.x + 4, 0)
+	var rc: Vector2 = board.raw_center_of(board.parts[ri])
+	var face := Vector2(1, 1).normalized()
+	var b := _ball("basic", rc + face * 30.0)
+	_hit(b, ri)
+	_check("charge_front", b.linear_velocity.distance_to(face * 650.0) < 1.0, "v=%s" % b.linear_velocity)
+	_kill(b)
+	var b2 := _ball("basic", rc - face * 30.0)
+	_hit(b2, ri)
+	_check("charge_back", b2.linear_velocity.length() < 1.0 and not (b2.get_meta("used") as Dictionary).has(ri), "v=%s" % b2.linear_velocity)
+	_kill(b2)
+	var ei: int = board.place("elephant", 14, land.x + 4, 90)
+	var ec: Vector2 = board.raw_center_of(board.parts[ei])
+	var b3 := _ball("basic", ec + Vector2(-20, 40))
+	_hit(b3, ei)
+	_check("charge_any", b3.linear_velocity.distance_to(Vector2(900, 0)) < 1.0, "v=%s" % b3.linear_velocity)
+	_kill(b3)
+	_reset()
+	var bi: int = board.place("bat", 10, sky.x + 2, 0)
+	var ai: int = board.place("armadillo", 20, land.x + 6, 0)
+	board.place("armadillo", 2, land.y - 3, 0)
+	var bc: Vector2 = board.raw_center_of(board.parts[bi])
+	var b4 := _ball("basic", bc + Vector2(0, 40))
+	_hit(b4, bi)
+	var want: Vector2 = (board.raw_center_of(board.parts[ai]) - b4.position).normalized() * 620.0
+	_check("charge_seek", b4.linear_velocity.distance_to(want) < 1.0, "v=%s want=%s" % [b4.linear_velocity, want])
+	_kill(b4)
+
+
+#   slide_dir  企鵝 rot 180：穿過的小豬方向轉成往左、速率不變
+func _test_slide() -> void:
+	_reset()
+	var pi: int = board.place("penguin", 8, sea.x + 3, 180)
+	var r: Rect2 = board.raw_rect_of(board.parts[pi])
+	var b := _ball("basic", r.get_center())
+	b.linear_velocity = Vector2(120, 480)
+	var spd: float = b.linear_velocity.length()
+	bm._apply_fields(b, board.fields())
+	_check("slide_dir", b.linear_velocity.distance_to(Vector2(-spd, 0)) < 1.0, "v=%s" % b.linear_velocity)
+	_kill(b)
+
+
+#   bar_collider  長條動物的碰撞膠囊跟畫面同長（資料尺寸的 bar_half＋bar_r），45° 也一樣
+func _test_bar_collider() -> void:
+	var PG = load("res://scripts/v4/part_geom.gd")
+	var ok := true
+	var info := ""
+	for id in ["turtle", "giraffe", "crab"]:
+		for rot in [0, 45, 90]:
+			_reset()
+			var idx: int = board.place(String(id), 6, land.x + 4, rot)
+			var sh: ConvexPolygonShape2D = (board.bodies[idx].get_child(0) as CollisionShape2D).shape
+			var far := 0.0
+			for q in sh.points:
+				far = maxf(far, (q as Vector2).length())
+			var d: Dictionary = DB.def(String(id))
+			var want: float = PG.bar_half(d) + PG.bar_radius(d)
+			if absf(far - want) > 0.5:
+				ok = false
+				info += "%s@%d far=%.1f want=%.1f " % [id, rot, far, want]
+	_check("bar_collider", ok, info)
+
+
+#   guide_slide  長頸鹿直放：碰到後凍結沿脖子滑到底，放出時往下、滑到底 +12 分（×連擊倍率）
+func _test_guide() -> void:
+	_reset()
+	bm.set_physics_process(true)
+	var gi: int = board.place("giraffe", 10, land.x + 2, 90)
+	var gp: Dictionary = board.parts[gi]
+	var gc: Vector2 = board.raw_center_of(gp)
+	var b := _ball("basic", gc + Vector2(-30, -20))
+	b.linear_velocity = Vector2(60, 300)
+	b.gravity_scale = 0.0
+	_hit(b, gi)
+	var raw0 := float(b.get_meta("raw"))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var sliding: bool = b.freeze and (b.get_meta("gpath") as Array).size() > 0
+	var x0: float = b.position.x
+	for k in 80:
+		await get_tree().physics_frame
+		if not b.freeze:
+			break
+	var gain := float(b.get_meta("raw")) - raw0
+	_check("guide_slide", sliding and not b.freeze and b.linear_velocity.y > 400.0 and absf(b.linear_velocity.x) < 1.0
+		and gain >= 12.0 * 2.4 - 0.5 and absf(b.position.x - x0) < 0.5,
+		"slid=%s v=%s gain=%.0f" % [sliding, b.linear_velocity, gain])
+	_kill(b)
+	bm.set_physics_process(false)
 
 
 func _reset() -> void:
