@@ -10,25 +10,30 @@
 
 ### Requirement: 形狀種類
 每個零件的 `shape` SHALL 是下列之一，形狀決定碰撞體與繪製方式；同一份形狀函式 MUST 同時供物理與繪圖使用，
-新增零件不需要改 `board` 或繪圖程式。
+新增零件不需要改 `board` 或繪圖程式。形狀與碰撞體的對應見下方情境。
 
-| shape | 用途 | 碰撞體 | 物理本體 |
+#### Scenario: 形狀對照
+- **WHEN** 依 `shape` 建立零件
+- **THEN** 用途、碰撞體與物理本體如下
+
+| shape | 用途（動物例） | 碰撞體 | 物理本體 |
 |---|---|---|---|
-| circle | 圓釘 | `CircleShape2D`，半徑 `radius_of` | StaticBody2D |
-| badge | 大靶（得分／倍率／分裂／傳送／蘑菇） | 同 circle | StaticBody2D |
-| rect | 長條桿 | 已旋轉的矩形 `ConvexPolygonShape2D` | StaticBody2D |
-| poly | 多邊形板（三角板、三角尖） | `poly` 輪廓的 `ConvexPolygonShape2D` | StaticBody2D |
-| arc | 弧形導板 | 切成 4 段凸四邊形 | StaticBody2D |
-| rotor | 旋轉／擺動機械 | `blades` 根膠囊 | AnimatableBody2D |
-| field | 上下層效果場 | 無 | 無 |
-| zone | 下層洞口 | 無 | 無 |
+| circle | 圓形小動物（麻雀、刺蝟、犰狳、石頭） | `CircleShape2D`，半徑 `radius_of` | StaticBody2D |
+| badge | 大徽章動物（獅子、孔雀、兔子、鼴鼠、海豚…） | 同 circle | StaticBody2D |
+| rect | 長條動物（烏龜、袋鼠、螃蟹） | 已旋轉的矩形 `ConvexPolygonShape2D` | StaticBody2D |
+| poly | 多邊形動物（犀牛、蝙蝠） | `poly` 輪廓的 `ConvexPolygonShape2D` | StaticBody2D |
+| arc | 弧形導板（蛇） | 切成 4 段凸四邊形 | StaticBody2D |
+| rotor | 旋轉／擺動機械（蜂鳥、猴子、倉鼠） | `blades` 根膠囊 | AnimatableBody2D |
+| field | 光環與穿過效果場（老鷹、貓頭鷹、雁群、蝸牛、沙丁魚群） | 無 | 無 |
+| zone | 洞口（蛤蜊、海星、電鰻、鯨魚） | 無 | 無 |
 
-只有中層零件會生成物理本體（`has_collider` 為 circle／badge／rect／poly／arc／rotor）。
+### Requirement: 零件物理本體
+只有中層零件 SHALL 生成物理本體（`has_collider` 為 circle／badge／rect／poly／arc／rotor）。
 所有零件本體 `collision_layer = 2`、`collision_mask = 0`，`physics_material` 的 `bounce` 取零件資料、
 摩擦力固定（靜態 0.04、rotor 0.06），並以 meta `pi` 記錄零件 idx。
 
 #### Scenario: 中層零件生成碰撞體
-- **WHEN** 在盤面放下一個三角板
+- **WHEN** 在盤面放下一頭犀牛（poly）
 - **THEN** 生成一個 StaticBody2D，掛一個由 `poly_points` 產生的凸多邊形，彈性 0.92
 
 註：`CLAUDE.md` 的形狀清單列了 `tri`，但沒有這種 shape；`poly_points` 只在沒填 `poly` 時以 `tri == "iso"` 選預設輪廓。
@@ -107,12 +112,7 @@
 `rotor` 形狀 SHALL 生成 `AnimatableBody2D`（`sync_to_physics = true`），掛 `blades` 根（預設 1）膠囊：
 半徑 `min(bar_r, 19.5)`，長度 `max(2·半徑 + 4, (L − 1)·CELL + 0.72·CELL)`，`L = max(w, h)`（**資料尺寸**，不隨旋轉變化）。
 每根膠囊 MUST 沿本體的 X 軸擺放（`CollisionShape2D.rotation = π/2 + π·k / blades`），和繪製的葉片方向一致。
-本體初始角度為 `rot`，每物理幀：
-
-- 有 `swing_amp`（擺動槓桿）：`rotation = rot + swing_amp · sin(t · swing_speed)`，`t` 為牆鐘秒數。
-- 否則：`rotation += ROTOR_OMEGA (2.0 rad/s) × spin × delta`。
-
-`spin` 取自盤面零件的 `p.spin = 資料 spin（預設 1）×（(cx + cy) 為偶數 ? +1 : −1）`。
+本體的運動見「機械零件運動」。
 
 #### Scenario: 旋轉靶 0°
 - **WHEN** 旋轉靶以 `rot = 0` 放置
@@ -126,8 +126,13 @@
 - **WHEN** 轉盤以 45° 放置（佔格 6×6）
 - **THEN** 膠囊長度與 0° 時相同（約 75.6 px），畫出來的葉片也一樣長
 
+### Requirement: 機械零件運動
+`rotor` 本體 SHALL 以 `rot` 為初始角度，每物理幀：有 `swing_amp`（擺動）時 `rotation = rot + swing_amp · sin(t · swing_speed)`（`t` 為牆鐘秒數），
+否則 `rotation += ROTOR_OMEGA (2.0 rad/s) × spin × delta`。
+`spin` 取自盤面零件的 `p.spin = 資料 spin（預設 1）×（(cx + cy) 為偶數 ? +1 : −1）`。
+
 #### Scenario: 擺動槓桿
-- **WHEN** 擺動槓桿以 `rot = 0` 放置
+- **WHEN** 猴子（擺動槓桿）以 `rot = 0` 放置
 - **THEN** 本體在 ±42° 之間以 2.4 rad/s 的正弦來回擺動，碰撞桿與畫面一起擺動
 
 ### Requirement: 繪製順序與對應
