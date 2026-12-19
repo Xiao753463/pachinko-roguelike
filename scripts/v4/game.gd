@@ -1334,6 +1334,26 @@ func on_throw(ball: RigidBody2D, h: Dictionary) -> void:
 	_add_shake(SHAKE_HIT * 0.5)
 
 
+# 鸚鵡模仿：浮字寫出學了誰
+func on_echo(ball: RigidBody2D, p: Dictionary, sd: Dictionary, bonus: float = 0.0) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	if sd.is_empty():
+		_add_float(ctr + Vector2(0, -30), "沒得學", COMIC.CREAM, 13)
+		return
+	_add_float(ctr + Vector2(0, -30), "學%s +%d" % [String(sd["name"]), int(bonus)], Color("#7ef0a0"), 15)
+	_add_fx(ctr, Vector2.ZERO, 0.4, Color("#7ef0a0"), 30.0, "ring")
+
+
+# 刺蝟給小豬帶刺
+func on_thorn(ball: RigidBody2D, n: int) -> void:
+	_add_float(ball.position + Vector2(0, -22), "帶刺 ×%d" % n, Color("#e0b48a"), 13)
+
+
+# 帶刺撞碎鐵樁的額外分
+func on_thorn_break(ball: RigidBody2D, ctr: Vector2, bonus: float) -> void:
+	_add_float(ctr + Vector2(0, -32), "刺穿 +%d" % int(bonus), COMIC.YEL, 15)
+
+
 func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
 	_add_fx(ctr, Vector2.ZERO, 0.20, Color("#dfe7f5"), 11.0, "pop")
 	for i in 2:
@@ -2287,6 +2307,21 @@ func _draw_parts(font: Font) -> void:
 				_part_edge(p, d, shape)
 			if shape != "zone" and shape != "field":
 				_part_flash(p)
+				_part_stack_chip(p, font)
+
+
+# 群居／成長加成：動物右上角一個小黃牌寫「+N」（N＝目前多出來的點數）
+func _part_stack_chip(p: Dictionary, font: Font) -> void:
+	var add := float(p.get("flock_add", 0.0)) + float(p.get("grow_add", 0.0))
+	if add < 0.5:
+		return
+	var r: Rect2 = board.rect_of(p)
+	var s := "+%d" % int(add)
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
+	var box := Rect2(r.end.x - w + 2.0, r.position.y - 6.0, w, 15.0)
+	draw_rect(box, COMIC.YEL, true)
+	draw_rect(box, COMIC.INK, false, 2.0)
+	COMIC.ctext(self, font, box.get_center().x, box.position.y + 11.5, s, 10, COMIC.INK, 0.0)
 
 
 # 擊中閃白：零件被撞後 0.17 秒內蓋一層白色爆閃（越剛撞越亮）
@@ -2502,6 +2537,8 @@ func _badge_label(d: Dictionary) -> String:
 			return "躍起"
 		"catch":
 			return "接住再丟"
+		"echo":
+			return "模仿"
 	if int(d.get("combo", 1)) >= 3:
 		return "+%d 連擊" % int(d["combo"])
 	return "+%d 分" % int(d["pts"])
@@ -3240,6 +3277,14 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("把球往上拋")
 		"catch":
 			parts.append(_catch_summary(d))
+		"echo":
+			parts.append("模仿上一隻動物 ×%.1f" % float(d.get("p", 1.0)))
+		"flock":
+			parts.append("每多一隻同種 +%d 分（最多 8 隻）" % int(d.get("flock_step", 2.0)))
+		"thorn":
+			parts.append("帶刺 %d 次・撞碎鐵樁 +%d" % [int(d.get("thorn_n", 3)), int(d.get("thorn_bonus", 30.0))])
+		"grow":
+			parts.append("每被撞 +%d 分（最多 ×3）" % int(d.get("grow_step", 2.0)))
 		"swing":
 			parts.append("擺動掃球")
 		"wheel":

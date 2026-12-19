@@ -53,20 +53,20 @@ const PARTS := {
 	# ================= 空：鳥類與飛行動物（第 0..9 列） =================
 	"sparrow": {
 		"name": "麻雀", "tag": "雀", "cat": CAT_FIXED, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "flock", "p": 1.0, "flock_step": 2.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#c99a6b"),
 		"look": {"eyes": "dot", "beak": "short", "wings": true},
-		"desc": "成群的小麻雀，空區最便宜的碰撞件。撞一次 +5 分、連擊 +1，鋪得越密撞得越多。",
+		"desc": "吱吱喳喳成群結隊的麻雀（群居）：撞一次 +5 分、連擊 +1，盤面上每多一隻麻雀，每隻再 +2 分（最多算 8 隻）。",
 		"lore": "「我們最便宜，所以被釘最多根。」",
 	},
 	"parrot": {
 		"name": "鸚鵡", "tag": "鸚", "cat": CAT_SCORE, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 3, "eff": "score", "p": 1.0,
+		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 1, "eff": "echo", "p": 1.0,
 		"rarity": "rare", "cost": 150,
 		"color": Color("#4fd17a"),
 		"look": {"eyes": "dot", "beak": "hook", "crest": Color("#ff5a5a")},
-		"desc": "愛學舌的鸚鵡：一撞連擊 +3。連擊倍率是全局的，越早撞到越划算。",
+		"desc": "大嘴巴愛模仿的鸚鵡：重播小豬上一隻碰到的動物的效果（再拿一次牠的分數，彈射、接住、倍率都照學，方向看鸚鵡自己）。+5 分、連擊 +1。",
 		"lore": "被逼著每天學園長說「歡迎光臨」，現在改喊「起義萬歲」",
 	},
 	"woodpecker": {
@@ -138,11 +138,11 @@ const PARTS := {
 	# ================= 陸：陸地動物（第 10..27 列） =================
 	"hedgehog": {
 		"name": "刺蝟", "tag": "蝟", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "thorn", "p": 1.0, "thorn_n": 3, "thorn_bonus": 30.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#b08a64"),
 		"look": {"eyes": "dot", "spikes": 9},
-		"desc": "縮成刺球的刺蝟，陸區最便宜的碰撞件。撞一次 +5 分、連擊 +1。",
+		"desc": "脾氣很差的刺蝟：撞到後小豬身上帶刺 3 次，之後撞石頭（園方鐵樁）每次多削 1 點耐久，帶刺撞碎再 +30 分。本身 +5 分、連擊 +1。",
 		"lore": "「被當成釘子？那我就當最刺的那根。」",
 	},
 	"armadillo": {
@@ -156,11 +156,11 @@ const PARTS := {
 	},
 	"turtle": {
 		"name": "烏龜", "tag": "龜", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 3, "h": 1, "shape": "rect",
-		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 9, "combo": 1, "eff": "score", "p": 1.0,
+		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 6, "combo": 1, "eff": "grow", "p": 1.0, "grow_step": 2.0,
 		"rarity": "common", "cost": 60,
 		"color": Color("#6fae5a"),
 		"look": {"eyes": "dot", "shell": "hex"},
-		"desc": "趴得扁扁的烏龜，硬殼像一塊 3 格長的平板。+9 分，擋球兼導流，轉 90° 就變直的。",
+		"desc": "慢、穩、從不缺席的烏龜（3 格長平板）：+6 分，本關每被撞一次永久 +2 分（最多 +12，換關歸零）。擋球兼導流。",
 		"lore": "慢，但從不缺席任何一場抗議",
 	},
 	"rhino": {
@@ -252,11 +252,11 @@ const PARTS := {
 	# ================= 海：海洋動物（第 28..37 列） =================
 	"urchin": {
 		"name": "海膽", "tag": "膽", "cat": CAT_FIXED, "region": "sea", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "flock", "p": 1.0, "flock_step": 2.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#7a4fa0"),
 		"look": {"eyes": "dot", "spikes": 12},
-		"desc": "滿身是刺的海膽，海區最便宜的碰撞件。撞一次 +5 分、連擊 +1。",
+		"desc": "一動不動擠成一堆的海膽（群居）：撞一次 +5 分、連擊 +1，盤面上每多一隻海膽，每隻再 +2 分（最多算 8 隻）。",
 		"lore": "被丟在觸摸池給小孩戳，戳到全身都是刺",
 	},
 	"crab": {

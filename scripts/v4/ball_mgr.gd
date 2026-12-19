@@ -31,6 +31,10 @@ const BALL_MASS := 0.8
 # 接住再丟（catch）：每顆球最多被接 CATCH_MAX 次；被接住時球凍結、壽命暫停、卡球救援忽略
 const CATCH_MAX := 6
 const CATCH_SNAP := 0.08   # 從碰撞點移到動物手上／嘴裡的時間
+# 成長（grow）：本關每被撞一次 +grow_step，最多累積到原本點數的 GROW_MAX_MUL 倍
+const GROW_MAX_MUL := 3.0
+# 模仿（echo）不能重播的效果（避免互相無限模仿；洞口不是碰撞）
+const ECHO_SKIP := ["echo"]
 
 var host: Node2D = null
 var board = null
@@ -96,6 +100,9 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("path", [])
 	ball.set_meta("settled", false)
 	ball.set_meta("catches", 0)
+	ball.set_meta("last_eff", -1)
+	ball.set_meta("thorns", 0)
+	ball.set_meta("thorn_bonus", 0.0)
 	ball.linear_velocity = vel
 	# 固定發射：首球不給隨機自旋，確保每次發射軌跡一致（可重現）
 	ball.angular_velocity = 0.0 if splits == 0 else randf_range(-3.5, 3.5)
@@ -379,10 +386,24 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 	# 起始圓釘是可破壞的：每次削球種 peg_chip 點（一般球 1、刀珠 2），耐久歸零就碎掉
 	if bool(p.get("seed", false)) and p.has("hp"):
 		var chip2 := int(_bp(ball, "peg_chip", 1))
+		# 帶刺（刺蝟給的）：每根刺讓這次多削一點（一般 2、刀珠 3），用掉一根
+		var thorned := int(ball.get_meta("thorns")) > 0
+		if thorned:
+			chip2 = 3 if chip2 >= 2 else 2
+			ball.set_meta("thorns", int(ball.get_meta("thorns")) - 1)
 		var pctr: Vector2 = board.center_of(p)
 		var php: int = board.damage_peg(idx, chip2)
 		if host.has_method("on_peg_hit"):
 			host.on_peg_hit(ball, pctr, php, php <= 0)
+		if thorned and php <= 0:
+			var tb := float(ball.get_meta("thorn_bonus"))
+			ball.set_meta("raw", float(ball.get_meta("raw")) + tb)
+			if host.has_method("on_thorn_break"):
+				host.on_thorn_break(ball, pctr, tb)
+	# 成長（烏龜）：每被撞一次，本關點數永久 +grow_step（上限原本的 3 倍；換關盤面重建就歸零）
+	if String(d["eff"]) == "grow":
+		var cap := float(d["pts"]) * (GROW_MAX_MUL - 1.0)
+		p["grow_add"] = minf(cap, float(p.get("grow_add", 0.0)) + float(d.get("grow_step", 2.0)))
 
 	# 球種的每碰撞行為（不只觸發一次，每次撞擊都算），依資料表 eff 分派
 	match String(ball.get_meta("beff")):
@@ -404,7 +425,34 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		return
 	used[idx] = true
 	ball.set_meta("used", used)
+	if String(d["eff"]) == "echo":
+		_echo(ball, p, d, idx)
+		return
 	_part_effect(ball, p, d, idx)
+	# 記下這顆球「上一隻觸發效果的動物」，給鸚鵡模仿（石頭不算）
+	if not bool(p.get("seed", false)):
+		ball.set_meta("last_eff", idx)
+
+
+# 模仿（鸚鵡）：重播這顆球上一隻觸發效果的動物——補一次牠的點數（×p），再用鸚鵡的位置與旋轉角重播牠的效果。
+# 還沒碰過別的動物就只有鸚鵡自己的基本分。不能模仿 echo。
+func _echo(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
+	var si := int(ball.get_meta("last_eff"))
+	if si < 0 or si >= board.parts.size() or not board.alive(board.parts[si]):
+		if host.has_method("on_echo"):
+			host.on_echo(ball, p, {})
+		return
+	var sp: Dictionary = board.parts[si]
+	var sd: Dictionary = DB.def(String(sp["id"]))
+	if ECHO_SKIP.has(String(sd["eff"])):
+		return
+	var k := float(d.get("p", 1.0))
+	var bonus := roundf(SC.part_pts(sp, sd) * k * float(p["boost"]) * score.combo_mul() * SC.HIT_SCALE) \
+		* BDB.gain_mul(String(ball.get_meta("btype")))
+	ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
+	_part_effect(ball, p, sd, idx)
+	if host.has_method("on_echo"):
+		host.on_echo(ball, p, sd, bonus)
 
 
 # =====================================================================
@@ -448,6 +496,12 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
 		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
 		ball.linear_velocity += tangent * 210.0 * spin
+	elif eff == "thorn":
+		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus
+		ball.set_meta("thorns", maxi(int(ball.get_meta("thorns")), int(d.get("thorn_n", 3))))
+		ball.set_meta("thorn_bonus", maxf(float(ball.get_meta("thorn_bonus")), float(d.get("thorn_bonus", 30.0))))
+		if host.has_method("on_thorn"):
+			host.on_thorn(ball, int(ball.get_meta("thorns")))
 	elif eff == "catch":
 		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
 		if int(ball.get_meta("catches")) < CATCH_MAX:
@@ -750,6 +804,7 @@ func _draw() -> void:
 	var col := trail_color(tier)
 	var now := Time.get_ticks_msec() / 1000.0
 	_draw_held()
+	_draw_thorns()
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
@@ -775,6 +830,25 @@ func _draw() -> void:
 				Color(col.r, col.g, col.b, 0.10 + 0.12 * pulse))
 			draw_arc(b.position, rr * (1.15 + 0.2 * pulse), 0.0, TAU, 20,
 				Color(col.r, col.g, col.b, 0.45 + 0.3 * pulse), 2.0)
+
+
+# 帶刺的小豬：外圈剩幾根刺就畫幾根墨邊短三角（用完就收掉）
+func _draw_thorns() -> void:
+	for b in balls:
+		if not is_instance_valid(b) or int(b.get_meta("thorns", 0)) <= 0:
+			continue
+		var n := int(b.get_meta("thorns"))
+		var rr := float(b.get_meta("br")) + 3.0
+		for k in n:
+			var a: float = -PI * 0.5 + TAU * float(k) / float(n) + b.rotation
+			var dv := Vector2(cos(a), sin(a))
+			var nv := Vector2(-dv.y, dv.x)
+			var base: Vector2 = b.position + dv * rr
+			var tri := PackedVector2Array([base + nv * 6.0, base + dv * 13.0, base - nv * 6.0])
+			draw_colored_polygon(tri, Color("#b08a64"))
+			var ol := tri.duplicate()
+			ol.append(tri[0])
+			draw_polyline(ol, Color("#17142b"), 2.0)
 
 
 # 被接住的小豬：墨色粗圈＋黃色倒數弧（剩越少弧越短），看得出「被抓著、快要丟出去」

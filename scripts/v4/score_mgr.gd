@@ -4,7 +4,7 @@ extends RefCounted
 # ScoreManager：連擊、彈珠倍率、事件紀錄（同一投的所有球共用）
 #
 # 計分公式（可調）：
-#   單次碰撞 = round(零件點數 × 聚光燈加成 × 連擊倍率(≤COMBO_CAP) × HIT_SCALE) × 球種 gain_mul
+#   單次碰撞 = round(零件點數(含群居／成長加成) × 聚光燈加成 × 連擊倍率(≤COMBO_CAP) × HIT_SCALE) × 球種 gain_mul
 #   落地     = (這顆球的碰撞總和 + 70×(1+0.06×碰撞次數) + 洞口點數)
 #              × 彈珠倍率(≤BALL_MULT_CAP) × 洞口倍率 × 球種 settle_mul × 0.45^分裂層數
 #   落地公式的唯一實作在 ball_mgr.gd 的 ball_value()。
@@ -45,8 +45,13 @@ func add_combo(n: int) -> void:
 	combo_best = maxi(combo_best, combo)
 
 
+# 這隻動物目前的點數：資料 pts ＋群居加成（board 算好快取在 flock_add）＋本關成長（grow_add）
+static func part_pts(p: Dictionary, d: Dictionary) -> float:
+	return float(d["pts"]) + float(p.get("flock_add", 0.0)) + float(p.get("grow_add", 0.0))
+
+
 func hit(p: Dictionary, d: Dictionary) -> float:
-	var gain := roundf(float(d["pts"]) * float(p["boost"]) * combo_mul() * HIT_SCALE)
+	var gain := roundf(part_pts(p, d) * float(p["boost"]) * combo_mul() * HIT_SCALE)
 	hits_total += 1
 	add_combo(int(d["combo"]))
 	if events.size() < 400:

@@ -329,6 +329,7 @@ func _physics_process(delta: float) -> void:
 func recalc_boost() -> void:
 	for p in parts:
 		p["boost"] = 1.0
+	_recalc_flock()
 	for t in parts:
 		if not alive(t) or int(t["layer"]) != DB.L_TOP:
 			continue
@@ -340,6 +341,29 @@ func recalc_boost() -> void:
 				continue
 			if _overlap(raw_rect_of(p), raw_rect_of(t)):
 				p["boost"] = float(p["boost"]) * float(td["p"])
+
+
+# 群居（flock）：盤面上同一種動物越多，每隻的點數越高。
+# 放置／移除／移動時（recalc_boost）算一次快取在 flock_add，碰撞時不必重新掃描。
+const FLOCK_MAX := 8   # 最多算 8 隻
+
+
+func _recalc_flock() -> void:
+	var count: Dictionary = {}
+	for p in parts:
+		if not alive(p) or bool(p.get("seed", false)):
+			continue
+		var id := String(p["id"])
+		count[id] = int(count.get(id, 0)) + 1
+	for p in parts:
+		if not alive(p):
+			continue
+		var d: Dictionary = DB.def(String(p["id"]))
+		if String(d["eff"]) != "flock":
+			p.erase("flock_add")
+			continue
+		var n := mini(FLOCK_MAX, int(count.get(String(p["id"]), 1)))
+		p["flock_add"] = float(d.get("flock_step", 2.0)) * float(n - 1)
 
 
 func _overlap(a: Rect2, b: Rect2) -> bool:
