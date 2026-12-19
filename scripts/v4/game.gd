@@ -27,9 +27,12 @@ const DECK_SEED_STEP := 41
 # 每隻夥伴擺上機台扣自己的耗費（DB.dp()），點數夠就能在同一隻小豬擺多隻（見 place_cap()）
 const LEVELS := 9
 const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3／6／9）
-const BOSS_TARGET_MUL := 1.20    # 魔王關目標分數倍率
-const TARGET_BASE := 550.0
+# v4.55：一般關卡目標提高（550 → 620）；魔王倍率同步下修，魔王關的絕對目標維持 v4.54 的數字
+const BOSS_TARGET_MUL := 1.065   # 魔王關目標分數倍率（620×1.065 ≈ 舊版 550×1.20）
+const TARGET_BASE := 620.0
 const TARGET_GROW := 1.06
+# 底部終點站的格子倍率（v4.56）：每關用關卡種子打亂排列；終點站動物蓋住的格子改用動物效果
+const SLOT_MULS := [0.25, 0.25, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 2.0, 5.0]
 # 金幣：隨機撒在盤面，彈珠經過才吃到；過關後拿金幣去商店買零件
 const COIN_MIN := 8
 const COIN_MAX := 12
@@ -443,6 +446,7 @@ func _start_level() -> void:
 	# 起始釘子就是「可破壞的釘子」，不再另外撒木箱路障
 	_seed_base_pegs()
 	_seed_coins()
+	_seed_slots()
 	loadout = _roll_loadout()
 	var base_t := TARGET_BASE * pow(TARGET_GROW, float(level - 1))
 	target = roundf(base_t * (BOSS_TARGET_MUL if boss else 1.0))
@@ -559,6 +563,37 @@ func return_to_hand(part_idx: int) -> bool:
 
 func _hand_panel() -> Rect2:
 	return Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0)
+
+
+# 底部終點站倍率：SLOT_MULS 以關卡種子洗牌，同一關可重現（v4.56）
+func _seed_slots() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6100 + level * 31
+	var arr: Array = SLOT_MULS.duplicate()
+	for i in range(arr.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp
+	board.slot_muls = arr
+
+
+func _slot_text(m: float) -> String:
+	if is_equal_approx(m, roundf(m)):
+		return "×%d" % int(m)
+	if is_equal_approx(m * 10.0, roundf(m * 10.0)):
+		return "×%.1f" % m
+	return "×%.2f" % m
+
+
+func _slot_color(m: float) -> Color:
+	if m >= 4.99:
+		return COMIC.RED
+	if m >= 1.99:
+		return COMIC.YEL
+	if m >= 0.99:
+		return C_SILVER
+	return Color("#8a87a3")
 
 
 # =====================================================================
@@ -745,16 +780,12 @@ func _refill_hand() -> void:
 		if not bool(h["placed"]):
 			deck.discard(String(h["id"]))
 	hand.clear()
+	# v4.55：牌庫抽完（空了）才把棄牌區洗回牌庫；牌庫還有牌就只抽剩下的，不當場補滿
+	if deck.draw_pile.is_empty():
+		deck.reshuffle()
 	var n := mini(DRAW_PER_BALL, deck.draw_pile.size())
 	for i in n:
 		hand.append({"id": String(deck.draw_pile.pop_back()), "placed": false, "part": -1})
-	if n < DRAW_PER_BALL:
-		# v4.53：一隻小豬可以派好幾隻夥伴，牌庫很快見底；
-		# 抽完剩下的就把棄牌洗回牌庫、當場補滿到 DRAW_PER_BALL 張（以前要等下一隻小豬才補）
-		deck.reshuffle()
-		var more := mini(DRAW_PER_BALL - n, deck.draw_pile.size())
-		for i in more:
-			hand.append({"id": String(deck.draw_pile.pop_back()), "placed": false, "part": -1})
 
 
 # =====================================================================
@@ -1751,7 +1782,11 @@ func on_ball_returned() -> void:
 
 func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float) -> void:
 	var col := C_NEON
-	var label := "+%d" % int(total)
+	var label := "%s  +%d" % [_slot_text(pmul), int(total)]
+	if pmul >= 1.99:
+		col = _slot_color(pmul)
+	elif pmul < 0.99:
+		col = Color("#b9b6cf")
 	if not pocket.is_empty():
 		var pd: Dictionary = DB.def(String(pocket["id"]))
 		col = pd["color"]
@@ -3322,11 +3357,13 @@ func _draw_landing(font: Font) -> void:
 	for i in G.LAND_CELLS:
 		var r := Rect2(G.FX0 + float(i) * w + 3.0, G.LAND_Y + 4.0, w - 6.0, G.LAND_H - 8.0)
 		var empty: bool = board.pocket_at(r.get_center().x).is_empty()
+		var sm: float = board.slot_mul_at(r.get_center().x)
 		draw_rect(Rect2(r.position + Vector2(3, 3), r.size), Color(0.04, 0.03, 0.06, 0.40), true)
-		draw_rect(r, Color("#e2dff0") if not empty else C_SILVER, true)
+		draw_rect(r, Color("#e2dff0") if not empty else _slot_color(sm), true)
 		draw_rect(r, C_INK, false, 3.0)
 		if empty:
-			COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 5.0, "×1", 13, C_INK, 0.0)
+			COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 5.0, _slot_text(sm), 13 if sm >= 0.99 else 12,
+				C_WHITE if sm >= 4.99 else C_INK, 0.0)
 	# 洞口零件覆蓋在上面（只有 zone 是洞口，下層的效果帶不算）
 	for p in board.parts:
 		if not board.alive(p) or int(p["layer"]) != DB.L_BOTTOM:

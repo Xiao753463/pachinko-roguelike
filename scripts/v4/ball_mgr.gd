@@ -937,7 +937,8 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 	var raw := float(ball.get_meta("raw"))
 	var pocket: Dictionary = board.pocket_at(x)
 	var extra := 0.0
-	var pmul := 1.0
+	# v4.56：底部每格有自己的倍率（×0.25～×5）；被終點站動物蓋住的格子改用動物的效果
+	var pmul: float = board.slot_mul_at(x)
 	if not pocket.is_empty():
 		var pd: Dictionary = DB.def(String(pocket["id"]))
 		# 福袋珠這類球種：進洞時洞口點數 ×pocket_pts_mul、洞口倍率 +pocket_mult_add

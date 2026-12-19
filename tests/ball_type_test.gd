@@ -83,6 +83,8 @@ func _hit(b: RigidBody2D, idx: int) -> void:
 
 func _reset_score() -> void:
 	game.score.begin_shot()
+	# v4.56 底部格子倍率：結算基準測試一律用 ×1（格子倍率另外在 slot_mul 測）
+	game.board.slot_muls = []
 
 
 func _near(a: float, b: float, eps := 0.01) -> bool:
@@ -404,6 +406,16 @@ func _test_settle() -> void:
 	_check("split1_settle", _near(t, 85.95), "total=%.3f" % t)
 	t = _settle_total("basic", 0.0, 0, 2, 1.0)
 	_check("split2_settle", _near(t, 14.175), "total=%.3f" % t)
+	# v4.56：底部格子倍率乘在落地分上（沒有終點站動物時）
+	_reset_score()
+	game.board.slot_muls = [0.25, 0.5, 1.0, 2.0, 5.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+	var sw: float = (G.FX1 - G.FX0) / float(G.LAND_CELLS)
+	var bs := _ball("basic", Vector2(G.FX0 + sw * 4.5, 600))
+	bs.set_meta("raw", 0.0)
+	bs.set_meta("hits", 0)
+	bm._settle(bs, bm.SETTLE_LANDED)
+	_check("slot_mul_x5", _near(float(game.score.shot_total), 350.0), "total=%.3f" % float(game.score.shot_total))
+	game.board.slot_muls = []
 	# v4.50：沒落進底部終點站（出界／卡住）一律 0 分
 	for why in ["出界", "停止"]:
 		_reset_score()

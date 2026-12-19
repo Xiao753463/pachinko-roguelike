@@ -37,12 +37,17 @@ func _ready() -> void:
 	print("CHECK2 %s" % ("OK" if game.deck.discard_pile.size() == 3 else "FAIL"))
 	print("CHECK3 %s" % ("OK" if _count(game.deck.draw_pile, "rabbit") + _count(game.deck.discard_pile, "rabbit") == 0 else "FAIL"))
 
-	# 下一回合：牌庫只剩 1 張 → 抽完、棄牌洗回牌庫、補滿到 4 張（v4.53）
+	# 下一回合：牌庫只剩 1 張 → 只抽那 1 張，棄牌不洗回（v4.55：牌庫抽完才洗）
 	game._refill_hand()
 	print("NEXT hand=%d draw=%d discard=%d splitter=%d" % [
 		game.hand.size(), game.deck.draw_pile.size(), game.deck.discard_pile.size(),
 		_count(game.hand, "rabbit")])
-	print("CHECK4 %s" % ("OK" if game.hand.size() == 4 and game.deck.draw_pile.size() == 0 and game.deck.discard_pile.size() == 0 else "FAIL"))
+	var c4a: bool = game.hand.size() == 1 and game.deck.draw_pile.size() == 0 and game.deck.discard_pile.size() == 3
+	# 再下一回合：牌庫空了 → 手牌進棄牌、棄牌洗回牌庫，抽滿 4 張
+	game._refill_hand()
+	print("NEXT2 hand=%d draw=%d discard=%d" % [game.hand.size(), game.deck.draw_pile.size(), game.deck.discard_pile.size()])
+	var c4b: bool = game.hand.size() == 4 and game.deck.draw_pile.size() == 0 and game.deck.discard_pile.size() == 0
+	print("CHECK4 %s" % ("OK" if c4a and c4b else "FAIL"))
 	print("CHECK5 %s" % ("OK" if _count(game.hand, "rabbit") == 0 else "FAIL"))
 
 	# 進下一關：機台上的 splitter 圖紙回收，全場仍只有一張

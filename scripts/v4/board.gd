@@ -15,6 +15,8 @@ const PG = preload("res://scripts/v4/part_geom.gd")
 const ROTOR_OMEGA := 2.0
 
 var parts: Array = []
+# 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
+var slot_muls: Array = []
 var occ: Array = [{}, {}, {}]
 var bodies: Dictionary = {}
 var rotors: Array = []
@@ -398,6 +400,20 @@ func fields() -> Array:
 
 
 # 洞口：只有「下層的 zone」才是洞口，效果帶（field）不算
+# 底部終點站第幾格（0..LAND_CELLS-1）
+func slot_index(x: float) -> int:
+	var w := (G.FX1 - G.FX0) / float(G.LAND_CELLS)
+	return clampi(int(floor((x - G.FX0) / w)), 0, G.LAND_CELLS - 1)
+
+
+# 這個 x 落點的終點站基本倍率（沒被終點站動物蓋住時用）
+func slot_mul_at(x: float) -> float:
+	var i := slot_index(x)
+	if i < slot_muls.size():
+		return float(slot_muls[i])
+	return 1.0
+
+
 func pocket_at(x: float) -> Dictionary:
 	for p in parts:
 		if not alive(p) or int(p["layer"]) != DB.L_BOTTOM:
