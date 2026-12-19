@@ -446,7 +446,7 @@ func _test_stuck() -> void:
 	game.state = "build"
 
 
-# v4.61：成長率 1.10；宵禁（3 隻小豬）的關卡突破線再 ×0.9
+# v4.61：成長率 1.10；宵禁（3 隻小豬）的關卡突破線再 ×0.9；v4.65：一般關卡 ×(1+ACT_STEP×已過魔王數)
 func _test_targets() -> void:
 	var ts: Array = []
 	var ok := true
@@ -455,6 +455,8 @@ func _test_targets() -> void:
 		var exp: float = game.TARGET_BASE * pow(game.TARGET_GROW, float(lv - 1))
 		if game.boss:
 			exp *= game.BOSS_TARGET_MUL
+		else:
+			exp *= 1.0 + game.ACT_STEP * float((lv - 1) / game.BOSS_EVERY)   # v4.65：魔王後一般關卡多一階
 		if game.balls_max < game.BALLS_PER_LEVEL:
 			exp *= game.CURFEW_TARGET_MUL
 		ok = ok and is_equal_approx(game.target, roundf(exp))

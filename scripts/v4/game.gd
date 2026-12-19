@@ -17,6 +17,8 @@ const COMIC = preload("res://scripts/v4/comic.gd")
 const ART = preload("res://scripts/v4/animal_art.gd")
 const PIG = preload("res://scripts/v4/pig_art.gd")
 const HAZ = preload("res://scripts/v4/hazard_art.gd")
+const RDB = preload("res://scripts/v4/relic_db.gd")
+const RART = preload("res://scripts/v4/relic_art.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -33,6 +35,8 @@ const BOSS_TARGET_MUL := 1.065   # 魔王關目標分數倍率（620×1.065 ≈ 
 const TARGET_BASE := 700.0   # v4.59：620 → 700（起始調高）
 const TARGET_GROW := 1.10   # v4.61：改回 1.10（v4.59 曾試 1.075）
 const CURFEW_TARGET_MUL := 0.9   # v4.61：宵禁（只剩 3 隻小豬）突破線再 ×0.9
+# v4.65：每打倒一個魔王，之後一般關卡的突破線多一階（×(1 + ACT_STEP × 已過的魔王數)）；魔王關不吃
+const ACT_STEP := 0.12
 # 園方設施（v4.59）：第 N 關撒幾個（第 1 關在索引 0），種類依 part_db 的 unlock 關卡解鎖、weight 加權抽
 const HAZARD_COUNT := [0, 0, 1, 1, 2, 2, 2, 3, 3]
 const HAZARD_SEED_BASE := 7700
@@ -97,6 +101,17 @@ const SHOP_REROLL := Rect2(46, 1036, 190, 56)
 const SHOP_LEAVE := Rect2(424, 1036, 250, 56)
 const SHOP_SELL := Rect2(250, 1036, 160, 56)     # 送走夥伴：夾在翻垃圾桶與出發之間
 const SELL_PANEL := Rect2(30, 290, 660, 500)     # 送走清單：打開時取代貨架區
+# 抗爭道具（v4.65）的補給站與戰利品版面
+const RELIC_CARD_Y := 764.0      # 補給站道具貨架（2 格，夥伴貨架下方）
+const RELIC_CARD_H := 84.0
+const SHOP_HELD_Y := 856.0       # 補給站「道具架」那一列（可賣出、買架子）
+const LOOT_HELD_Y := 812.0       # 戰利品畫面的道具架列
+const HELD_SZ := 40.0
+const HELD_STEP := 46.0
+const SHELF_BTN := Rect2(446, 858, 234, 44)
+const LOOT_SKIP := Rect2(190, 1010, 340, 60)
+const HUD_RELIC_SZ := 32.0       # HUD 道具架徽章
+const HUD_RELIC_STEP := 38.0
 # 失敗／全破畫面的按鈕（v4.40）
 const PRO_SKIP := Rect2(90, 1060, 240, 60)
 const PRO_NEXT := Rect2(390, 1060, 240, 60)
@@ -155,6 +170,18 @@ var seal_count := 0              # 魔王關「終點站封條」封幾格（v4.
 var hazard_new: Array = []       # 本關第一次出現的園方設施 id（開場卡顯示「園方新設施」）
 var hover_seal := -1             # 游標停在哪一格被封住的終點站上（說明視窗用）
 
+# 抗爭道具（v4.65，見 relic_db.gd）
+var relics: Array = []           # 持有的道具 id（取得順序）
+var relic_slots := RDB.SLOTS_START
+var relic_shop: Array = []       # 補給站道具貨架 [{id, price, sold}]
+var relic_rng := RandomNumberGenerator.new()
+var loot_items: Array = []       # 魔王戰利品三選一（id）
+var relic_fx := {}               # 觸發回饋：id → {t, text}
+var relic_used := {}             # 每關只觸發一次的事件型道具：id → true（換關清空）
+var relic_sell_pick := -1        # 點了一下準備賣的道具架索引（再點一次才賣）
+var hover_relic := ""            # 游標下的道具："held:i"／"shop:i"／"loot:i"
+var relic_tip_pos := Vector2(-1, -1)   # 截圖測試用：指定道具說明視窗的錨點
+
 
 # =====================================================================
 # 魔王關（v4.30）：每兩關之後的第三關，目標更高＋隨機限制
@@ -163,7 +190,9 @@ func _roll_boss() -> void:
 	boss = level % BOSS_EVERY == 0
 	boss_mods = []
 	ban_rects = []
-	balls_max = BALLS_PER_LEVEL
+	# 園長辦公室鑰匙（抗爭道具 balls）：每關多 N 隻，宵禁也多 N 隻
+	var extra_balls := int(relic_mod("balls"))
+	balls_max = BALLS_PER_LEVEL + extra_balls
 	score_tax = 1.0
 	peg_extra = 0
 	hazard_extra = 0
@@ -193,8 +222,8 @@ func _roll_boss() -> void:
 				_add_ban_zone(rng)
 				boss_mods.append({"id": id, "name": "封鎖線", "desc": "園方拉起封鎖線：紅色斜線區塊內不能擺夥伴"})
 			"fewballs":
-				balls_max = 3
-				boss_mods.append({"id": id, "name": "宵禁", "desc": "宵禁：本關只有 3 隻小豬能出擊（突破線 -10%）"})
+				balls_max = 3 + extra_balls
+				boss_mods.append({"id": id, "name": "宵禁", "desc": "宵禁：本關只有 %d 隻小豬能出擊（突破線 -10%%）" % balls_max})
 			"tax":
 				score_tax = 0.85
 				boss_mods.append({"id": id, "name": "管理費", "desc": "園方抽管理費：本關所有聲勢 -15%"})
@@ -270,6 +299,13 @@ const RACC_SELL_OPEN := "想讓哪隻回老家休息？挑一隻，我幫你送�
 const RACC_SELL := "這隻我幫你送回老家，手續費 %d。"
 const RACC_SELL_BROKE := "送牠回家的車錢還差 %d，我總不能用走的吧。"
 const RACC_SELL_MIN := "都送光啦，機台上只剩小豬自己囉。"
+# 抗爭道具（STORY.md 11.3）
+const RACC_RELIC_BUY := "紀念品店的庫存，我改過了，保證好用。"
+const RACC_RELIC_FULL := "架子滿了，先賣一件給我再說。"
+const RACC_SHELF := "釘好了，多一格給你放。"
+const RACC_SHELF_MAX := "再釘下去櫃子會垮啦。"
+const RACC_RELIC_SELL := "二手價，別嫌。%d 代幣拿去。"
+const RACC_RELIC_SELL_ASK := "真的要賣？再點一次。"
 const INTRO_TIME := 2.6        # 關卡開場卡停留秒數（點一下或按鍵會提早淡出）
 const INTRO_TIME_BOSS := 3.2
 const INTRO_FADE := 0.35
@@ -438,6 +474,13 @@ func start_run(school_id: String) -> void:
 	sell_open = false
 	sell_count = 0
 	sell_board_skip.clear()
+	relics.clear()
+	relic_slots = RDB.SLOTS_START
+	relic_shop.clear()
+	loot_items.clear()
+	relic_fx.clear()
+	relic_sell_pick = -1
+	_sync_relics()
 	_start_level()
 
 
@@ -477,10 +520,12 @@ func _start_level() -> void:
 	_seed_slots()
 	_seed_hazards()
 	_seed_coins()
+	relic_used.clear()
+	_sync_relics()
+	# 抗爭道具的開局事件（油漆桶）：放在封條之後，封條的抽選不受道具影響
+	_relic_event("level_start")
 	loadout = _roll_loadout()
-	var base_t := TARGET_BASE * pow(TARGET_GROW, float(level - 1))
-	var curfew := CURFEW_TARGET_MUL if balls_max < BALLS_PER_LEVEL else 1.0
-	target = roundf(base_t * (BOSS_TARGET_MUL if boss else 1.0) * curfew)
+	target = level_target(level, boss, _has_boss_mod("fewballs"))
 	level_score = 0.0
 	ball_index = 0
 	coin_taken = 0
@@ -489,12 +534,33 @@ func _start_level() -> void:
 	_begin_ball()
 
 
+# 突破線（v4.65）：TARGET_BASE × TARGET_GROW^(關-1)；
+#   魔王關 ×BOSS_TARGET_MUL（宵禁再 ×CURFEW_TARGET_MUL），一般關卡 ×(1 + ACT_STEP × 已打倒的魔王數)
+func level_target(lv: int, is_boss: bool, curfew: bool = false) -> float:
+	var base_t := TARGET_BASE * pow(TARGET_GROW, float(lv - 1))
+	if is_boss:
+		return roundf(base_t * BOSS_TARGET_MUL * (CURFEW_TARGET_MUL if curfew else 1.0))
+	return roundf(base_t * act_mul(lv))
+
+
+# 一般關卡的難度階：前面已經打倒幾個魔王
+func act_mul(lv: int) -> float:
+	return 1.0 + ACT_STEP * float((lv - 1) / BOSS_EVERY)
+
+
+func _has_boss_mod(id: String) -> bool:
+	for m in boss_mods:
+		if String(m.get("id", "")) == id:
+			return true
+	return false
+
+
 # 每關的球種組：5 顆球，開局全是基本珠；商店解鎖的球種每關最多上場 3 種
 func _roll_loadout() -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9900 + level * 37 + ball_pool.size() * 5
 	var arr: Array = []
-	for i in range(BALLS_PER_LEVEL):
+	for i in range(maxi(BALLS_PER_LEVEL, balls_max)):
 		arr.append(BDB.BASIC)
 	var pool: Array = ball_pool.duplicate()
 	for i in range(pool.size() - 1, 0, -1):
@@ -915,6 +981,9 @@ func _begin_ball() -> void:
 	_refill_hand()
 	place_left = _dispatch_for_ball()
 	score.begin_shot()
+	# 抗爭道具：每隻小豬的起始接力（哨子）與起始倍率（紙糊皇冠）
+	score.add_combo(int(relic_mod("combo_start")))
+	score.ball_mult = minf(ScoreScript.BALL_MULT_CAP, 1.0 + relic_mod("mult_start"))
 	combo_lv = 0
 	state = "build"
 	state_t = 0.0
@@ -996,6 +1065,11 @@ func _launch(power: float) -> void:
 	state_t = 0.0
 	pull_drag = false
 	_add_shake(SHAKE_FIRE * (0.45 + 0.55 * power))
+	_relic_pulse_mod("combo_start")
+	_relic_pulse_mod("mult_start")
+	# 鑰匙給的那幾隻小豬出發時亮一下
+	if ball_index >= balls_max - int(relic_mod("balls")):
+		_relic_pulse_mod("balls")
 	if ball == null:
 		return
 	if BDB.eff(btype) == "spider":
@@ -1042,6 +1116,7 @@ func _finish_level() -> void:
 	if level_score >= target:
 		state = "levelclear"
 		state_t = 0.0
+		_relic_event("level_clear")
 		var early := ball_index < balls_max
 		if early:
 			message = "%s解放！只派出 %d/%d 隻小豬" % [area_name(level), ball_index, balls_max]
@@ -1085,6 +1160,10 @@ func _open_shop() -> void:
 	# 以關卡當種子（刷新沿用同一個 RNG 往下抽），同一關、同樣的刷新次數會得到相同貨架
 	shop_rng.seed = 5300 + level * 43
 	_roll_shop()
+	# 抗爭道具貨架：獨立的種子，夥伴貨架的抽法不受影響
+	relic_rng.seed = RDB.SHOP_SEED_BASE + level * RDB.SHOP_SEED_STEP
+	_roll_relic_shop()
+	relic_sell_pick = -1
 	message = "地下補給站開張：代幣 %d" % coin_total
 	message_t = 2.4
 	_racc_say(RACC_OPEN)
@@ -1191,6 +1270,8 @@ func _reroll_shop() -> void:
 		return
 	coin_total -= SHOP_REROLL_COST
 	_roll_shop()
+	_roll_relic_shop()
+	relic_sell_pick = -1
 	shop_note = "換一批新貨（-%d 代幣）" % SHOP_REROLL_COST
 	shop_note_t = 1.8
 	_racc_say(RACC_REROLL)
@@ -1348,6 +1429,7 @@ func _leave_shop() -> void:
 		return
 	sell_open = false
 	sell_count = 0
+	relic_sell_pick = -1
 	if level >= LEVELS:
 		state = "clear"
 		state_t = 0.0
@@ -1355,6 +1437,287 @@ func _leave_shop() -> void:
 		return
 	level += 1
 	_start_level()
+
+
+# =====================================================================
+# 抗爭道具（v4.65，規格 PASSIVES_DESIGN.md）：整場永久生效的被動道具
+#   數值型：relic_mod(key) 加總，各系統在原公式上讀（_sync_relics 寫進 score／balls）
+#   事件型：_relic_event(on) 依資料 eff 分派，不看 id
+# =====================================================================
+func relic_mod(key: String) -> float:
+	var v := 0.0
+	for id in relics:
+		v += RDB.mod(String(id), key)
+	return v
+
+
+func has_relic(id: String) -> bool:
+	return relics.has(id)
+
+
+func relic_full() -> bool:
+	return relics.size() >= relic_slots
+
+
+# 把數值型道具寫進計分與小豬管理（持有清單一改就呼叫）
+func _sync_relics() -> void:
+	if score != null:
+		score.combo_cap = minf(maxf(ScoreScript.COMBO_CAP, RDB.COMBO_CAP_LIMIT),
+			ScoreScript.COMBO_CAP + relic_mod("combo_cap"))
+		var rp := {}
+		for rg in DB.REGION_ORDER:
+			var v := relic_mod("pts_" + String(rg))
+			if v != 0.0:
+				rp[String(rg)] = v
+		score.region_pts = rp
+	if balls != null:
+		balls.split_decay_add = relic_mod("split_decay")
+		balls.no_drain_pts = relic_mod("no_drain_pts") > 0.0
+
+
+# 拿到一件道具：不重複、架子滿了拿不到
+func add_relic(id: String) -> bool:
+	if RDB.def(id).is_empty() or relics.has(id) or relic_full():
+		return false
+	relics.append(id)
+	_sync_relics()
+	relic_pulse(id, "到手！")
+	return true
+
+
+# 賣掉道具架第 i 件：拿回買價一半，回傳拿到的代幣（-1＝沒賣）
+func sell_relic(i: int) -> int:
+	if i < 0 or i >= relics.size():
+		return -1
+	var id := String(relics[i])
+	var got := RDB.sell_price(id)
+	relics.remove_at(i)
+	coin_total += got
+	relic_fx.erase(id)
+	relic_sell_pick = -1
+	_sync_relics()
+	return got
+
+
+# 加一層架子（只能在補給站買）：第 5 格 120、第 6 格 200
+func shelf_price() -> int:
+	var k := relic_slots - RDB.SLOTS_START
+	if k < 0 or k >= RDB.SHELF_PRICES.size():
+		return -1
+	return int(RDB.SHELF_PRICES[k])
+
+
+func buy_shelf() -> bool:
+	if state != "shop":
+		return false
+	var price := shelf_price()
+	if relic_slots >= RDB.SLOTS_MAX or price < 0:
+		_shop_say("架子已經 %d 格，釘不下了" % RDB.SLOTS_MAX, RACC_SHELF_MAX)
+		return false
+	if coin_total < price:
+		_shop_say("代幣不夠，還差 %d" % (price - coin_total), RACC_BROKE % (price - coin_total))
+		return false
+	coin_total -= price
+	relic_slots += 1
+	_shop_say("道具架 +1 格（%d/%d）" % [relic_slots, RDB.SLOTS_MAX], RACC_SHELF)
+	_add_fx(Vector2(360, 880), Vector2.ZERO, 0.6, COMIC.YEL, 44.0, "ring")
+	return true
+
+
+func _shop_say(note: String, line: String) -> void:
+	shop_note = note
+	shop_note_t = 2.0
+	message = note
+	message_t = 2.0
+	if line != "":
+		_racc_say(line)
+	queue_redraw()
+
+
+# 補給站道具貨架：2 件，不重複、不賣已持有的（翻垃圾桶時一起換）
+func _roll_relic_shop() -> void:
+	relic_shop.clear()
+	for id in RDB.roll_shop(relic_rng, relics):
+		relic_shop.append({"id": String(id), "price": RDB.price(String(id)), "sold": false})
+
+
+func buy_relic(i: int) -> bool:
+	if i < 0 or i >= relic_shop.size():
+		return false
+	var it: Dictionary = relic_shop[i]
+	if bool(it["sold"]):
+		return false
+	var id := String(it["id"])
+	var price := int(it["price"])
+	if relics.has(id):
+		_shop_say("這件已經在道具架上了", "")
+		return false
+	if relic_full():
+		_shop_say("道具架滿了：先點架上的道具賣掉一件", RACC_RELIC_FULL)
+		return false
+	if coin_total < price:
+		_shop_say("代幣不夠，還差 %d" % (price - coin_total), RACC_BROKE % (price - coin_total))
+		return false
+	coin_total -= price
+	it["sold"] = true
+	add_relic(id)
+	_shop_say("%s上架　整場有效" % String(RDB.def(id)["name"]), RACC_RELIC_BUY)
+	_add_fx(Vector2(360, 800), Vector2.ZERO, 0.6, COMIC.YEL, 44.0, "ring")
+	return true
+
+
+# 道具架上點一下：第一次選起來（顯示賣價），再點一次才賣（防手滑）
+func _relic_sell_click(i: int) -> void:
+	if i < 0 or i >= relics.size():
+		return
+	if relic_sell_pick != i:
+		relic_sell_pick = i
+		var id := String(relics[i])
+		shop_note = "再點一次賣出「%s」+%d 代幣" % [String(RDB.def(id)["name"]), RDB.sell_price(id)]
+		shop_note_t = 2.4
+		_racc_say(RACC_RELIC_SELL_ASK)
+		queue_redraw()
+		return
+	var nm := String(RDB.def(String(relics[i]))["name"])
+	var got := sell_relic(i)
+	if got >= 0:
+		_shop_say("%s賣回給阿撿 +%d 代幣" % [nm, got], RACC_RELIC_SELL % got)
+
+
+# 事件型道具：on ＝ level_start／level_clear（落地走 relic_land_bonus）
+func _relic_event(on: String) -> void:
+	for id in relics:
+		var d: Dictionary = RDB.def(String(id))
+		if String(d.get("on", "")) != on:
+			continue
+		match String(d.get("eff", "")):
+			"paint_low":
+				# 倍率最低的那一格（同倍率取最左邊）漆成 val；已經 ≥ val 就不用漆
+				var arr: Array = board.slot_muls
+				var lo := -1
+				for k in arr.size():
+					if lo < 0 or float(arr[k]) < float(arr[lo]) - 0.001:
+						lo = k
+				if lo >= 0 and float(arr[lo]) < float(d.get("val", 1.0)):
+					arr[lo] = float(d.get("val", 1.0))
+					board.slot_muls = arr
+					relic_pulse(String(id), String(d.get("pop", "")))
+			"interest":
+				var per := maxi(1, int(d.get("val", 20.0)))
+				var got := mini(int(d.get("cap", 5)), coin_total / per)
+				if got > 0:
+					coin_total += got
+					coin_taken += got
+					relic_pulse(String(id), "+%d 代幣" % got)
+
+
+# 落地加成（ball_mgr._settle 呼叫，回傳加進 extra 的聲勢）：開幕彩帶＝每關第 1 隻小豬第一次進站
+func relic_land_bonus(ball: RigidBody2D) -> float:
+	var add := 0.0
+	for id in relics:
+		var d: Dictionary = RDB.def(String(id))
+		if String(d.get("on", "")) != "land":
+			continue
+		match String(d.get("eff", "")):
+			"first_land_pts":
+				if ball_index == 0 and not relic_used.has(String(id)):
+					relic_used[String(id)] = true
+					add += float(d.get("val", 0.0))
+					relic_pulse(String(id), String(d.get("pop", "")))
+	return add
+
+
+# 觸發回饋：徽章彈一下＋旁邊飄字（同一件 0.25 秒內只彈一次，避免每次撞擊都閃）
+func relic_pulse(id: String, text: String = "") -> void:
+	if not relics.has(id):
+		return
+	var now := float(Time.get_ticks_msec()) * 0.001
+	var f: Dictionary = relic_fx.get(id, {})
+	if not f.is_empty() and now - float(f.get("at", -9.0)) < 0.25:
+		return
+	relic_fx[id] = {"at": now, "t": 0.0, "text": text if text != "" else String(RDB.def(id).get("pop", ""))}
+
+
+# 持有的道具裡，mods 有 key 的全部彈一下
+func _relic_pulse_mod(key: String) -> void:
+	for id in relics:
+		if RDB.mod(String(id), key) != 0.0:
+			relic_pulse(String(id))
+
+
+func _update_relic_fx(delta: float) -> void:
+	for id in relic_fx.keys():
+		var f: Dictionary = relic_fx[id]
+		f["t"] = float(f["t"]) + delta
+		if float(f["t"]) > 0.9:
+			relic_fx.erase(id)
+
+
+# 徽章縮放：1.0 → 1.2 → 1.0（0.3 秒）
+func _relic_scale(id: String) -> float:
+	var f: Dictionary = relic_fx.get(id, {})
+	if f.is_empty():
+		return 1.0
+	var k := clampf(float(f["t"]) / 0.3, 0.0, 1.0)
+	return 1.0 + 0.2 * sin(k * PI)
+
+
+# =====================================================================
+# 魔王戰利品（v4.65）：打倒第 3、6 關魔王後三選一，可以放棄；第 9 關打完就破關
+# =====================================================================
+func _after_clear() -> void:
+	if boss and level < LEVELS:
+		_open_loot()
+	else:
+		_open_shop()
+
+
+func _open_loot() -> void:
+	loot_items = RDB.roll_loot(level, relics, BOSS_EVERY)
+	if loot_items.is_empty():
+		_open_shop()
+		return
+	state = "loot"
+	state_t = 0.0
+	relic_sell_pick = -1
+	shop_note = ""
+	shop_note_t = 0.0
+	hover_btn = ""
+	queue_redraw()
+
+
+func take_loot(i: int) -> bool:
+	if state != "loot" or i < 0 or i >= loot_items.size():
+		return false
+	var id := String(loot_items[i])
+	if relic_full():
+		shop_note = "道具架滿了：先點架上的道具賣掉一件"
+		shop_note_t = 2.4
+		queue_redraw()
+		return false
+	if not add_relic(id):
+		return false
+	loot_items.clear()
+	_open_shop()
+	_shop_say("搶到「%s」！" % String(RDB.def(id)["name"]), RACC_RELIC_BUY)
+	return true
+
+
+func skip_loot() -> void:
+	if state != "loot":
+		return
+	loot_items.clear()
+	_open_shop()
+
+
+func _boss_who(lv: int) -> String:
+	var who := String(story_level(lv).get("who", ""))
+	# 「飼育組長「扣扣」」→ 扣扣
+	var a := who.find("「")
+	var b := who.find("」")
+	if a >= 0 and b > a:
+		return who.substr(a + 1, b - a - 1)
+	return who if who != "" else "園方"
 
 
 # =====================================================================
@@ -1371,6 +1734,7 @@ func _process(delta: float) -> void:
 	_update_shake(delta)
 	_update_fx(delta)
 	_update_floaters(delta)
+	_update_relic_fx(delta)
 	_update_special(delta)
 	if gate_t >= 0.0:
 		gate_t += delta
@@ -1403,7 +1767,7 @@ func _process(delta: float) -> void:
 				_after_shot()
 		"levelclear":
 			if state_t > LEVELCLEAR_WAIT:
-				_open_shop()
+				_after_clear()
 	queue_redraw()
 	if overlay != null:
 		overlay.queue_redraw()
@@ -1726,6 +2090,12 @@ func _combo_milestone(pos: Vector2, lv: int) -> void:
 
 func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -> void:
 	total_hits += 1
+	# 抗爭道具回饋：區域加成（飼料桶等）與放寬後的接力上限（抗議大聲公）
+	if not relics.is_empty():
+		if score.relic_pts(p, d) > 0.0:
+			_relic_pulse_mod("pts_" + String(d.get("region", "")))
+		if 1.0 + ScoreScript.COMBO_STEP * float(score.combo) > ScoreScript.COMBO_CAP:
+			_relic_pulse_mod("combo_cap")
 	var col: Color = d["color"]
 	# 零件被擊退：往球飛來的方向彈開幾像素，之後彈回原位
 	var kick := ball.linear_velocity.normalized()
@@ -1775,6 +2145,7 @@ func on_ball_mult(ball: RigidBody2D, mult: float) -> void:
 
 func on_ball_split(src: RigidBody2D, _child: RigidBody2D) -> void:
 	total_splits += 1
+	_relic_pulse_mod("split_decay")
 	_add_float(src.position + Vector2(0, -12), "援軍！", Color("#8ee6c8"), 15)
 	_add_fx(src.position, Vector2.ZERO, 0.55, Color("#8ee6c8"), 30.0, "ring")
 	_add_shake(SHAKE_BIG)
@@ -1937,6 +2308,9 @@ func on_hazard_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, info: Dic
 	match String(d["eff"]):
 		"drain":
 			label = "電！-%d 聲勢" % int(info.get("pts", 0.0))
+			if bool(info.get("immune", false)):
+				label = "電！聲勢免疫"
+				_relic_pulse_mod("no_drain_pts")
 			if int(info.get("combo", 0)) > 0:
 				label += "・接力 -%d" % int(info["combo"])
 			_add_fx(ball.position, Vector2.ZERO, 0.30, HAZ.YEL, 22.0, "ring")
@@ -2095,6 +2469,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif state == "shop" and sell_open:
 					sell_open = false
 					queue_redraw()
+				elif state == "loot":
+					skip_loot()
 				elif state == "shop":
 					_leave_shop()
 				return
@@ -2176,6 +2552,21 @@ func _update_hover(pos: Vector2) -> void:
 		var si := int(hbtn.substr(5))
 		if String(shop_items[si]["kind"]) == "part":
 			hs = si
+	# 抗爭道具的說明視窗：補給站／戰利品的道具架與貨架、盤面時的 HUD 道具架
+	var hr := ""
+	if hbtn.begins_with("relic:"):
+		hr = "shop:" + hbtn.substr(6)
+	elif hbtn.begins_with("held:"):
+		hr = hbtn
+	elif _hud_relic_visible() and not _hud_relic_zoomed():
+		for i in relics.size():
+			var c := _hud_relic_center(i)
+			if Rect2(c - Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ) * 0.5, Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ)).grow(3.0).has_point(pos):
+				hr = "hud:%d" % i
+	if hr != hover_relic:
+		hover_relic = hr
+		if overlay != null:
+			overlay.queue_redraw()
 	if hp != hover_idx or hc != hover_card or hb != hover_ball or hbtn != hover_btn or hs != hover_shop \
 			or hsl != hover_seal:
 		hover_seal = hsl
@@ -2214,6 +2605,16 @@ func _btn_at(pos: Vector2) -> String:
 				return "leave"
 			if SHOP_SELL.has_point(pos):
 				return "sell_toggle"
+			# 抗爭道具（v4.65）：道具架（點兩下賣出）、加一層架子、道具貨架
+			for i in relics.size():
+				if _held_rect(i, SHOP_HELD_Y).has_point(pos):
+					return "held:%d" % i
+			if SHELF_BTN.has_point(pos):
+				return "shelf" if (shelf_price() >= 0 and coin_total >= shelf_price()) else ""
+			if not sell_open:
+				for i in relic_shop.size():
+					if _relic_shop_rect(i).has_point(pos):
+						return "" if bool(relic_shop[i]["sold"]) else "relic:%d" % i
 			if sell_open:
 				var sids := _sell_ids()
 				for i in sids.size():
@@ -2223,6 +2624,15 @@ func _btn_at(pos: Vector2) -> String:
 			for i in shop_items.size():
 				if _shop_rect(i).has_point(pos):
 					return "" if bool(shop_items[i]["sold"]) else "shop:%d" % i
+		"loot":
+			if LOOT_SKIP.has_point(pos):
+				return "loot_skip"
+			for i in loot_items.size():
+				if _loot_rect(i).has_point(pos):
+					return "loot:%d" % i
+			for i in relics.size():
+				if _held_rect(i, LOOT_HELD_Y).has_point(pos):
+					return "held:%d" % i
 		"over", "clear":
 			if RES_RETRY.has_point(pos):
 				return "retry"
@@ -2305,8 +2715,11 @@ func _on_press(pos: Vector2) -> void:
 			queue_redraw()
 		return
 	if state == "levelclear":
-		# 達標畫面：點任意位置直接進商店（不點的話 2.2 秒後也會自動進）
-		_open_shop()
+		# 達標畫面：點任意位置直接進商店（魔王關先到戰利品三選一；不點的話 2.2 秒後也會自動進）
+		_after_clear()
+		return
+	if state == "loot":
+		_loot_press(pos)
 		return
 	if state == "shop":
 		if SHOP_REROLL.has_point(pos):
@@ -2318,6 +2731,18 @@ func _on_press(pos: Vector2) -> void:
 		if SHOP_SELL.has_point(pos):
 			_toggle_sell()
 			return
+		for i in relics.size():
+			if _held_rect(i, SHOP_HELD_Y).has_point(pos):
+				_relic_sell_click(i)
+				return
+		if SHELF_BTN.has_point(pos):
+			buy_shelf()
+			return
+		if not sell_open:
+			for i in relic_shop.size():
+				if _relic_shop_rect(i).has_point(pos):
+					buy_relic(i)
+					return
 		if sell_open:
 			# 送走清單打開時貨架收起，點不到；點停用的卡也給提示（差額／下限）
 			var sids := _sell_ids()
@@ -4048,6 +4473,7 @@ func paint_overlay(ci: CanvasItem) -> void:
 	_draw_combo(ci, font)
 	_draw_floaters(ci, font)
 	_draw_sfx(ci, font)
+	_draw_relic_hud(ci, font)
 	_draw_message(ci, font)
 	_draw_intro_card(ci, font)
 	if state == "prologue":
@@ -4058,6 +4484,8 @@ func paint_overlay(ci: CanvasItem) -> void:
 		_draw_codex(ci, font)
 	elif state == "shop":
 		_draw_shop(ci, font)
+	elif state == "loot":
+		_draw_loot(ci, font)
 	elif state == "levelclear":
 		_draw_levelclear(ci, font)
 	elif state == "over":
@@ -4065,6 +4493,7 @@ func paint_overlay(ci: CanvasItem) -> void:
 	elif state == "clear":
 		_draw_allclear(ci, font)
 	_draw_tooltip(ci, font)
+	_draw_relic_tip(ci, font)
 	if debug:
 		_draw_debug(ci, font)
 
@@ -4588,7 +5017,9 @@ func _draw_intro_card(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 82.0, String(info["area"]), 44, COMIC.YEL, 4.5)
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 128.0, String(info["line"]), 19, C_INK, 0.0)
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 162.0,
-		"突破線 %d　小豬 %d 隻　點一下開始" % [int(target), balls_max], 12, C_SLATE, 0.0)
+		"突破線 %d%s　小豬 %d 隻　點一下開始" % [int(target),
+			("（園方加強戒備 +%d%%）" % roundi((act_mul(level) - 1.0) * 100.0)) if act_mul(level) > 1.0 else "", balls_max],
+		12, COMIC.RED if act_mul(level) > 1.0 else C_SLATE, 0.0)
 	_intro_hazard_line(ci, font, card.end.y + 34.0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -4707,6 +5138,9 @@ func _draw_message(ci: CanvasItem, font: Font) -> void:
 	var my := 112.0
 	if boss and state != "flying" and cam_zoom < 1.05:
 		my = 172.0
+	elif _hud_relic_visible() and not _hud_relic_zoomed():
+		# v4.65：「代幣」右邊是道具架，訊息膠囊往下讓開
+		my = 160.0
 	var mw := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var r := Rect2(G.VIEW_W * 0.5 - mw * 0.5 - 16.0, my, mw + 32.0, 28)
 	COMIC.rrect(ci, Rect2(r.position + Vector2(0, 5), r.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))
@@ -4874,7 +5308,7 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect(ci, strip, 14.0, COMIC.CREAM)
 	COMIC.rrect_outline(ci, strip, 14.0, COMIC.INK, 3.0)
 	COMIC.ctext(ci, font, strip.get_center().x, strip.position.y + 19,
-		"小豬搶回的代幣，換夥伴或特訓小豬", 12, COMIC.RED, 0.0)
+		"小豬搶回的代幣，換夥伴、特訓小豬或道具", 12, COMIC.RED, 0.0)
 	if sell_open:
 		_draw_sell_panel(ci, font)
 	# 送走清單打開時貨架收起（v4.52）
@@ -4943,8 +5377,13 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 			ci.draw_set_transform(Vector2.ZERO)
 	# 牌庫現況＋幾顆金幣裝飾（填中間空位）
 	# 含機台上的圖紙（進新關會回牌庫），與送走清單的張數一致
+	# 抗爭道具貨架＋道具架（v4.65）；送走清單打開時貨架收起，道具架照樣顯示
+	if not sell_open:
+		_draw_relic_shop(ci, font)
+	_draw_held_row(ci, font, SHOP_HELD_Y)
+	_draw_shelf_btn(ci, font)
 	var deck_n := _deck_size()
-	COMIC.ctext(ci, font, 360, 818, "牌庫 %d 張　・　本關搶回 %d 代幣" % [deck_n, coin_taken],
+	COMIC.ctext(ci, font, 360, 1120, "牌庫 %d 張　・　本關搶回 %d 代幣" % [deck_n, coin_taken],
 		13, Color(1, 1, 1, 0.82), 1.2)
 	var unlocked := "尚未解鎖（開局 %d 隻都是%s）" % [BALLS_PER_LEVEL, _ball_short(BDB.BASIC)]
 	if ball_pool.size() > 0:
@@ -4952,15 +5391,15 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		for b in ball_pool:
 			names.append(_ball_short(String(b)))
 		unlocked = String("、").join(names)
-	COMIC.ctext(ci, font, 360, 842, "特訓小豬 %d/%d　%s" % [ball_pool.size(), MAX_BALL_TYPES, unlocked],
+	COMIC.ctext(ci, font, 360, 1140, "特訓小豬 %d/%d　%s" % [ball_pool.size(), MAX_BALL_TYPES, unlocked],
 		12, Color(1, 1, 1, 0.72), 1.2)
-	# 老闆：浣熊阿撿（程序化頭像）＋對話框
-	_draw_raccoon(ci, Vector2(118, 912), 46.0, racc_t > 0.0)
-	var tagr := Rect2(66, 966, 104, 24)
-	COMIC.rrect(ci, tagr, 12.0, COMIC.CREAM)
-	COMIC.rrect_outline(ci, tagr, 12.0, COMIC.INK, 2.5)
-	COMIC.ctext(ci, font, tagr.get_center().x, tagr.position.y + 17.0, "浣熊阿撿", 13, COMIC.INK, 0.0)
-	var bub := Rect2(196, 868, 478, 88)
+	# 老闆：浣熊阿撿（程序化頭像）＋對話框（v4.65 縮小一點，讓出道具架那一列）
+	_draw_raccoon(ci, Vector2(100, 952), 32.0, racc_t > 0.0)
+	var tagr := Rect2(56, 984, 88, 22)
+	COMIC.rrect(ci, tagr, 11.0, COMIC.CREAM)
+	COMIC.rrect_outline(ci, tagr, 11.0, COMIC.INK, 2.5)
+	COMIC.ctext(ci, font, tagr.get_center().x, tagr.position.y + 16.0, "浣熊阿撿", 12, COMIC.INK, 0.0)
+	var bub := Rect2(170, 916, 504, 74)
 	COMIC.rrect(ci, Rect2(bub.position + Vector2(0, 7), bub.size), 18.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, bub, 18.0, C_WHITE)
 	COMIC.rrect_outline(ci, bub, 18.0, COMIC.INK, 4.5)
@@ -4969,7 +5408,7 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 	ci.draw_colored_polygon(tp, C_WHITE)
 	ci.draw_polyline(PackedVector2Array([tp[0], tp[1], tp[2]]), COMIC.INK, 4.0)
 	_wrap_ci(ci, font, racc_line if racc_line != "" else RACC_OPEN,
-		Rect2(bub.position.x + 18.0, bub.position.y + 10.0, bub.size.x - 36.0, bub.size.y - 16.0), 18, COMIC.INK)
+		Rect2(bub.position.x + 18.0, bub.position.y + 8.0, bub.size.x - 36.0, bub.size.y - 14.0), 17, COMIC.INK)
 	# 刷新（奶油色次要按鈕）＋離開（冷光青主按鈕）
 	if coin_total >= SHOP_REROLL_COST:
 		_btn(ci, SHOP_REROLL, COMIC.CREAM, "翻垃圾桶 %d 代幣" % SHOP_REROLL_COST, 15, hover_btn == "reroll", 18.0)
@@ -4992,7 +5431,304 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 			COMIC.ctext(ci, font, 360, 1016, "點夥伴送回老家　每多送 1 張手續費 +%d　ESC 收起" % SELL_STEP, 12, C_WHITE, 1.6)
 		else:
 			COMIC.ctext(ci, font, 360, 1016, "夥伴：牌庫 +1 張　特訓小豬：每關最多 3 種　ESC 離開", 12, C_WHITE, 1.6)
-	COMIC.ctext(ci, font, 360, 1156, "代幣只能在機台搶：小豬滾過代幣就自動入袋", 12, Color(1, 1, 1, 0.65), 1.4)
+	COMIC.ctext(ci, font, 360, 1166, "代幣只能在機台搶：小豬滾過代幣就自動入袋", 12, Color(1, 1, 1, 0.65), 1.4)
+
+
+# =====================================================================
+# 抗爭道具的 UI（v4.65）：HUD 道具架、補給站道具貨架／道具架／加一層架子、魔王戰利品、說明視窗
+# =====================================================================
+func _relic_shop_rect(i: int) -> Rect2:
+	return Rect2(40.0 + float(i) * 340.0, RELIC_CARD_Y, SHOP_CARD_W, RELIC_CARD_H)
+
+
+func _held_y() -> float:
+	return LOOT_HELD_Y if state == "loot" else SHOP_HELD_Y
+
+
+# 補給站／戰利品畫面的道具架第 i 格（含空格）
+func _held_rect(i: int, y0: float) -> Rect2:
+	return Rect2(148.0 + float(i) * HELD_STEP, y0 + 2.0, HELD_SZ, HELD_SZ)
+
+
+func _loot_rect(i: int) -> Rect2:
+	return Rect2(70.0, 262.0 + float(i) * 172.0, 580.0, 156.0)
+
+
+# HUD 道具架的徽章位置（螢幕座標）。一般關卡在「代幣」膠囊右邊；魔王關那一列被園方手段面板佔走，改到盤面下方的空白列
+func _hud_relic_center(i: int) -> Vector2:
+	if boss:
+		return Vector2(150.0 + HUD_RELIC_SZ * 0.5 + float(i) * HUD_RELIC_STEP, 1204.0)
+	return Vector2(158.0 + HUD_RELIC_SZ * 0.5 + float(i) * HUD_RELIC_STEP, 111.0)
+
+
+func _hud_relic_visible() -> bool:
+	return deck != null and not relics.is_empty() and state in ["build", "aim", "flying", "settle"]
+
+
+# 縮放鏡頭（發射中）時，道具架跟著鏡頭貼在左上角分數牌下面，觸發時看得到
+func _hud_relic_zoomed() -> bool:
+	return cam_zoom >= 1.05 or state == "flying"
+
+
+func _draw_relic_hud(ci: CanvasItem, font: Font) -> void:
+	if not _hud_relic_visible():
+		return
+	var zoomed := _hud_relic_zoomed()
+	var u := 1.0 / maxf(cam_zoom, 0.01) if zoomed else 1.0
+	var base := _flight_topleft() + Vector2(0, 112.0) * u if zoomed else Vector2.ZERO
+	ci.draw_set_transform(base, 0.0, Vector2(u, u))
+	var sz := 28.0 if zoomed else HUD_RELIC_SZ
+	if not zoomed and boss:
+		COMIC.text(ci, font, Vector2(64, 1210), "道具架", 13, Color(1, 1, 1, 0.75), 1.4)
+	for i in relics.size():
+		var id := String(relics[i])
+		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_center(i)
+		RART.badge(ci, c, sz, id, _relic_scale(id))
+		if not zoomed and hover_relic == "hud:%d" % i:
+			COMIC.rrect_outline(ci, Rect2(c - Vector2(sz, sz) * 0.5, Vector2(sz, sz)).grow(3.0), sz * 0.25, COMIC.YEL, 2.5)
+	# 觸發飄字：徽章下方往上飄、淡出
+	for i in relics.size():
+		var id := String(relics[i])
+		var f: Dictionary = relic_fx.get(id, {})
+		if f.is_empty() or String(f.get("text", "")) == "":
+			continue
+		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_center(i)
+		var t := float(f["t"])
+		var a := clampf(1.0 - (t - 0.5) / 0.4, 0.0, 1.0)
+		# 相鄰兩件同時觸發（哨子＋皇冠）時上下錯開，字不會疊在一起
+		var stag := 15.0 * float(i % 2)
+		var y := c.y + sz * 0.5 + 18.0 + stag - 10.0 * t
+		if not zoomed and boss:
+			y = c.y - sz * 0.5 - 6.0 - stag - 10.0 * t
+		COMIC.ctext(ci, font, c.x, y, String(f["text"]), 14, Color(1.0, 0.86, 0.25, a), 3.0 * a)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 補給站道具貨架：2 張橫卡（徽章＋名稱＋稀有度＋效果＋價錢）
+func _draw_relic_shop(ci: CanvasItem, font: Font) -> void:
+	for i in relic_shop.size():
+		var it: Dictionary = relic_shop[i]
+		var id := String(it["id"])
+		var d: Dictionary = RDB.def(id)
+		var r0 := _relic_shop_rect(i)
+		var hov := hover_btn == "relic:%d" % i
+		var r := Rect2(r0.position + Vector2(0, -3.0 if hov else 0.0), r0.size)
+		var sold := bool(it["sold"])
+		var afford := coin_total >= int(it["price"])
+		ci.draw_rect(Rect2(r0.position + Vector2(6, 7), r0.size), Color(0.04, 0.03, 0.06, 0.45), true)
+		COMIC.rrect(ci, r, 16.0, COMIC.CREAM)
+		COMIC.rrect_outline(ci, r, 16.0, COMIC.INK, 6.0 if hov else 4.5)
+		var rc: Color = RDB.RAR_COLOR.get(String(d["rar"]), COMIC.SILVER)
+		ci.draw_rect(Rect2(r.position + Vector2(12, 9), Vector2(r.size.x - 24, 5)), rc, true)
+		RART.badge(ci, Vector2(r.position.x + 40, r.position.y + 46), 50.0, id)
+		var nm := String(d["name"])
+		var fs := 17
+		while fs > 11 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 164.0:
+			fs -= 1
+		ci.draw_string(font, Vector2(r.position.x + 76, r.position.y + 36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COMIC.INK)
+		ci.draw_string(font, Vector2(r.position.x + 76, r.position.y + 52), "抗爭道具・%s" % String(RDB.RAR_NAME[String(d["rar"])]),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, C_SLATE)
+		_wrap_ci(ci, font, String(d["desc"]), Rect2(r.position.x + 76, r.position.y + 52, r.size.x - 88, 32), 9, COMIC.INK)
+		var pr := Rect2(r.end.x - 80, r.position.y + 16, 68, 24)
+		COMIC.rrect(ci, pr, 12.0, COMIC.YEL if (afford and not sold) else Color("#d9c6cf"))
+		COMIC.rrect_outline(ci, pr, 12.0, COMIC.INK, 2.5)
+		COMIC.ctext(ci, font, pr.get_center().x, pr.position.y + 18, str(int(it["price"])), 14, COMIC.INK, 0.0)
+		if not sold and not afford:
+			ci.draw_colored_polygon(COMIC.rrect_loop(r, 16.0), Color(0.09, 0.07, 0.17, 0.42))
+		if sold:
+			ci.draw_set_transform(r.get_center(), -0.15)
+			COMIC.box(ci, Rect2(-54, -17, 108, 34), COMIC.RED, 3.0)
+			COMIC.ctext(ci, font, 0, 7, "已售出", 16, COMIC.CREAM, 0.0)
+			ci.draw_set_transform(Vector2.ZERO)
+	if relic_shop.is_empty():
+		COMIC.ctext(ci, font, 360, RELIC_CARD_Y + 48.0, "道具都被你買光了，下一站再來看看", 13, Color(1, 1, 1, 0.7), 1.2)
+
+
+# 道具架那一列：標籤＋6 格（沒買的架子畫成鎖住的淡格），點兩下賣出
+func _draw_held_row(ci: CanvasItem, font: Font, y0: float) -> void:
+	var lab := Rect2(40, y0 + 4.0, 98, 36)
+	COMIC.rrect(ci, lab, 12.0, COMIC.CREAM)
+	COMIC.rrect_outline(ci, lab, 12.0, COMIC.INK, 3.0)
+	COMIC.ctext(ci, font, lab.get_center().x, lab.position.y + 16.0, "道具架", 13, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, lab.get_center().x, lab.position.y + 31.0, "%d/%d" % [relics.size(), relic_slots], 11,
+		COMIC.RED if relic_full() else C_SLATE, 0.0)
+	for i in RDB.SLOTS_MAX:
+		var r := _held_rect(i, y0)
+		var c := r.get_center()
+		if i < relics.size():
+			var id := String(relics[i])
+			var pick := relic_sell_pick == i
+			var hov := hover_btn == "held:%d" % i
+			RART.badge(ci, c + Vector2(0, -3.0 if (hov or pick) else 0.0), HELD_SZ, id, _relic_scale(id))
+			if pick:
+				COMIC.rrect_outline(ci, r.grow(4.0), 12.0, COMIC.RED, 3.0)
+				var tag := Rect2(c.x - 30.0, r.end.y - 2.0, 60.0, 17.0)
+				COMIC.rrect(ci, tag, 8.0, COMIC.RED)
+				COMIC.ctext(ci, font, tag.get_center().x, tag.position.y + 13.0, "賣 +%d" % RDB.sell_price(id), 11, COMIC.CREAM, 0.0)
+		elif i < relic_slots:
+			RART.empty_slot(ci, c, HELD_SZ)
+		else:
+			# 還沒買的架子：暗格＋鎖
+			COMIC.rrect(ci, r, 9.0, Color(0.05, 0.03, 0.09, 0.6))
+			COMIC.disc(ci, c + Vector2(0, 4), 7.0, Color("#6d6590"), 2.0)
+			ci.draw_arc(c + Vector2(0, -2), 5.5, PI, TAU, 10, Color("#6d6590"), 2.5)
+
+
+func _draw_shelf_btn(ci: CanvasItem, font: Font) -> void:
+	var price := shelf_price()
+	if relic_slots >= RDB.SLOTS_MAX or price < 0:
+		_btn(ci, SHELF_BTN, Color("#8f86ad"), "架子已滿 %d 格" % RDB.SLOTS_MAX, 14, false, 14.0)
+	elif coin_total >= price:
+		_btn(ci, SHELF_BTN, COMIC.CREAM, "加一層架子 %d" % price, 15, hover_btn == "shelf", 14.0)
+	else:
+		_btn(ci, SHELF_BTN, Color("#8f86ad"), "加一層架子 %d（不足）" % price, 13, false, 14.0)
+
+
+# 魔王戰利品三選一
+func _draw_loot(ci: CanvasItem, font: Font) -> void:
+	_page_bg(ci)
+	var ban := Rect2(50, 120, 620, 70)
+	COMIC.rrect(ci, Rect2(ban.position + Vector2(0, 8), ban.size), 20.0, Color(0.03, 0.01, 0.03, 0.6))
+	COMIC.rrect(ci, ban, 20.0, C_BOSS_RED)
+	COMIC.rrect_outline(ci, ban, 20.0, C_INK, 5.0)
+	COMIC.ctext(ci, font, 360, ban.position.y + 46.0, "從%s的辦公室搶來的東西" % _boss_who(level), 26, COMIC.CREAM, 3.5)
+	var strip := Rect2(170, 204, 380, 30)
+	COMIC.rrect(ci, strip, 15.0, COMIC.CREAM)
+	COMIC.rrect_outline(ci, strip, 15.0, COMIC.INK, 3.0)
+	COMIC.ctext(ci, font, 360, strip.position.y + 21.0, "挑 1 件帶走，其他的留給阿撿去賣", 14, COMIC.RED, 0.0)
+	for i in loot_items.size():
+		var id := String(loot_items[i])
+		var d: Dictionary = RDB.def(id)
+		var r0 := _loot_rect(i)
+		var hov := hover_btn == "loot:%d" % i
+		var r := Rect2(r0.position + Vector2(0, -4.0 if hov else 0.0), r0.size)
+		ci.draw_rect(Rect2(r0.position + Vector2(7, 8), r0.size), Color(0.04, 0.03, 0.06, 0.5), true)
+		COMIC.rrect(ci, r, 20.0, C_WHITE)
+		COMIC.rrect_outline(ci, r, 20.0, COMIC.INK, 6.5 if hov else 5.0)
+		var rr := String(d["rar"])
+		var rc: Color = RDB.RAR_COLOR.get(rr, COMIC.SILVER)
+		ci.draw_rect(Rect2(r.position + Vector2(16, 12), Vector2(r.size.x - 32, 7)), rc, true)
+		RART.badge(ci, Vector2(r.position.x + 74, r.position.y + 82), 92.0, id)
+		ci.draw_string(font, Vector2(r.position.x + 140, r.position.y + 54), String(d["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, COMIC.INK)
+		# 稀有度膠囊
+		var rn := String(RDB.RAR_NAME[rr])
+		var cw := font.get_string_size(rn, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 22.0
+		var chip := Rect2(r.end.x - cw - 18.0, r.position.y + 30.0, cw, 24.0)
+		COMIC.rrect(ci, chip, 12.0, rc)
+		COMIC.rrect_outline(ci, chip, 12.0, COMIC.INK, 2.5)
+		COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 18.0, rn, 14, COMIC.INK, 0.0)
+		_wrap_ci(ci, font, String(d["desc"]), Rect2(r.position.x + 140, r.position.y + 64, r.size.x - 160, 46), 16, COMIC.RED)
+		_wrap_ci(ci, font, String(d["line"]), Rect2(r.position.x + 140, r.position.y + 108, r.size.x - 160, 40), 13, C_SLATE)
+		if relic_full():
+			ci.draw_colored_polygon(COMIC.rrect_loop(r, 20.0), Color(0.09, 0.07, 0.17, 0.30))
+	_draw_held_row(ci, font, LOOT_HELD_Y)
+	var note := shop_note if (shop_note_t > 0.0 and shop_note != "") else ""
+	if note == "":
+		note = "道具架滿了：先點架上的道具賣掉一件（點兩下賣出）" if relic_full() else "道具整場有效，不用操作　ESC 放棄"
+	COMIC.ctext(ci, font, 360, 892, note, 14, COMIC.YEL if relic_full() else C_WHITE, 2.0)
+	_btn(ci, LOOT_SKIP, COMIC.CREAM, "放棄，直接去補給站", 18, hover_btn == "loot_skip", 18.0)
+
+
+func _loot_press(pos: Vector2) -> void:
+	if LOOT_SKIP.has_point(pos):
+		skip_loot()
+		return
+	for i in loot_items.size():
+		if _loot_rect(i).has_point(pos):
+			take_loot(i)
+			return
+	for i in relics.size():
+		if _held_rect(i, LOOT_HELD_Y).has_point(pos):
+			_relic_sell_click(i)
+			return
+
+
+# 道具說明視窗：名稱、稀有度、效果、阿撿的一句話（＋推薦派系、賣價）
+func _draw_relic_tip(ci: CanvasItem, font: Font) -> void:
+	if hover_relic == "":
+		return
+	var parts := hover_relic.split(":")
+	var kind := String(parts[0])
+	var i := int(parts[1])
+	var id := ""
+	var anchor := Vector2.ZERO
+	var below := false
+	match kind:
+		"hud":
+			if i >= relics.size() or not _hud_relic_visible() or _hud_relic_zoomed():
+				return
+			id = String(relics[i])
+			anchor = _hud_relic_center(i)
+			below = not boss
+			anchor.y += (HUD_RELIC_SZ * 0.5 + 4.0) if below else -(HUD_RELIC_SZ * 0.5 + 4.0)
+		"held":
+			if i >= relics.size():
+				return
+			id = String(relics[i])
+			var hr := _held_rect(i, _held_y())
+			anchor = Vector2(hr.get_center().x, hr.position.y - 4.0)
+		"shop":
+			if i >= relic_shop.size():
+				return
+			id = String(relic_shop[i]["id"])
+			var sr := _relic_shop_rect(i)
+			anchor = Vector2(sr.get_center().x, sr.position.y - 4.0)
+		"loot":
+			return   # 戰利品卡片上已經寫完整說明
+	if id == "":
+		return
+	if relic_tip_pos.x >= 0.0:
+		anchor = relic_tip_pos
+	var d: Dictionary = RDB.def(id)
+	var box_w := 380.0
+	var desc := String(d["desc"])
+	var line := String(d["line"])
+	var sub := "抗爭道具・整場有效"
+	var sch: Array = d.get("schools", [])
+	if not sch.is_empty():
+		var names: Array = []
+		for sc in sch:
+			names.append(String(RDB.SCHOOL_NAME.get(String(sc), "")))
+		sub += "・%s推薦" % String("、").join(names)
+	var extra := ""
+	if kind == "held" or (kind == "hud" and state == "shop"):
+		extra = "賣回給阿撿 +%d 代幣（點兩下）" % RDB.sell_price(id)
+	elif kind == "shop":
+		extra = "買價 %d 代幣・賣回 %d" % [RDB.price(id), RDB.sell_price(id)]
+	var dl := _count_lines(font, desc, box_w - 30.0, 17)
+	var ll := _count_lines(font, line, box_w - 30.0, 15)
+	var box_h := 76.0 + float(dl) * 22.0 + 12.0 + float(ll) * 20.0 + (26.0 if extra != "" else 6.0)
+	var x := clampf(anchor.x - box_w * 0.5, 8.0, G.VIEW_W - box_w - 8.0)
+	var y := anchor.y + 14.0 if below else anchor.y - box_h - 14.0
+	y = clampf(y, 8.0, G.VIEW_H - box_h - 8.0)
+	var r := Rect2(x, y, box_w, box_h)
+	var c: Color = d.get("color", COMIC.SILVER)
+	COMIC.rrect(ci, Rect2(r.position + Vector2(0, 8), r.size), 16.0, Color(0.03, 0.02, 0.06, 0.55))
+	COMIC.rrect(ci, r, 16.0, C_WHITE)
+	COMIC.rrect_outline(ci, r, 16.0, COMIC.INK, 5.0)
+	var tail_at := Vector2(clampf(anchor.x, r.position.x + 18.0, r.end.x - 18.0), r.position.y if below else r.end.y)
+	COMIC.tail(ci, tail_at + Vector2(0, -2.0 if below else 2.0), 15.0, Vector2(0, -1) if below else Vector2(0, 1), COMIC.CREAM)
+	var hd := Rect2(r.position.x + 5, r.position.y + 5, r.size.x - 10, 34)
+	COMIC.rrect(ci, hd, 13.0, c)
+	COMIC.rrect_outline(ci, hd, 13.0, COMIC.INK, 3.0)
+	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+	var title_col: Color = COMIC.INK if lum > 0.62 else COMIC.CREAM
+	RART.badge(ci, Vector2(hd.position.x + 19, hd.get_center().y), 26.0, id)
+	COMIC.text(ci, font, Vector2(hd.position.x + 40, r.position.y + 31), String(d["name"]), 19, title_col, 0.0 if lum > 0.62 else 3.0)
+	var rn := String(RDB.RAR_NAME[String(d["rar"])])
+	var cw := font.get_string_size(rn, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 22.0
+	var chip := Rect2(r.end.x - cw - 12.0, r.position.y + 10.0, cw, 24.0)
+	COMIC.rrect(ci, chip, 11.0, RDB.RAR_COLOR.get(String(d["rar"]), COMIC.SILVER))
+	COMIC.rrect_outline(ci, chip, 11.0, COMIC.INK, 2.5)
+	COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 18.0, rn, 14, COMIC.INK, 0.0)
+	COMIC.text(ci, font, r.position + Vector2(15, 60), sub, 14, C_SLATE, 0.0)
+	var ey := r.position.y + 66.0
+	_wrap_ci(ci, font, desc, Rect2(r.position.x + 15.0, ey, r.size.x - 30.0, float(dl) * 22.0 + 4.0), 17, COMIC.RED)
+	var ly := ey + float(dl) * 22.0 + 10.0
+	ci.draw_line(Vector2(r.position.x + 15.0, ly), Vector2(r.end.x - 15.0, ly), Color(0.09, 0.08, 0.17, 0.3), 2.0)
+	_wrap_ci(ci, font, line, Rect2(r.position.x + 15.0, ly, r.size.x - 30.0, float(ll) * 20.0 + 4.0), 15, COMIC.INK)
+	if extra != "":
+		COMIC.text(ci, font, Vector2(r.position.x + 15.0, r.end.y - 10.0), extra, 13, C_SLATE, 0.0)
 
 
 # 送走清單（v4.52）：取代貨架區，列出牌組裡每種夥伴與張數，點一下送走一張

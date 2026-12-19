@@ -59,6 +59,9 @@ var board = null
 var score = null
 var balls: Array = []
 var flame_tick := 0
+# 抗爭道具（v4.65）：game._sync_relics() 寫入
+var split_decay_add := 0.0     # 育嬰室保溫燈：援軍每層保留比例 +N
+var no_drain_pts := false      # 絕緣手套：電擊柵欄不扣聲勢
 
 
 func setup(host_node: Node2D, board_node, score_mgr) -> void:
@@ -416,11 +419,12 @@ func _hazard_effect(b: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 	match eff:
 		"drain":
 			var before := float(b.get_meta("raw"))
-			var after := maxf(0.0, before - float(d.get("drain_pts", 30.0)))
+			# 絕緣手套（抗爭道具）：不扣聲勢，接力照扣
+			var after := before if no_drain_pts else maxf(0.0, before - float(d.get("drain_pts", 30.0)))
 			b.set_meta("raw", after)
 			var cmb := mini(int(score.combo), int(d.get("drain_combo", 2)))
 			score.combo = maxi(0, int(score.combo) - int(d.get("drain_combo", 2)))
-			info = {"pts": before - after, "combo": cmb}
+			info = {"pts": before - after, "combo": cmb, "immune": no_drain_pts}
 		"damp":
 			b.linear_velocity *= float(d.get("damp_mul", 0.45))
 			_stuck_grace(b)
@@ -1133,7 +1137,7 @@ func ball_value(ball: RigidBody2D, extra: float = 0.0, pmul: float = 1.0) -> flo
 	# 球種的落地倍率（金幣珠 ×2）
 	total *= BDB.settle_mul(String(ball.get_meta("btype")))
 	# 分裂出來的分身每層只算 45%，避免分裂流滾出離譜分數
-	total *= pow(SPLIT_DECAY, float(int(ball.get_meta("splits"))))
+	total *= pow(SPLIT_DECAY + split_decay_add, float(int(ball.get_meta("splits"))))
 	return total
 
 
@@ -1169,6 +1173,9 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		# 福袋珠這類球種：進洞時洞口點數 ×pocket_pts_mul、洞口倍率 +pocket_mult_add
 		extra = float(pd["pts"]) * float(_bp(ball, "pocket_pts_mul", 1.0))
 		pmul = float(pd.get("pocket_mult", 1.0)) + float(_bp(ball, "pocket_mult_add", 0.0))
+	# 抗爭道具的落地加成（開幕彩帶等）：加在 extra，照樣乘倍率，仍只走 ball_value
+	if host != null and host.has_method("relic_land_bonus"):
+		extra += float(host.relic_land_bonus(ball))
 	var total: float = ball_value(ball, extra, pmul)
 	var peff := ""
 	if not pocket.is_empty():

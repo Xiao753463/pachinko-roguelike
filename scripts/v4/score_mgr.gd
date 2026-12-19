@@ -26,6 +26,9 @@ var ball_mult := 1.0
 var shot_total := 0.0
 var hits_total := 0
 var events: Array = []
+# 抗爭道具（v4.65）：game._sync_relics() 寫入；沒有道具時等於原本的公式
+var combo_cap := COMBO_CAP        # 接力加成上限（抗議大聲公放寬）
+var region_pts := {}              # 區域 → 夥伴被撞時本身聲勢 +N（飼料桶、遮陽棚、撈網）
 
 
 func begin_shot() -> void:
@@ -37,7 +40,7 @@ func begin_shot() -> void:
 
 
 func combo_mul() -> float:
-	return minf(COMBO_CAP, 1.0 + COMBO_STEP * float(combo))
+	return minf(combo_cap, 1.0 + COMBO_STEP * float(combo))
 
 
 func add_combo(n: int) -> void:
@@ -50,8 +53,15 @@ static func part_pts(p: Dictionary, d: Dictionary) -> float:
 	return float(d["pts"]) + float(p.get("flock_add", 0.0)) + float(p.get("grow_add", 0.0))
 
 
+# 抗爭道具的區域加成：只給夥伴（鐵樁、設施不算）
+func relic_pts(p: Dictionary, d: Dictionary) -> float:
+	if region_pts.is_empty() or bool(p.get("seed", false)):
+		return 0.0
+	return float(region_pts.get(String(d.get("region", "")), 0.0))
+
+
 func hit(p: Dictionary, d: Dictionary) -> float:
-	var gain := roundf(part_pts(p, d) * float(p["boost"]) * combo_mul() * HIT_SCALE)
+	var gain := roundf((part_pts(p, d) + relic_pts(p, d)) * float(p["boost"]) * combo_mul() * HIT_SCALE)
 	hits_total += 1
 	add_combo(int(d["combo"]) + int(p.get("combo_add", 0)))
 	if events.size() < 400:
