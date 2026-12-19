@@ -1547,6 +1547,12 @@ func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float)
 	_add_float(Vector2(pos.x, G.LAND_Y - 40.0), label, col, 17)
 
 
+# 沒落進底部終點站（出界、逾時、卡住）：這隻小豬 0 聲勢（v4.50）
+func on_ball_missed(pos: Vector2, _reason: String) -> void:
+	var at := Vector2(clampf(pos.x, G.FX0 + 60.0, G.FX1 - 60.0), clampf(pos.y, 200.0, G.LAND_Y - 40.0))
+	_add_float(at, "沒進終點站  0", COMIC.RED, 17)
+
+
 # =====================================================================
 # 輸入
 # =====================================================================

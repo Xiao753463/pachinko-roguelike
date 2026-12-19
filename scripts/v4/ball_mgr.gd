@@ -25,6 +25,8 @@ const HIT_COOLDOWN_MS := 110
 # 落地分：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
 const LAND_BASE := 70.0
 const LAND_PER_HIT := 0.06
+# 結算原因：只有落進底部終點站格子（SETTLE_LANDED）才計分（v4.50）
+const SETTLE_LANDED := "洞口"
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
 const BALL_MASS := 0.8
@@ -203,7 +205,7 @@ func _physics_process(delta: float) -> void:
 		var t := float(b.get_meta("life")) + delta
 		b.set_meta("life", t)
 		if b.position.y >= G.LAND_Y - br and b.position.x < G.FX1 + 4.0:
-			_settle(b, "洞口")
+			_settle(b, SETTLE_LANDED)
 		elif b.position.y > G.LAUNCH_Y + 6.0 and absf(b.position.x - G.RAIL_CH_X) < 32.0 \
 				and b.linear_velocity.y > 40.0:
 			# 力道不足：球沒過弧頂，滾回拉把 → 不算一顆球，讓玩家重拉
@@ -915,10 +917,21 @@ func ball_value(ball: RigidBody2D, extra: float = 0.0, pmul: float = 1.0) -> flo
 	return total
 
 
-func _settle(ball: RigidBody2D, _reason: String) -> void:
+func _settle(ball: RigidBody2D, reason: String) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
 	ball.set_meta("settled", true)
+	# v4.50：小豬一定要落進最底下的終點站格子才計分；出界、逾時、卡住都是 0 分
+	if reason != SETTLE_LANDED:
+		if host != null and host.get("debug") == true:
+			print("MISS reason=%s hits=%d raw=%.0f" % [reason, int(ball.get_meta("hits")), float(ball.get_meta("raw"))])
+		balls.erase(ball)
+		if host.has_method("on_ball_path"):
+			host.on_ball_path(ball.get_meta("path"))
+		if host.has_method("on_ball_missed"):
+			host.on_ball_missed(ball.position, reason)
+		ball.queue_free()
+		return
 	var x := clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0)
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))

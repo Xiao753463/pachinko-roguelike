@@ -348,7 +348,7 @@ func _bag_in(hole: String) -> float:
 	var px: float = game.board.raw_center_of(game.board.parts[pi]).x
 	_reset_score()
 	var b := _ball("bag", Vector2(px, 900))
-	bm._settle(b, "test")
+	bm._settle(b, bm.SETTLE_LANDED)
 	var t := float(game.score.shot_total)
 	bm.clear_all()
 	game.board.remove_idx(pi)
@@ -373,7 +373,7 @@ func _test_copy_pocket() -> void:
 	var px: float = game.board.raw_center_of(game.board.parts[pi]).x
 	_reset_score()
 	var b := _ball("coin", Vector2(px, 900))
-	bm._settle(b, "test")
+	bm._settle(b, bm.SETTLE_LANDED)
 	await get_tree().process_frame
 	var child = null
 	for c in bm.balls:
@@ -393,7 +393,7 @@ func _settle_total(btype: String, raw: float, hits: int, splits: int, mult: floa
 	var b := _ball(btype, Vector2(120, 600), Vector2.ZERO, splits)
 	b.set_meta("raw", raw)
 	b.set_meta("hits", hits)
-	bm._settle(b, "test")
+	bm._settle(b, bm.SETTLE_LANDED)
 	return float(game.score.shot_total)
 
 
@@ -404,6 +404,14 @@ func _test_settle() -> void:
 	_check("split1_settle", _near(t, 85.95), "total=%.3f" % t)
 	t = _settle_total("basic", 0.0, 0, 2, 1.0)
 	_check("split2_settle", _near(t, 14.175), "total=%.3f" % t)
+	# v4.50：沒落進底部終點站（出界／卡住）一律 0 分
+	for why in ["出界", "停止"]:
+		_reset_score()
+		var bm0 := _ball("basic", Vector2(120, 600))
+		bm0.set_meta("raw", 300.0)
+		bm0.set_meta("hits", 12)
+		bm._settle(bm0, why)
+		_check("miss_zero_" + why, _near(float(game.score.shot_total), 0.0), "total=%.3f" % float(game.score.shot_total))
 	# 飛行中即時分數 = 同條件下落在無洞口位置的落地分數
 	_reset_score()
 	game.score.ball_mult = 1.5
@@ -412,7 +420,7 @@ func _test_settle() -> void:
 	b.set_meta("hits", 10)
 	var live: float = game._live_shot()
 	_check("live_preview", _near(live, 468.0), "live=%.3f" % live)
-	bm._settle(b, "test")
+	bm._settle(b, bm.SETTLE_LANDED)
 	_check("live_eq_settle", _near(live, float(game.score.shot_total)), "settle=%.3f" % float(game.score.shot_total))
 	for bt in ["coin", "hive"]:
 		_reset_score()
@@ -420,5 +428,5 @@ func _test_settle() -> void:
 		b2.set_meta("raw", 50.0)
 		b2.set_meta("hits", 3)
 		var lv: float = game._live_shot()
-		bm._settle(b2, "test")
+		bm._settle(b2, bm.SETTLE_LANDED)
 		_check("live_eq_settle_" + bt, _near(lv, float(game.score.shot_total)), "live=%.3f settle=%.3f" % [lv, float(game.score.shot_total)])

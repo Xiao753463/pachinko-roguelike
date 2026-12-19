@@ -825,3 +825,17 @@ python tests/make_font.py
   王者流 758／1999／1030／725／920 過 5 關，第 6 關 225／883 OVER。
   三派都在第 6 關（魔王）只打 3 顆球就結束，待查是否為「宵禁」限制造成的難度斷層。
 - 截圖：`shots/v4_49_select.png`（封面）、`v4_49_build.png`、`v4_49_codex.png`、`v4_49_shop.png`、`v4_49_boss_l9.png`。
+
+## v4.50 沒落進終點站就是 0 分
+（2026-12-19，使用者規則：盤面最底下一整排 ×1 格子就是終點站，小豬最後沒落進去就不計分）
+- `ball_mgr._settle(ball, reason)`：只有 `reason == SETTLE_LANDED`（球落到 `G.LAND_Y` 的底部格子）才走 `ball_value()` 計分；
+  `出界`（飛出盤面）、10 秒壽命用完（也走出界分支）、`停止`（卡住推 4 次仍不動）一律 0 分，也不觸發洞口效果（電鰻接力、海星分身）。
+  被接住、沿長頸鹿滑行的期間壽命暫停，不會因此逾時。
+- 畫面：沒進站時在小豬消失處飄紅字「沒進終點站  0」（`game.on_ball_missed`）。飛行中的即時聲勢仍顯示「落進終點站時」可拿到的分數。
+- 落地公式（`ball_value()`）本身不變；`ball_type_test` 的結算檢查改呼叫 `bm.SETTLE_LANDED`，並新增 `miss_zero_出界`／`miss_zero_停止` 兩項。
+- 回歸：`ball_type_test` RESULT OK（指紋不變）、`consume_test` CHECK1..6 OK、`catch_test`／`verb_test` OK、`animal_region_test`／`part_fix_test` ALL OK、`ui_fix_test` 6/6、`ui_ux_test` 12/12。
+- `sim5`（三派各 6 關，未調整任何數值）：
+  群獸流 641／745／848／903／887 過 5 關，第 6 關 236／883 OVER；
+  繁殖流 638／779／769／877／840 過 5 關，第 6 關 249／883 OVER；
+  王者流 758／1037／1030／698 過 4 關，第 5 關 456／694 OVER（最後一顆 0 分）。
+  底部整排都是終點站，絕大多數小豬本來就會落到底，所以分數變化不大；0 分主要出現在逾時或卡住的球。
