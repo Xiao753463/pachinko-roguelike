@@ -79,7 +79,35 @@ func _extra_tests() -> void:
 	_test_charge()
 	_test_slide()
 	_test_bar_collider()
+	_test_roar()
+	_test_peck()
 	await _test_guide()
+
+
+#   roar   獅子：連擊 +1（自己）＋吼叫 2 × 場上球數
+func _test_roar() -> void:
+	_reset()
+	var li: int = board.place("lion", 6, land.x + 4, 0)
+	var b := _ball()
+	var b2 := _ball("basic", Vector2(200, 300))
+	game.score.begin_shot()
+	_hit(b, li)
+	_check("roar", game.score.combo == 1 + 2 * 2, "combo=%d" % game.score.combo)
+	_kill(b)
+	_kill(b2)
+
+
+#   peck   啄木鳥：撞到時順便削附近最近的石頭 1 點（遠的不削）
+func _test_peck() -> void:
+	_reset()
+	var wi: int = board.place("woodpecker", 6, sky.x + 4, 0)
+	var near: int = board.place_seed("stone", 9, sky.x + 4)
+	var far: int = board.place_seed("stone", 22, sky.x + 4)
+	var b := _ball()
+	_hit(b, wi)
+	_check("peck", int(board.parts[near]["hp"]) == 3 and int(board.parts[far]["hp"]) == 4,
+		"near=%d far=%d" % [int(board.parts[near]["hp"]), int(board.parts[far]["hp"])])
+	_kill(b)
 
 
 #   charge_front / charge_back  犀牛：正面 120° 內撞上朝角的方向衝 650；背面撞不觸發、也不消耗效果

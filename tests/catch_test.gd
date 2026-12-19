@@ -12,6 +12,8 @@ extends Node
 #   catch_random_up   猴子亂丟 400 次都不往正下方 60° 丟
 #   catch_facing      facing 依旋轉角：rot 90 → 往右
 #   catch_outside     被接住的位置在動物本體外（丟出時不會卡在碰撞體裡）
+#   eagle_*           老鷹（光環）：進圈被抓、朝面向（rot 0 朝下）丟、只抓一次
+#   hippo_spit        河馬：含住 0.6 秒往上吐、這顆球連擊 +3
 
 const DB = preload("res://scripts/v4/part_db.gd")
 const G = preload("res://scripts/v4/geom.gd")
@@ -150,6 +152,34 @@ func _ready() -> void:
 	var fd := {"aim": "facing", "face_deg": 0.0}
 	var fdir: Vector2 = bm.catch_dir({"rot": 90}, fd)
 	_check("catch_facing", fdir.distance_to(Vector2.RIGHT) < 0.01, "dir=%s" % fdir)
+
+	# ---- v4.48 老鷹（光環接住）與河馬（含住吐出連擊 +3）----
+	board.reset()
+	var sky: Vector2i = DB.region_rows_of("sky")
+	var ei: int = board.place("eagle", 8, sky.x + 1, 0)
+	var ec: Vector2 = board.center_of(board.parts[ei])
+	var b5 := _ball(ec + Vector2(20, -10))
+	b5.gravity_scale = 0.0
+	await _phys(3)
+	_check("eagle_catch", bm.is_held(b5), "held=%s" % bm.is_held(b5))
+	await _phys(int(float(DB.def("eagle")["hold"]) * 120.0) + 4)
+	_check("eagle_throw_down", not bm.is_held(b5) and b5.linear_velocity.y > 700.0, "v=%s" % b5.linear_velocity)
+	await _phys(30)
+	_check("eagle_once", not bm.is_held(b5) and int(b5.get_meta("catches")) == 1, "n=%d" % int(b5.get_meta("catches")))
+	_kill(b5)
+	board.reset()
+	var hi: int = board.place("hippo", 6, sea.x + 3, 0)
+	var hc: Vector2 = board.center_of(board.parts[hi])
+	var b6 := _ball(hc + Vector2(0, -50))
+	game.score.begin_shot()
+	_hit(b6, hi)
+	var c0: int = game.score.combo
+	await _phys(1)
+	var held6: bool = bm.is_held(b6)
+	await _phys(int(float(DB.def("hippo")["hold"]) * 120.0) + 4)
+	_check("hippo_spit", held6 and not bm.is_held(b6) and b6.linear_velocity.y < -650.0 and game.score.combo - c0 == 3,
+		"v=%s dcombo=%d" % [b6.linear_velocity, game.score.combo - c0])
+	_kill(b6)
 
 	for dn in dummies:
 		dn.free()

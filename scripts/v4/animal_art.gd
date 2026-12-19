@@ -175,6 +175,12 @@ static func front(ci: CanvasItem, look: Dictionary, ctr: Vector2, r: float, col:
 			COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.20, -r * 0.08),
 				ctr + Vector2(r * 0.20, -r * 0.08), ctr + Vector2(r * 0.10, r * 0.30),
 				ctr + Vector2(-r * 0.04, r * 0.40)]), BEAK, 2.0)
+	# 鼻孔：河馬，大鼻頭上兩個黑點
+	if bool(look.get("nostrils", false)):
+		var nc := ctr + Vector2(0, r * 0.35)
+		COMIC.disc(ci, nc, r * 0.42, col.lightened(0.18), 2.0)
+		for sx in [-1.0, 1.0]:
+			ci.draw_circle(nc + Vector2(sx * r * 0.16, 0), r * 0.08, INK)
 	# 鬍鬚：倉鼠／兔子／鼴鼠
 	if bool(look.get("whiskers", false)):
 		var nz := ctr + Vector2(0, r * 0.12)

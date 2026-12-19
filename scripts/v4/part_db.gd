@@ -16,6 +16,9 @@ extends RefCounted
 #   w,h    尺寸（設計格）    r 半徑｜bar_r 桿厚｜poly 輪廓點｜arc 圓弧參數
 #   eff    行為             score｜kick｜rotor｜swing｜wheel｜mult｜split｜portal｜leap
 #                           magnet｜focus｜accel｜decel｜boost｜pocket｜pocket_copy｜pocket_chain
+#                           （v4.45～）catch 接住再丟｜echo 模仿｜flock 群居｜thorn 帶刺｜grow 成長｜
+#                           charge 衝撞｜guide 導引｜slide 滑行｜roar 吼叫；各動詞的參數見 ball_mgr.gd
+#   lore   故事（圖鑑顯示的加入理由，照 STORY.md 第 6 節）
 #   look   外觀特徵         眼睛、嘴喙、耳朵、刺、殼…（由 animal_art.gd 繪製）
 #   wild   場地物件         不是卡片：不進商店、圖鑑、牌庫
 # 形狀→碰撞體與外框都交給 PartGeom 算，外觀交給 AnimalArt，所以加一筆資料就能多一種動物。
@@ -71,11 +74,11 @@ const PARTS := {
 	},
 	"woodpecker": {
 		"name": "啄木鳥", "tag": "啄", "cat": CAT_BUMPER, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "badge",
-		"r": 19.0, "bounce": 0.55, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0,
+		"r": 19.0, "bounce": 0.55, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0, "peck": 1, "peck_r": 2.5,
 		"rarity": "rare", "cost": 170,
 		"color": Color("#3d3a52"),
 		"look": {"eyes": "dot", "beak": "long", "crest": Color("#ff4d4d")},
-		"desc": "叩叩叩！啄木鳥把撞上來的球用力啄開（額外推力），連擊 +2，適合塞在狹縫把球踢回盤面。",
+		"desc": "叩叩叩！啄木鳥把撞上來的小豬用力啄開（額外推力），順便啄附近最近的一根石頭（園方鐵樁）1 點。連擊 +2。",
 		"lore": "園方叫牠啄掉機台的鏽，牠決定連鐵樁一起啄",
 	},
 	"hummingbird": {
@@ -109,12 +112,13 @@ const PARTS := {
 		"lore": "夜行館的老住戶，最早知道閉園後誰在巡邏",
 	},
 	"eagle": {
-		"name": "老鷹", "tag": "鷹", "cat": CAT_SPECIAL, "region": "sky", "layer": 2, "w": 3, "h": 3, "shape": "field",
-		"r": 118.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "magnet", "p": 1500.0,
+		"name": "老鷹", "tag": "鷹", "cat": CAT_RELAY, "region": "sky", "layer": 2, "w": 3, "h": 3, "shape": "field",
+		"r": 72.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "facing", "face_deg": 180.0, "hold": 0.3, "throw": 800.0, "spread": 0.0, "throw_word": "俯衝！",
 		"rarity": "rare", "cost": 200,
 		"color": Color("#a0703c"),
 		"look": {"eyes": "dot", "beak": "hook", "wings": true},
-		"desc": "在空中盤旋的老鷹（光環，不碰撞）：附近的球會被牠吸過去，整條球路都被拉彎。",
+		"desc": "在空中盤旋的老鷹（光環，不碰撞）：小豬一進入牠的圈子就被俯衝抓走，0.3 秒後朝老鷹面對的方向丟下去（800，旋轉 0° 朝下）。連擊 +1。",
 		"lore": "翅膀被剪過一次。牠在空中把小豬拉過來，是陣線的空中指揮",
 	},
 	"owl": {
@@ -216,11 +220,11 @@ const PARTS := {
 	},
 	"lion": {
 		"name": "獅子", "tag": "獅", "cat": CAT_SCORE, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 38.0, "bounce": 0.62, "pts": 18, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 38.0, "bounce": 0.62, "pts": 18, "combo": 1, "eff": "roar", "p": 1.0, "roar": 2,
 		"rarity": "rare", "cost": 180,
 		"color": Color("#f0b23c"),
 		"look": {"eyes": "dot", "mane": true, "ears": "round"},
-		"desc": "萬獸之王：撞一次 +18 分。擺在球路交會處，一顆球能撞好幾次。",
+		"desc": "萬獸之王：撞一次 +18 分；第一次撞到時吼一聲，場上每一顆小豬都連擊 +2（分身越多吼越響）。擺在球路交會處。",
 		"lore": "機台的前任明星。「萬獸之王不該只是加分項目。」",
 	},
 	"elephant": {
@@ -324,6 +328,19 @@ const PARTS := {
 		"desc": "冷靜愛滑行的企鵝（3×1 冰面，穿過型）：小豬穿過時方向轉成企鵝滑的方向（旋轉 0° 朝右），速度不變，連擊 +1。把球送去別的洞口。",
 		"lore": "遮陽棚被拆掉後冰池化了一半，牠用剩下的冰面替小豬鋪路",
 	},
+	"hippo": {
+		"name": "河馬", "tag": "河馬", "cat": CAT_RELAY, "region": "sea", "layer": 1, "w": 3, "h": 2, "shape": "poly",
+		"poly": [Vector2(-1, -0.55), Vector2(-0.75, -1), Vector2(0.75, -1), Vector2(1, -0.55),
+			Vector2(1, 0.6), Vector2(0.8, 1), Vector2(-0.8, 1), Vector2(-1, 0.6)],
+		"r": 0.0, "bounce": 0.4, "pts": 8, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "facing", "face_deg": 0.0, "hold": 0.6, "throw": 750.0, "spread": 0.0, "throw_combo": 3, "throw_word": "呸！",
+		"face_scale": 0.3,
+		"rarity": "epic", "cost": 240,
+		"color": Color("#a58bb5"),
+		"look": {"eyes": "sleepy", "ears": "round", "nostrils": true},
+		"desc": "懶散但塊頭大的河馬（3×2）：大嘴把小豬含住 0.6 秒，再「呸」地朝面向吐出去（750，旋轉 0° 朝上），含越久越有力：這顆球連擊 +3。+8 分。",
+		"lore": "懶得動，但嘴巴一張開，什麼都含得住，也吐得遠",
+	},
 	"clam": {
 		"name": "蛤蜊", "tag": "蛤", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 90, "combo": 0, "eff": "pocket", "p": 1.0,
@@ -381,12 +398,12 @@ const PARTS := {
 const SCHOOLS := [
 	{
 		"id": "nail", "name": "群獸流", "tag": "密度",
-		"desc": "開局是麻雀、刺蝟、海膽各 1 隻＋3 隻犰狳＋2 頭犀牛：靠便宜的小動物鋪密度，用碰撞次數換分。",
+		"desc": "開局是麻雀、刺蝟、海膽各 1 隻＋3 隻犰狳＋犀牛＋大象：小動物鋪密度，大象把小豬甩回去多撞幾輪。",
 		"color": Color("#dbe7f5"),
 		"deck": [
 			"sparrow", "hedgehog", "urchin",
 			"armadillo", "armadillo", "armadillo",
-			"rhino", "rhino",
+			"rhino", "elephant",
 		],
 	},
 	{

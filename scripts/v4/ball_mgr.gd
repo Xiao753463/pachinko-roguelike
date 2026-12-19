@@ -265,6 +265,16 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 				var pull := float(d["p"]) * (1.0 - dist / rad)
 				b.apply_central_force((ctr - b.position).normalized() * pull)
 			continue
+		if eff == "catch":
+			# 光環型接住（老鷹）：小豬進入半徑 r 就被俯衝抓走，一隻對一顆球只抓一次
+			var fi2 := int(f["idx"])
+			var used2: Dictionary = b.get_meta("field_used")
+			if dist < rad and not used2.has(fi2):
+				used2[fi2] = true
+				b.set_meta("field_used", used2)
+				if int(b.get_meta("catches")) < CATCH_MAX:
+					call_deferred("_catch_late", b, fi2, d)
+			continue
 		# 非磁力的場（加速／減速／聚光燈）用佔用格判定，所以桿狀場也能用
 		var rect: Rect2 = board.rect_of(f).grow(2.0)
 		if not rect.has_point(b.position):
@@ -541,10 +551,41 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		# 導引：沿著動物的長軸滑到底（凍結＋手動擺位，跟軌道同一招），物理回呼裡不能凍結，延後一幀
 		if int(p.get("cw", 0)) > 0 and String(DB.def(String(p["id"]))["shape"]) == "rect":
 			call_deferred("_guide_late", ball, idx, d)
+	elif eff == "roar":
+		# 吼叫（獅子）：場上每一顆小豬都連擊 +roar（連擊是同一投共用，所以＝roar × 場上球數）
+		var n_live := maxi(1, alive_count())
+		score.add_combo(int(d.get("roar", 2)) * n_live)
+		if host.has_method("on_roar"):
+			host.on_roar(ball, p, int(d.get("roar", 2)) * n_live)
 	elif eff == "catch":
 		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
 		if int(ball.get_meta("catches")) < CATCH_MAX:
 			call_deferred("_catch_late", ball, idx, d)
+	# 叩叩叩（啄木鳥）：順便削附近最近的一根石頭（園方鐵樁）peck 點
+	if int(d.get("peck", 0)) > 0:
+		_peck(ball, p, d)
+
+
+func _peck(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
+	var ctr: Vector2 = board.raw_center_of(p)
+	var reach := float(d.get("peck_r", 2.5)) * float(G.GS) * G.CELL
+	var best := -1
+	var best_d := reach
+	for q in board.parts:
+		if not board.alive(q) or not bool(q.get("seed", false)) or not q.has("hp"):
+			continue
+		var dist: float = ctr.distance_to(board.raw_center_of(q))
+		if dist <= best_d:
+			best_d = dist
+			best = int(q["idx"])
+	if best < 0:
+		return
+	var sc: Vector2 = board.center_of(board.parts[best])
+	var hp: int = board.damage_peg(best, int(d["peck"]))
+	if host.has_method("on_peg_hit"):
+		host.on_peg_hit(ball, sc, hp, hp <= 0)
+	if host.has_method("on_peck"):
+		host.on_peck(ctr, sc)
 
 
 # =====================================================================

@@ -4,7 +4,7 @@ extends Node2D
 #   godot --path . --debug-collisions res://tests/animal_shot.tscn   → shots/<SHOT_NAME>.png
 
 const OUT := "res://shots/"
-const SHOT_NAME := "v4_47_animals"
+const SHOT_NAME := "v4_48_animals"
 const DB = preload("res://scripts/v4/part_db.gd")
 
 var vp: SubViewport
@@ -27,7 +27,7 @@ func _ready() -> void:
 	var land: Vector2i = DB.region_rows_of("land")
 	var sea: Vector2i = DB.region_rows_of("sea")
 	var list := [
-		["bat", 1, sky.x + 2, 0], ["parrot", 7, sky.x + 2, 0], ["sparrow", 13, sky.x + 3, 0], ["sparrow", 16, sky.x + 3, 0],
+		["bat", 1, sky.x + 2, 0], ["eagle", 6, sky.x + 1, 0], ["lion", 22, land.x + 13, 0], ["sparrow", 13, sky.x + 3, 0], ["sparrow", 16, sky.x + 3, 0],
 		["elephant", 0, land.x + 1, 0], ["elephant", 8, land.x + 1, 90], ["rhino", 16, land.x + 1, 0], ["rhino", 21, land.x + 1, 90],
 		["giraffe", 1, land.x + 8, 0], ["giraffe", 12, land.x + 7, 90], ["giraffe", 16, land.x + 8, 45],
 		["turtle", 1, land.x + 13, 0], ["hedgehog", 22, land.x + 12, 0], ["kangaroo", 14, land.x + 15, 0],

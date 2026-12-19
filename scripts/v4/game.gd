@@ -1372,6 +1372,20 @@ func on_guide_end(ball: RigidBody2D, gain: float) -> void:
 	_add_fx(ball.position, Vector2.ZERO, 0.35, C_WARM, 24.0, "ring")
 
 
+# 獅子吼叫
+func on_roar(ball: RigidBody2D, p: Dictionary, n: int) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	_add_sfx(ctr + Vector2(0, -36), "吼！", COMIC.YEL, 28)
+	_add_float(ctr + Vector2(0, -60), "全體連擊 +%d" % n, Color("#ff8fb1"), 14)
+	_add_fx(ctr, Vector2.ZERO, 0.5, C_WARM, 60.0, "ring")
+	_add_shake(SHAKE_BIG * 0.8)
+
+
+# 啄木鳥順便啄鐵樁
+func on_peck(from: Vector2, to: Vector2) -> void:
+	_add_float(to + Vector2(0, -20), "叩叩", COMIC.CREAM, 12)
+
+
 func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
 	_add_fx(ctr, Vector2.ZERO, 0.20, Color("#dfe7f5"), 11.0, "pop")
 	for i in 2:
@@ -2575,6 +2589,8 @@ func _badge_label(d: Dictionary) -> String:
 			return "接住再丟"
 		"echo":
 			return "模仿"
+		"roar":
+			return "+%d 吼" % int(d["pts"])
 	if int(d.get("combo", 1)) >= 3:
 		return "+%d 連擊" % int(d["combo"])
 	return "+%d 分" % int(d["pts"])
@@ -2743,6 +2759,21 @@ func _draw_field_part(p: Dictionary, d: Dictionary, t: float) -> void:
 		ART.back(self, olook, ctr, 19.0, c, t)
 		COMIC.disc(self, ctr, 19.0, c, 3.0)
 		ART.front(self, olook, ctr, 19.0, c)
+		return
+	if eff == "catch":
+		# 俯衝圈（老鷹）：圈子＝抓的範圍，虛線一圈一圈往內收，面向記號指出丟下去的方向
+		draw_circle(ctr, rad, Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.10))
+		draw_arc(ctr, rad, 0.0, TAU, 36, Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.7), 2.5)
+		for k in 2:
+			var ph2 := fmod(t * 0.8 + float(k) / 2.0, 1.0)
+			draw_arc(ctr, rad * (1.0 - 0.7 * ph2), 0.0, TAU, 30,
+				Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.5 * ph2), 2.5)
+		var clook: Dictionary = d.get("look", {})
+		var cr := rad * 0.3
+		ART.back(self, clook, ctr, cr, c, t)
+		COMIC.disc(self, ctr, cr, c, 3.0)
+		ART.front(self, clook, ctr, cr, c)
+		ART.facing(self, {}, ctr, balls.face_vec(p, d), rad, c)
 		return
 	if eff == "magnet":
 		draw_circle(ctr, rad, Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.12))
@@ -3357,6 +3388,8 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("沿身體滑到底 +%d" % int(d.get("guide_pts", 0.0)))
 		"slide":
 			parts.append("轉成滑行方向・速度不變")
+		"roar":
+			parts.append("吼叫：場上每顆小豬連擊 +%d" % int(d.get("roar", 2)))
 		"flock":
 			parts.append("每多一隻同種 +%d 分（最多 8 隻）" % int(d.get("flock_step", 2.0)))
 		"thorn":
