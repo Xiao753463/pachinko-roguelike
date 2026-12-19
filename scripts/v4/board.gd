@@ -71,6 +71,13 @@ func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) 
 	return true
 
 
+# 這隻動物能不能放在 (cx, cy)：同一本體 layer 的格子要空，佔格的列也要完全落在牠的區域（空／陸／海）裡
+func can_place(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1) -> bool:
+	if not DB.region_fits(id, cy, h):
+		return false
+	return cells_free(DB.layer_of(id), cx, cy, w, h, ignore)
+
+
 func rect_of(p: Dictionary) -> Rect2:
 	var r := raw_rect_of(p)
 	r.position += p.get("off", Vector2.ZERO)
@@ -170,7 +177,7 @@ func move_to(idx: int, cx: int, cy: int, rot: int) -> bool:
 		return false
 	var layer := int(p["layer"])
 	var fp := foot(String(p["id"]), rot)
-	if not cells_free(layer, cx, cy, fp.x, fp.y, idx):
+	if not can_place(String(p["id"]), cx, cy, fp.x, fp.y, idx):
 		return false
 	_release(idx, p)
 	_free_body(idx)

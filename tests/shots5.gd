@@ -32,7 +32,7 @@ func _ready() -> void:
 
 	# 懸浮說明：找一個分裂星，把說明視窗釘在盤面中間
 	for i in game.board.parts.size():
-		if String(game.board.parts[i]["id"]) == "splitter" and game.board.alive(game.board.parts[i]):
+		if String(game.board.parts[i]["id"]) == "rabbit" and game.board.alive(game.board.parts[i]):
 			game.hover_idx = i
 			break
 	if game.hover_idx < 0:

@@ -11,13 +11,15 @@ one section per version. Read the section for whatever system you touch.
   `scripts/parts_db.gd`, `scripts/run_state.gd`.
 - `scripts/v4/` modules:
   - `geom.gd`: shared geometry constants (board, grid, rail, ball, launch). The single source of truth for drawing and physics.
-  - `part_db.gd`: `PARTS` (26 parts), `SCHOOLS` (3 starter decks: nail / split / mult). Use `DB.def(id)`, never raw `PARTS[id]`.
+  - `part_db.gd`: `PARTS` (29 animals + the `stone` seed peg), `REGIONS` (sky / land / sea), `SCHOOLS` (3 starter decks: nail / split / mult).
+    Use `DB.def(id)`, never raw `PARTS[id]`. Shop, codex and decks use `DB.card_ids()` (excludes `wild` entries such as `stone`).
   - `part_geom.gd`: shape → footprint / collider / outline (`circle rect poly arc badge rotor field zone`).
     Collider and drawing must use the same size source: `rotor` and `arc` use the data size (`DB.def` w/h), not the rotated footprint, so any angle matches what is drawn.
   - `board.gd`: grid occupancy, part bodies, seed pegs, frame, spotlight boost, pockets.
   - `ball_mgr.gd`: ball lifecycle, collisions, field effects, stuck rescue, settlement, trails, path recording.
   - `score_mgr.gd`, `deck_mgr.gd`: combo and multipliers; draw / discard / reshuffle.
   - `ball_db.gd`: ball types (`TYPES`, `SPECIALS`).
+  - `animal_art.gd`: draws animal features from a part's `look` dict (`back` / `front` / `flock` / `pocket`), layered on the shape body.
   - `comic.gd`: palette and drawing helpers (`rrect`, `rrect_outline`, `rays`, …).
   - `game.gd` (~3900 lines): state machine, input, **all** UI and FX drawing, coins, shop, codex, boss levels.
 - `tests/`: headless sims and regression scenes, screenshot scenes, `make_font.py`.
@@ -29,18 +31,21 @@ one section per version. Read the section for whatever system you touch.
 
 - **Everything is procedural.** All visuals are `_draw()` calls and all colliders are built at runtime.
   The only asset is `assets/ui_font.otf`. Don't add image or texture assets, and don't build nodes in `.tscn` for game objects.
-- **Data-driven parts and balls.** A new part is one entry in `part_db.gd` `PARTS` (`shape`, `w/h` in _design cells_,
-  shape params, `bounce/kick`, `pts/combo/eff/...`, `cat`), plus optionally a `SCHOOLS[i].deck` entry.
+- **Data-driven parts and balls.** Parts are animals. A new part is one entry in `part_db.gd` `PARTS` (`shape`, `w/h` in _design cells_,
+  shape params, `bounce/kick`, `pts/combo/eff/...`, `cat`, `region`, `look`), plus optionally a `SCHOOLS[i].deck` entry.
   A new ball type is one entry in `ball_db.gd` `TYPES` plus its id in `SPECIALS`. Ball behavior dispatches on the type's `eff`
   (cached as meta `beff`) and reads its numbers with `BDB.param(id, key, default)`; never branch on a ball id.
   Don't special-case them in `board` or drawing code.
 - **Grid density:** `G.GS = 2`. Part data uses design cells; `DB.def()` multiplies `w,h` by `GS` (board is 28×38 cells,
   `CELL = 610/30`). Anything placed or scattered on the grid (pegs, coins, ban zones, arc-blocked area) must scale by `GS`.
   Tooltips still show design-cell sizes.
-- **Three layers:** `L_TOP` (aux fields: magnet and spotlight, which buff mid parts), `L_MID` (**the only colliding layer**),
+- **Regions (v4.39):** the board is split by rows into sky (rows 0–9), land (10–27) and sea (28–37) (`geom.gd` `REGION_*`).
+  Each animal may only be placed inside its `region`; always check placement with `board.can_place(id, …)` (region + same-layer cells).
+  Pockets are sea animals. Regions are spatial and independent of layers.
+- **Three layers:** `L_TOP` (aux fields: eagle magnet and owl spotlight, which buff mid parts), `L_MID` (**the only colliding layer**),
   `L_BOTTOM` (pass-through fields + `zone` pockets). Occupancy is exclusive per layer, and layers may stack.
   `board.pocket_at()` only matches `shape == "zone"`.
-- **Rotation:** free 0–359° in 15° steps (Q/E, wheel; R = 90°). Footprint = ceil of the rotated AABB.
+- **Rotation:** free 0–359° in 15° steps (Q/E, wheel; R = 90°; tapping a placed animal rotates it 45° for touch screens). Footprint = ceil of the rotated AABB.
   Physics, occupancy and pocket checks use `raw_rect_of/raw_center_of`. `rect_of/center_of` include the visual knockback offset.
 - **Launch rail is guided, not simulated:** the ball is frozen and moved along a precomputed polyline, then released tangentially.
   The first ball has zero spin, so its trajectory is deterministic. Don't turn the rail back into pure physics.

@@ -34,7 +34,7 @@ func _ready() -> void:
 	var board = game.board
 
 	# ---- 機械零件膠囊方向與長度 ----
-	for id in ["rotor", "lever"]:
+	for id in ["hummingbird", "monkey"]:
 		for rot in [0, 45, 90, 180]:
 			board.reset()
 			var idx: int = board.place(id, 6, 10, rot)
@@ -46,15 +46,15 @@ func _ready() -> void:
 			_check("capsule_x_%s_%d" % [id, rot], absf(axis.dot(drawn)) > 0.999,
 				"dot=%.3f" % axis.dot(drawn))
 	board.reset()
-	var w0: int = board.place("wheel", 6, 10, 0)
+	var w0: int = board.place("hamster", 6, 10, 0)
 	var h0: float = (board.bodies[w0].get_child(0).shape as CapsuleShape2D).height
 	board.reset()
-	var w45: int = board.place("wheel", 6, 10, 45)
+	var w45: int = board.place("hamster", 6, 10, 45)
 	var h45: float = (board.bodies[w45].get_child(0).shape as CapsuleShape2D).height
 	_check("wheel_len_45", absf(h0 - h45) < 0.01, "h0=%.1f h45=%.1f" % [h0, h45])
 
 	# ---- 弧形板 ----
-	var ad: Dictionary = DB.def("arc_plate")
+	var ad: Dictionary = DB.def("snake")
 	var sl: PackedVector2Array = PG.arc_slices(ad, 45, 4)[0]
 	var dr: Dictionary = PG.arc_points(ad, Vector2.ZERO, 45, 12)
 	var r_col := sl[0].length()
@@ -62,23 +62,23 @@ func _ready() -> void:
 	_check("arc_45_match", absf(r_col - r_draw) < 0.5, "collider=%.1f drawn=%.1f" % [r_col, r_draw])
 
 	# ---- 佔格 ----
-	var fp_peg: Vector2i = PG.foot(DB.def("peg"), 45)
-	var fp_tgt: Vector2i = PG.foot(DB.def("score_target"), 45)
+	var fp_peg: Vector2i = PG.foot(DB.def("hedgehog"), 45)
+	var fp_tgt: Vector2i = PG.foot(DB.def("lion"), 45)
 	_check("foot_circle_45", fp_peg == Vector2i(2, 2) and fp_tgt == Vector2i(4, 4),
 		"peg=%s target=%s" % [fp_peg, fp_tgt])
-	var fp_p0: Vector2i = PG.foot(DB.def("plate"), 0)
-	var fp_p90: Vector2i = PG.foot(DB.def("plate"), 90)
+	var fp_p0: Vector2i = PG.foot(DB.def("turtle"), 0)
+	var fp_p90: Vector2i = PG.foot(DB.def("turtle"), 90)
 	_check("foot_rect", fp_p0 == Vector2i(5, 2) and fp_p90 == Vector2i(2, 5), "0=%s 90=%s" % [fp_p0, fp_p90])
 
 	# ---- 旋轉方向 ----
 	board.reset()
-	var a: int = board.place("wheel", 6, 10, 0)   # 偶數格
-	var b: int = board.place("rotor", 13, 10, 0)  # 奇數格
+	var a: int = board.place("hamster", 6, 10, 0)   # 偶數格
+	var b: int = board.place("hummingbird", 13, 10, 0)  # 奇數格
 	var ok_spin: bool = float(board.parts[a]["spin"]) == 1.0 and float(board.parts[b]["spin"]) == -1.0
 	_check("spin_parity", ok_spin, "wheel=%.0f rotor=%.0f" % [board.parts[a]["spin"], board.parts[b]["spin"]])
 
 	# ---- 場效果連擊讀資料 ----
-	for id in ["accel", "decel", "boost"]:
+	for id in ["geese", "snail", "sardine"]:
 		board.reset()
 		var fi: int = board.place(id, 8, 20, 0)
 		var f: Dictionary = board.parts[fi]

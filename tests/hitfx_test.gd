@@ -27,7 +27,7 @@ func _ready() -> void:
 	var pi := -1
 	for i in game.board.parts.size():
 		var p: Dictionary = game.board.parts[i]
-		if int(p["layer"]) == DB.L_MID and game.board.alive(p) and String(p["id"]) != "peg":
+		if int(p["layer"]) == DB.L_MID and game.board.alive(p) and String(p["id"]) != "stone":
 			pi = i
 			break
 	if pi < 0:

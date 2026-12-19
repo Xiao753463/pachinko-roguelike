@@ -426,6 +426,12 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 			ball.linear_velocity += tan2 * 220.0 * sgn + dir * 90.0
 		else:
 			ball.linear_velocity += dir * float(d.get("kick", 400.0))
+	elif String(d["eff"]) == "leap":
+		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
+		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
+		ball.linear_velocity = Vector2(side * 160.0 + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)))
+		if host.has_method("on_leap"):
+			host.on_leap(ball, board.center_of(p))
 	elif String(d["eff"]) == "portal":
 		call_deferred("_portal_late", ball, idx)
 	elif String(d["eff"]) == "rotor":

@@ -28,7 +28,7 @@ func _ready() -> void:
 	# 清掉起始釘，放一個一般圓釘當碰撞目標（eff = score，沒有零件效果）
 	game.board.reset()
 	game.coins.clear()
-	peg_idx = game.board.place("peg", 10, 20, 0)
+	peg_idx = game.board.place("hedgehog", 10, 20, 0)
 
 	_test_blade()
 	_test_rubber()
@@ -91,7 +91,7 @@ func _near(a: float, b: float, eps := 0.01) -> bool:
 func _test_blade() -> void:
 	# （v4.38 路障系統已刪除，只剩起始釘的削耐久）
 	# 起始釘耐久 4：刀珠 -2、一般 -1
-	var si: int = game.board.place_seed("peg", 3, 30)
+	var si: int = game.board.place_seed("stone", 3, 30)
 	var sp: Dictionary = game.board.parts[si]
 	var b3 := _ball("blade")
 	_hit(b3, si)
@@ -121,7 +121,7 @@ func _test_mult() -> void:
 	_reset_score()
 	var b := _ball("mult")
 	_hit(b, peg_idx)
-	var pts := float(DB.def("peg")["pts"])
+	var pts := float(DB.def("hedgehog")["pts"])
 	var want_raw := roundf(pts * 1.0 * 1.0 * 2.4) * 0.7
 	_check("mult_gain", _near(float(b.get_meta("raw")), want_raw), "raw=%.2f want=%.2f" % [float(b.get_meta("raw")), want_raw])
 	_check("mult_step", _near(game.score.ball_mult, 1.06, 0.0001), "mult=%.4f" % game.score.ball_mult)
@@ -142,7 +142,7 @@ func _test_lucky() -> void:
 	var pts := 0
 	var cmb := 0
 	var mul := 0
-	var gain := roundf(float(DB.def("peg")["pts"]) * 2.4)
+	var gain := roundf(float(DB.def("hedgehog")["pts"]) * 2.4)
 	for i in n:
 		_reset_score()
 		var b := _ball("lucky")
@@ -152,7 +152,7 @@ func _test_lucky() -> void:
 			pts += 1
 			if pts == 1:
 				_check("lucky_pts_value", _near(raw - gain, 60.0), "")
-		elif game.score.combo > int(DB.def("peg")["combo"]):
+		elif game.score.combo > int(DB.def("hedgehog")["combo"]):
 			cmb += 1
 		elif game.score.ball_mult > 1.0001:
 			mul += 1
@@ -324,7 +324,7 @@ func _test_data() -> void:
 
 	# peg_chip 沒填 → 起始釘每次削 1
 	BDB.register("t_chip", {"name": "測試削", "r": 25.0, "mass": 0.8, "eff": ""})
-	var si: int = game.board.place_seed("peg", 5, 32)
+	var si: int = game.board.place_seed("stone", 5, 32)
 	var b4 := _ball("t_chip")
 	_hit(b4, si)
 	_check("custom_chip_peg_default", int(game.board.parts[si]["hp"]) == 3, "hp=%d" % int(game.board.parts[si]["hp"]))
@@ -336,8 +336,8 @@ func _test_data() -> void:
 func _test_copy_pocket() -> void:
 	bm.clear_all()
 	await get_tree().process_frame
-	var fp: Vector2i = game.board.foot("hole_copy", 0)
-	var pi: int = game.board.place("hole_copy", 4, G.ROWS - fp.y, 0)
+	var fp: Vector2i = game.board.foot("starfish", 0)
+	var pi: int = game.board.place("starfish", 4, G.ROWS - fp.y, 0)
 	var px: float = game.board.raw_center_of(game.board.parts[pi]).x
 	_reset_score()
 	var b := _ball("coin", Vector2(px, 900))

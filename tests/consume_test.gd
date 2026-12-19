@@ -18,38 +18,38 @@ func _ready() -> void:
 	game.hand.clear()
 	game.deck.draw_pile.clear()
 	game.deck.discard_pile.clear()
-	for id in ["peg", "peg", "peg", "mushroom", "splitter"]:
+	for id in ["hedgehog", "hedgehog", "hedgehog", "woodpecker", "rabbit"]:
 		game.deck.draw_pile.append(id)
 	game._refill_hand()
 	print("START hand=%d splitter=%d draw=%d discard=%d" % [
-		game.hand.size(), _count(game.hand, "splitter"),
+		game.hand.size(), _count(game.hand, "rabbit"),
 		game.deck.draw_pile.size(), game.deck.discard_pile.size()])
 	print("CHECK1 %s" % ("OK" if game.hand.size() == 4 and game.deck.draw_pile.size() == 1 else "FAIL"))
 
 	# 模擬「放 1 張上機台」：splitter 進盤面，其餘 3 張進棄牌區
-	var hi := _find(game.hand, "splitter")
-	game.board.place("splitter", 6, 6, 0, -1)
+	var hi := _find(game.hand, "rabbit")
+	game.board.place("rabbit", 6, 6, 0, -1)
 	game.hand[hi]["placed"] = true
 	game._recycle_hand()
 	print("AFTER_PLACE hand=%d discard=%d draw=%d splitter_in_piles=%d" % [
 		game.hand.size(), game.deck.discard_pile.size(), game.deck.draw_pile.size(),
-		_count(game.deck.draw_pile, "splitter") + _count(game.deck.discard_pile, "splitter")])
+		_count(game.deck.draw_pile, "rabbit") + _count(game.deck.discard_pile, "rabbit")])
 	print("CHECK2 %s" % ("OK" if game.deck.discard_pile.size() == 3 else "FAIL"))
-	print("CHECK3 %s" % ("OK" if _count(game.deck.draw_pile, "splitter") + _count(game.deck.discard_pile, "splitter") == 0 else "FAIL"))
+	print("CHECK3 %s" % ("OK" if _count(game.deck.draw_pile, "rabbit") + _count(game.deck.discard_pile, "rabbit") == 0 else "FAIL"))
 
 	# 下一回合：牌庫只剩 1 張 → 抽完、棄牌洗回牌庫（本回合只有 1 張可選）
 	game._refill_hand()
 	print("NEXT hand=%d draw=%d discard=%d splitter=%d" % [
 		game.hand.size(), game.deck.draw_pile.size(), game.deck.discard_pile.size(),
-		_count(game.hand, "splitter")])
+		_count(game.hand, "rabbit")])
 	print("CHECK4 %s" % ("OK" if game.hand.size() == 1 and game.deck.draw_pile.size() == 3 else "FAIL"))
-	print("CHECK5 %s" % ("OK" if _count(game.hand, "splitter") == 0 else "FAIL"))
+	print("CHECK5 %s" % ("OK" if _count(game.hand, "rabbit") == 0 else "FAIL"))
 
 	# 進下一關：機台上的 splitter 圖紙回收，全場仍只有一張
 	game.level = 2
 	game._start_level()
 	await get_tree().process_frame
-	var total: int = _count(game.deck.draw_pile, "splitter") + _count(game.deck.discard_pile, "splitter") + _count(game.hand, "splitter")
+	var total: int = _count(game.deck.draw_pile, "rabbit") + _count(game.deck.discard_pile, "rabbit") + _count(game.hand, "rabbit")
 	print("LEVEL2 hand=%d draw=%d splitter_total=%d" % [game.hand.size(), game.deck.draw_pile.size(), total])
 	print("CHECK6 %s" % ("OK" if total == 1 else "FAIL"))
 	get_tree().quit()

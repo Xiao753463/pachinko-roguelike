@@ -41,6 +41,10 @@ const KNOB_Y := 856.0
 const ARC_BLOCK_COLS := 4
 const ARC_BLOCK_ROWS := 10
 
+# 空／陸／海三區的分界（設計列，乘 GS 後是實際列）：空 0..9、陸 10..27、海 28..37
+const REGION_SKY_END := 5
+const REGION_SEA_START := 14
+
 
 static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:
 	return Rect2(FX0 + float(cx) * CELL, FY0 + float(cy) * CELL,
