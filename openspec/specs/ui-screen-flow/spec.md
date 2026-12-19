@@ -57,7 +57,7 @@
 - **THEN** `state = codex_back`
 
 ### Requirement: 鍵盤綁定依狀態路由
-系統 SHALL 只在對應狀態處理按鍵，其餘狀態忽略：
+系統 SHALL 只在對應狀態處理按鍵，其餘狀態忽略。全域與擺盤操作的按鍵如下（畫面切換用的按鍵見「畫面切換按鍵」）：
 
 | 按鍵 | 狀態 | 行為 |
 |---|---|---|
@@ -65,13 +65,27 @@
 | `P` | 任何 | 切換球路預覽 `show_path`，訊息列提示開／關 |
 | `Q`／`E` | 拖曳或移動零件中 | 逆／順時針旋轉 15°，長按每 0.045 秒連發（首次延遲 0.26 秒） |
 | `R` | 拖曳或移動零件中 | 旋轉 90° |
-| `R` | `select`／`over`／`clear` | 以目前 `school` 重新開局 |
+| 滾輪 | 拖曳或移動零件中 | 旋轉 ±15° |
+
+#### Scenario: 拖曳中旋轉
+- **WHEN** 拖曳零件時按 `Q`
+- **THEN** 零件逆時針旋轉 15°
+
+#### Scenario: 沒拖曳時按 Q
+- **WHEN** `build` 狀態沒有拖曳或移動零件時按 `Q`
+- **THEN** 沒有任何反應
+
+### Requirement: 畫面切換按鍵
+系統 SHALL 依狀態處理以下畫面切換按鍵，其餘狀態忽略：
+
+| 按鍵 | 狀態 | 行為 |
+|---|---|---|
+| `R` | `select`／`over`／`clear`（未拖曳時） | 以目前 `school` 重新開局 |
 | `1`／`2`／`3` | `select` | 選對應流派開局 |
 | Enter／Space | `build` | 呼叫 `fire()`（自動拉滿發射） |
 | Enter／Space／Esc | `shop` | 離開商店 |
 | Esc | `codex` | 回到 `codex_back` |
 | `C` | `select`／`shop`／`codex` | 開關圖鑑 |
-| 滾輪 | 拖曳或移動零件中 | 旋轉 ±15° |
 
 #### Scenario: 非擺盤狀態按 Enter
 - **WHEN** 在 `flying` 按 Enter
@@ -86,9 +100,9 @@
 - **THEN** 回到 `select`
 
 ### Requirement: 滑鼠點擊依狀態路由
-左鍵按下時系統 SHALL 依 `state` 依序判定：
-`codex`（分頁／返回）→ `select`（圖鑑按鈕／流派卡）→ `levelclear`（任意位置進商店）→ `shop`（刷新／離開／貨架）→
-`flying`（蜘蛛絲）→ `build`（發射鈕 → 拉把 → 手牌 → 盤面零件）。其他狀態不處理點擊。
+左鍵按下時系統 SHALL 先以按下的位置更新 hover 狀態（讓沒有游標移動事件的觸控點擊也有正確的 hover 目標），再依 `state` 依序判定：
+`codex`（分頁／返回）→ `select`（圖鑑按鈕／流派卡）→ `levelclear`（任意位置進商店）→ `over`／`clear`（重新開始／換流派按鈕）→
+`shop`（刷新／離開／貨架）→ `flying`（蜘蛛絲）→ `build`（球種托盤 → 發射鈕 → 拉把 → 手牌 → 盤面零件）。其他狀態不處理點擊。
 右鍵在任何狀態都 MUST NOT 有作用。
 
 #### Scenario: 飛行中點盤面
@@ -98,6 +112,15 @@
 #### Scenario: 達標畫面點擊
 - **WHEN** `levelclear` 狀態在畫面任意位置按下左鍵
 - **THEN** 立刻進入 `shop`，不必等 2.2 秒
+
+#### Scenario: 結算按鈕
+- **WHEN** `over` 或 `clear` 狀態點「重新開始／再開一台」
+- **THEN** 以目前流派呼叫 `start_run`
+- **AND** 點「換流派」時 `state = "select"`；點彈窗以外的地方沒有反應
+
+#### Scenario: 擺盤時點球種托盤
+- **WHEN** `build` 狀態點在某顆球種圖示 24 px 內
+- **THEN** 顯示該球說明並結束這次點擊判定，不檢查發射鈕、拉把、手牌與盤面零件
 
 #### Scenario: 右鍵
 - **WHEN** 任何狀態按下右鍵
