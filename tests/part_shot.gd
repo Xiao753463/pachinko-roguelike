@@ -6,7 +6,7 @@ extends Node
 # 碰撞體（Godot 除錯藍色）必須疊在畫出來的形狀上。
 
 const OUT := "res://shots/"
-const ROWS := ["hummingbird", "monkey", "hamster", "snake"]
+const ROWS := ["hummingbird", "turtle", "hamster", "snake"]  # v4.45 猴子不再是擺動桿
 const ROTS := [0, 45, 90]
 
 var game: Node2D

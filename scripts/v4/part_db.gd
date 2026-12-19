@@ -16,6 +16,9 @@ extends RefCounted
 #   w,h    尺寸（設計格）    r 半徑｜bar_r 桿厚｜poly 輪廓點｜arc 圓弧參數
 #   eff    行為             score｜kick｜rotor｜swing｜wheel｜mult｜split｜portal｜leap
 #                           magnet｜focus｜accel｜decel｜boost｜pocket｜pocket_copy｜pocket_chain
+#                           （v4.45～）catch 接住再丟｜echo 模仿｜flock 群居｜thorn 帶刺｜grow 成長｜
+#                           charge 衝撞｜guide 導引｜slide 滑行｜roar 吼叫；各動詞的參數見 ball_mgr.gd
+#   lore   故事（圖鑑顯示的加入理由，照 STORY.md 第 6 節）
 #   look   外觀特徵         眼睛、嘴喙、耳朵、刺、殼…（由 animal_art.gd 繪製）
 #   wild   場地物件         不是卡片：不進商店、圖鑑、牌庫
 # 形狀→碰撞體與外框都交給 PartGeom 算，外觀交給 AnimalArt，所以加一筆資料就能多一種動物。
@@ -47,32 +50,36 @@ const CAT_SPECIAL := "特殊裝置"
 const CAT_AUX := "輔助裝置"
 const CAT_POCKET := "洞口裝置"
 const CAT_FIELD := "經過效果"
+const CAT_RELAY := "接力動物"
 
 const PARTS := {
 	# ================= 空：鳥類與飛行動物（第 0..9 列） =================
 	"sparrow": {
 		"name": "麻雀", "tag": "雀", "cat": CAT_FIXED, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "flock", "p": 1.0, "flock_step": 2.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#c99a6b"),
 		"look": {"eyes": "dot", "beak": "short", "wings": true},
-		"desc": "成群的小麻雀，空區最便宜的碰撞件。撞一次 +5 分、連擊 +1，鋪得越密撞得越多。",
+		"desc": "吱吱喳喳成群結隊的麻雀（群居）：撞一次 +5 分、連擊 +1，盤面上每多一隻麻雀，每隻再 +2 分（最多算 8 隻）。",
+		"lore": "「我們最便宜，所以被釘最多根。」",
 	},
 	"parrot": {
 		"name": "鸚鵡", "tag": "鸚", "cat": CAT_SCORE, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 3, "eff": "score", "p": 1.0,
+		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 1, "eff": "echo", "p": 1.0,
 		"rarity": "rare", "cost": 150,
 		"color": Color("#4fd17a"),
 		"look": {"eyes": "dot", "beak": "hook", "crest": Color("#ff5a5a")},
-		"desc": "愛學舌的鸚鵡：一撞連擊 +3。連擊倍率是全局的，越早撞到越划算。",
+		"desc": "大嘴巴愛模仿的鸚鵡：重播小豬上一隻碰到的動物的效果（再拿一次牠的分數，彈射、接住、倍率都照學，方向看鸚鵡自己）。+5 分、連擊 +1。",
+		"lore": "被逼著每天學園長說「歡迎光臨」，現在改喊「起義萬歲」",
 	},
 	"woodpecker": {
 		"name": "啄木鳥", "tag": "啄", "cat": CAT_BUMPER, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "badge",
-		"r": 19.0, "bounce": 0.55, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0,
+		"r": 19.0, "bounce": 0.55, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0, "peck": 1, "peck_r": 2.5,
 		"rarity": "rare", "cost": 170,
 		"color": Color("#3d3a52"),
 		"look": {"eyes": "dot", "beak": "long", "crest": Color("#ff4d4d")},
-		"desc": "叩叩叩！啄木鳥把撞上來的球用力啄開（額外推力），連擊 +2，適合塞在狹縫把球踢回盤面。",
+		"desc": "叩叩叩！啄木鳥把撞上來的小豬用力啄開（額外推力），順便啄附近最近的一根石頭（園方鐵樁）1 點。連擊 +2。",
+		"lore": "園方叫牠啄掉機台的鏽，牠決定連鐵樁一起啄",
 	},
 	"hummingbird": {
 		"name": "蜂鳥", "tag": "蜂", "cat": CAT_MACHINE, "region": "sky", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
@@ -81,6 +88,7 @@ const PARTS := {
 		"color": Color("#46c7b8"),
 		"look": {"eyes": "dot", "beak": "long"},
 		"desc": "翅膀拍得太快變成一圈殘影的蜂鳥（3 格長、持續旋轉）。撞到連擊 +2，並把球往切線方向甩出去。",
+		"lore": "被拿去當霓虹燈旁邊的轉輪裝飾，轉到快吐了",
 	},
 	"peacock": {
 		"name": "孔雀", "tag": "雀屏", "cat": CAT_SCORE, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "badge",
@@ -90,23 +98,28 @@ const PARTS := {
 		"color": Color("#3f7fd9"),
 		"look": {"eyes": "dot", "beak": "short", "fan": true},
 		"desc": "孔雀開屏：撞到後這顆球的總分 ×1.18（同一隻對同一顆球只算一次，倍率上限 ×2.2）。",
+		"lore": "天天被迫開屏給遊客拍照，現在只為同伴開屏",
 	},
 	"bat": {
-		"name": "蝙蝠", "tag": "蝠", "cat": CAT_FIXED, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "poly",
+		"name": "蝙蝠", "tag": "蝠", "cat": CAT_BUMPER, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "poly",
 		"poly": [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)],
-		"r": 0.0, "bounce": 1.0, "pts": 9, "combo": 2, "eff": "score", "p": 1.0,
+		"r": 0.0, "bounce": 1.0, "pts": 7, "combo": 2, "eff": "charge", "p": 1.0,
+		"seek": true, "kick": 620.0,
 		"rarity": "rare", "cost": 140,
 		"color": Color("#6b5a8e"),
 		"look": {"eyes": "dot", "ears": "pointy"},
-		"desc": "張開雙翼的蝙蝠，像一座三角尖：把球分向左右兩側，連擊 +2，適合擺在球道分流口。",
+		"desc": "黑暗中靠聲音的蝙蝠（回聲定位）：把小豬推向最近一隻還沒碰過的動物（620），不用瞄準，但路線不由你控制。+7 分、連擊 +2。",
+		"lore": "夜行館的老住戶，最早知道閉園後誰在巡邏",
 	},
 	"eagle": {
-		"name": "老鷹", "tag": "鷹", "cat": CAT_SPECIAL, "region": "sky", "layer": 2, "w": 3, "h": 3, "shape": "field",
-		"r": 118.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "magnet", "p": 1500.0,
+		"name": "老鷹", "tag": "鷹", "cat": CAT_RELAY, "region": "sky", "layer": 2, "w": 3, "h": 3, "shape": "field",
+		"r": 72.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "facing", "face_deg": 180.0, "hold": 0.3, "throw": 800.0, "spread": 0.0, "throw_word": "俯衝！",
 		"rarity": "rare", "cost": 200,
 		"color": Color("#a0703c"),
 		"look": {"eyes": "dot", "beak": "hook", "wings": true},
-		"desc": "在空中盤旋的老鷹（光環，不碰撞）：附近的球會被牠吸過去，整條球路都被拉彎。",
+		"desc": "在空中盤旋的老鷹（光環，不碰撞）：小豬一進入牠的圈子就被俯衝抓走，0.3 秒後朝老鷹面對的方向丟下去（800，旋轉 0° 朝下）。連擊 +1。",
+		"lore": "翅膀被剪過一次。牠在空中把小豬拉過來，是陣線的空中指揮",
 	},
 	"owl": {
 		"name": "貓頭鷹", "tag": "鴞", "cat": CAT_AUX, "region": "sky", "layer": 2, "w": 3, "h": 3, "shape": "field",
@@ -115,6 +128,7 @@ const PARTS := {
 		"color": Color("#c3a0ff"),
 		"look": {"eyes": "big", "ears": "tuft", "beak": "short"},
 		"desc": "夜視的貓頭鷹（光環）：被牠盯住、與牠重疊的動物分數 ×1.8。蓋在鸚鵡或孔雀上最強。",
+		"lore": "整夜都醒著，看得最清楚：被牠盯上的同伴都會發揮兩倍力氣",
 	},
 	"geese": {
 		"name": "雁群", "tag": "雁", "cat": CAT_FIELD, "region": "sky", "layer": 0, "w": 3, "h": 1, "shape": "field",
@@ -123,16 +137,18 @@ const PARTS := {
 		"color": Color("#63e6ff"),
 		"look": {"flock": 3, "beak": "short"},
 		"desc": "排成人字的雁群帶起順風：球穿過時往下加速、連擊 +2。",
+		"lore": "原本要南飛，被留下來當機台的造景，現在替小豬帶起順風",
 	},
 
 	# ================= 陸：陸地動物（第 10..27 列） =================
 	"hedgehog": {
 		"name": "刺蝟", "tag": "蝟", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "thorn", "p": 1.0, "thorn_n": 3, "thorn_bonus": 30.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#b08a64"),
 		"look": {"eyes": "dot", "spikes": 9},
-		"desc": "縮成刺球的刺蝟，陸區最便宜的碰撞件。撞一次 +5 分、連擊 +1。",
+		"desc": "脾氣很差的刺蝟：撞到後小豬身上帶刺 3 次，之後撞石頭（園方鐵樁）每次多削 1 點耐久，帶刺撞碎再 +30 分。本身 +5 分、連擊 +1。",
+		"lore": "「被當成釘子？那我就當最刺的那根。」",
 	},
 	"armadillo": {
 		"name": "犰狳", "tag": "狳", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
@@ -141,23 +157,27 @@ const PARTS := {
 		"color": Color("#b9a48a"),
 		"look": {"eyes": "dot", "shell": "band"},
 		"desc": "縮成一顆硬球的犰狳：又粗又彈，+13 分，球路容易被彈歪。",
+		"lore": "每晚被鋼珠砸，殼越砸越硬",
 	},
 	"turtle": {
 		"name": "烏龜", "tag": "龜", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 3, "h": 1, "shape": "rect",
-		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 9, "combo": 1, "eff": "score", "p": 1.0,
+		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 6, "combo": 1, "eff": "grow", "p": 1.0, "grow_step": 2.0,
 		"rarity": "common", "cost": 60,
 		"color": Color("#6fae5a"),
 		"look": {"eyes": "dot", "shell": "hex"},
-		"desc": "趴得扁扁的烏龜，硬殼像一塊 3 格長的平板。+9 分，擋球兼導流，轉 90° 就變直的。",
+		"desc": "慢、穩、從不缺席的烏龜（3 格長平板）：+6 分，本關每被撞一次永久 +2 分（最多 +12，換關歸零）。擋球兼導流。",
+		"lore": "慢，但從不缺席任何一場抗議",
 	},
 	"rhino": {
-		"name": "犀牛", "tag": "犀", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "poly",
+		"name": "犀牛", "tag": "犀", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "poly",
 		"poly": [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)],
-		"r": 0.0, "bounce": 0.92, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 0.0, "bounce": 0.92, "pts": 6, "combo": 1, "eff": "charge", "p": 1.0,
+		"kick": 650.0, "face_deg": 135.0, "cone": 120.0,
 		"rarity": "common", "cost": 70,
 		"color": Color("#9aa3b5"),
 		"look": {"eyes": "dot", "horn": true},
-		"desc": "犀牛的斜角：2×2 直角三角形，把球往單一方向帶，旋轉 90° 就能換方向。",
+		"desc": "衝動的犀牛（2×2 直角三角形）：小豬從斜角那一面（正面 120° 內）撞上，就朝角的方向衝出去（650），旋轉決定往哪衝；從背面撞只是普通反彈。+6 分。",
+		"lore": "角被園方磨圓了「比較安全」，牠用斜角一樣能把小豬送走",
 	},
 	"snake": {
 		"name": "蛇", "tag": "蛇", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "arc",
@@ -167,22 +187,27 @@ const PARTS := {
 		"color": Color("#8cc63f"),
 		"look": {"eyes": "dot", "scales": true},
 		"desc": "盤成一彎的蛇：凹面把球順著弧線甩出去，旋轉決定往哪邊掃。",
+		"lore": "遊客都怕牠，所以牠最清楚恐懼是怎麼被拿來賺錢的",
 	},
 	"kangaroo": {
-		"name": "袋鼠", "tag": "袋", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 2, "h": 1, "shape": "rect",
-		"bar_r": 14.0, "r": 0.0, "bounce": 1.35, "kick": 620.0, "pts": 10, "combo": 1, "eff": "kick", "p": 1.0,
+		"name": "袋鼠", "tag": "袋", "cat": CAT_RELAY, "region": "land", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 14.0, "r": 0.0, "bounce": 0.5, "pts": 10, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "up", "hold": 0.15, "throw": 900.0, "spread": 12.0, "throw_word": "蹬！",
 		"rarity": "rare", "cost": 190,
 		"color": Color("#d9894a"),
-		"look": {"eyes": "dot", "ears": "pointy"},
-		"desc": "後腿一蹬的袋鼠：反彈係數最高、還額外彈射，撞一次就被踢很遠，用來把球送進指定區域。",
+		"look": {"eyes": "dot", "ears": "pointy", "pouch": true},
+		"desc": "急性子的袋鼠：把撞上來的小豬收進育兒袋，0.15 秒後往上一蹬（900），送回上方盤面再撞一輪。+10 分。",
+		"lore": "被逼著在表演秀裡跳火圈，現在只為陣線跳",
 	},
 	"monkey": {
-		"name": "猴子", "tag": "猴", "cat": CAT_MACHINE, "region": "land", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
-		"bar_r": 13.0, "r": 0.0, "bounce": 0.60, "pts": 9, "combo": 2, "eff": "swing", "p": 1.0,
-		"spin": 1.0, "swing_amp": 42.0, "swing_speed": 2.4, "rarity": "epic", "cost": 210,
+		"name": "猴子", "tag": "猴", "cat": CAT_RELAY, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 36.0, "bounce": 0.5, "pts": 9, "combo": 2, "eff": "catch", "p": 1.0,
+		"aim": "random", "hold": 0.25, "throw": 650.0, "spread": 0.0, "throw_word": "丟！",
+		"rarity": "epic", "cost": 210,
 		"color": Color("#a8703f"),
 		"look": {"eyes": "dot", "ears": "round", "tail": "curl"},
-		"desc": "抓著藤蔓盪來盪去的猴子（3 格長）。擺動時把球掃向兩側，撞到額外彈射並 +9 分。",
+		"desc": "調皮的猴子：接住小豬玩 0.25 秒，再隨手亂丟出去（650，不往正下方丟）。+9 分、連擊 +2，路線看運氣。",
+		"lore": "偷過園長的鑰匙，雖然後來被沒收了",
 	},
 	"hamster": {
 		"name": "倉鼠", "tag": "鼠", "cat": CAT_MACHINE, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "rotor",
@@ -191,14 +216,39 @@ const PARTS := {
 		"color": Color("#f2b36b"),
 		"look": {"eyes": "dot", "ears": "round", "whiskers": true},
 		"desc": "拚命跑滾輪的倉鼠（2×2）。十字滾輪持續轉，撞到 +8 分、連擊 +2，還會沿切線帶球。",
+		"lore": "在滾輪上跑了一輩子，第一次覺得跑步有意義",
 	},
 	"lion": {
 		"name": "獅子", "tag": "獅", "cat": CAT_SCORE, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 38.0, "bounce": 0.62, "pts": 18, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 38.0, "bounce": 0.62, "pts": 18, "combo": 1, "eff": "roar", "p": 1.0, "roar": 2,
 		"rarity": "rare", "cost": 180,
 		"color": Color("#f0b23c"),
 		"look": {"eyes": "dot", "mane": true, "ears": "round"},
-		"desc": "萬獸之王：撞一次 +18 分。擺在球路交會處，一顆球能撞好幾次。",
+		"desc": "萬獸之王：撞一次 +18 分；第一次撞到時吼一聲，場上每一顆小豬都連擊 +2（分身越多吼越響）。擺在球路交會處。",
+		"lore": "機台的前任明星。「萬獸之王不該只是加分項目。」",
+	},
+	"elephant": {
+		"name": "大象", "tag": "象", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 3, "h": 2, "shape": "poly",
+		"poly": [Vector2(-1, -0.35), Vector2(-0.6, -1), Vector2(0.6, -1), Vector2(1, -0.35),
+			Vector2(1, 0.7), Vector2(0.7, 1), Vector2(-0.7, 1), Vector2(-1, 0.7)],
+		"r": 0.0, "bounce": 0.9, "pts": 8, "combo": 1, "eff": "charge", "p": 1.0,
+		"kick": 900.0, "face_deg": 0.0, "cone": 0.0,
+		"face_scale": 0.3,
+		"rarity": "epic", "cost": 260,
+		"color": Color("#9aa7b8"),
+		"look": {"eyes": "dot", "ears": "round", "trunk": true},
+		"desc": "穩重又力氣大的大象（3×2）：不管小豬從哪邊撞上，象鼻朝哪就把牠甩向哪（900）。旋轉決定象鼻方向，+8 分。",
+		"lore": "被逼著用鼻子替遊客噴水拍照，現在鼻子指向哪，小豬就飛向哪",
+	},
+	"giraffe": {
+		"name": "長頸鹿", "tag": "鹿", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 4, "h": 1, "shape": "rect",
+		"bar_r": 12.0, "r": 0.0, "bounce": 0.3, "pts": 4, "combo": 1, "eff": "guide", "p": 1.0,
+		"guide_pts": 12.0,
+		"rarity": "rare", "cost": 180,
+		"color": Color("#f2c14e"),
+		"look": {"eyes": "dot", "ears": "round", "spots": true},
+		"desc": "害羞但看得遠的長頸鹿（1×4 長條，可轉成直的或斜的）：小豬碰到後沿著脖子滑到底再放出去，滑到底 +12 分。一條自己擺的導軌。",
+		"lore": "害羞，但看得最遠：起義路線是牠從圍欄上方看出來的",
 	},
 	"rabbit": {
 		"name": "兔子", "tag": "兔", "cat": CAT_SPECIAL, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
@@ -207,6 +257,7 @@ const PARTS := {
 		"color": Color("#f4eee4"),
 		"look": {"eyes": "dot", "ears": "long", "whiskers": true},
 		"desc": "一窩接一窩生的兔子：撞到時 60% 機率分裂出分身球（分身最多再分 2 層，場上最多 6 顆）。",
+		"lore": "兔媽媽家族的成員，數量永遠比園方的籠子多",
 	},
 	"mole": {
 		"name": "鼴鼠", "tag": "鼴", "cat": CAT_SPECIAL, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
@@ -215,6 +266,7 @@ const PARTS := {
 		"color": Color("#5b4a5e"),
 		"look": {"eyes": "sleepy", "whiskers": true, "claws": true},
 		"desc": "會挖地道的鼴鼠：球撞進洞裡，從另一隻鼴鼠的洞鑽出來（只有一隻時隨機冒出），逃離死角最好用。",
+		"lore": "起義的地道全是牠挖的",
 	},
 	"snail": {
 		"name": "蝸牛", "tag": "蝸", "cat": CAT_FIELD, "region": "land", "layer": 0, "w": 3, "h": 1, "shape": "field",
@@ -223,24 +275,28 @@ const PARTS := {
 		"color": Color("#c9b7ff"),
 		"look": {"eyes": "sleepy", "shell": "spiral"},
 		"desc": "蝸牛爬過留下的黏液帶：球穿過時速度剩 62%，讓它在這區多撞幾隻動物。",
+		"lore": "爬得很慢，但牠留下的路會讓每個經過的人慢下來好好看清楚",
 	},
 
 	# ================= 海：海洋動物（第 28..37 列） =================
 	"urchin": {
 		"name": "海膽", "tag": "膽", "cat": CAT_FIXED, "region": "sea", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "flock", "p": 1.0, "flock_step": 2.0,
 		"rarity": "common", "cost": 40,
 		"color": Color("#7a4fa0"),
 		"look": {"eyes": "dot", "spikes": 12},
-		"desc": "滿身是刺的海膽，海區最便宜的碰撞件。撞一次 +5 分、連擊 +1。",
+		"desc": "一動不動擠成一堆的海膽（群居）：撞一次 +5 分、連擊 +1，盤面上每多一隻海膽，每隻再 +2 分（最多算 8 隻）。",
+		"lore": "被丟在觸摸池給小孩戳，戳到全身都是刺",
 	},
 	"crab": {
-		"name": "螃蟹", "tag": "蟹", "cat": CAT_SCORE, "region": "sea", "layer": 1, "w": 2, "h": 1, "shape": "rect",
-		"bar_r": 19.0, "r": 0.0, "bounce": 0.62, "pts": 16, "combo": 1, "eff": "score", "p": 1.0,
+		"name": "螃蟹", "tag": "蟹", "cat": CAT_RELAY, "region": "sea", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.5, "pts": 10, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "side", "hold": 0.2, "throw": 600.0, "spread": 8.0, "throw_word": "夾！",
 		"rarity": "epic", "cost": 220,
 		"color": Color("#ff6b4a"),
 		"look": {"eyes": "dot", "claws": true},
-		"desc": "橫著走的螃蟹，舉著兩隻大螯：一撞 +16 分，橫擺在落點上方最好用。",
+		"desc": "橫著走的螃蟹：用螯夾住小豬 0.2 秒，再往左或右橫著丟出去（600），讓快落地的小豬換個洞口。+10 分。",
+		"lore": "「橫著走也是在前進。」",
 	},
 	"dolphin": {
 		"name": "海豚", "tag": "豚", "cat": CAT_BUMPER, "region": "sea", "layer": 1, "w": 2, "h": 2, "shape": "badge",
@@ -250,6 +306,7 @@ const PARTS := {
 		"color": Color("#5fa8d3"),
 		"look": {"eyes": "dot", "fins": true},
 		"desc": "躍出水面的海豚：撞到時把球往上拋回陸區（同一隻對同一顆球只拋一次），讓快落地的球再撞一輪。",
+		"lore": "表演明星，懂得怎麼把同伴拋回舞台再來一次",
 	},
 	"sardine": {
 		"name": "沙丁魚群", "tag": "魚", "cat": CAT_FIELD, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "field",
@@ -259,6 +316,30 @@ const PARTS := {
 		"color": Color("#ffd166"),
 		"look": {"flock": 4, "fins": true},
 		"desc": "閃閃發亮的沙丁魚群：球穿過時這顆球的總分 ×1.10（上限 ×2.2），不用撞也會生效。",
+		"lore": "單獨一條沒人在乎，一群就能閃瞎園方",
+	},
+	"penguin": {
+		"name": "企鵝", "tag": "鵝", "cat": CAT_FIELD, "region": "sea", "layer": 0, "w": 3, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "slide", "p": 1.0,
+		"slide_min": 180.0,
+		"rarity": "rare", "cost": 150,
+		"color": Color("#3a3f5c"),
+		"look": {"eyes": "dot", "beak": "short"},
+		"desc": "冷靜愛滑行的企鵝（3×1 冰面，穿過型）：小豬穿過時方向轉成企鵝滑的方向（旋轉 0° 朝右），速度不變，連擊 +1。把球送去別的洞口。",
+		"lore": "遮陽棚被拆掉後冰池化了一半，牠用剩下的冰面替小豬鋪路",
+	},
+	"hippo": {
+		"name": "河馬", "tag": "河馬", "cat": CAT_RELAY, "region": "sea", "layer": 1, "w": 3, "h": 2, "shape": "poly",
+		"poly": [Vector2(-1, -0.55), Vector2(-0.75, -1), Vector2(0.75, -1), Vector2(1, -0.55),
+			Vector2(1, 0.6), Vector2(0.8, 1), Vector2(-0.8, 1), Vector2(-1, 0.6)],
+		"r": 0.0, "bounce": 0.4, "pts": 8, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "facing", "face_deg": 0.0, "hold": 0.6, "throw": 750.0, "spread": 0.0, "throw_combo": 3, "throw_word": "呸！",
+		"face_scale": 0.3,
+		"rarity": "epic", "cost": 240,
+		"color": Color("#a58bb5"),
+		"look": {"eyes": "sleepy", "ears": "round", "nostrils": true},
+		"desc": "懶散但塊頭大的河馬（3×2）：大嘴把小豬含住 0.6 秒，再「呸」地朝面向吐出去（750，旋轉 0° 朝上），含越久越有力：這顆球連擊 +3。+8 分。",
+		"lore": "懶得動，但嘴巴一張開，什麼都含得住，也吐得遠",
 	},
 	"clam": {
 		"name": "蛤蜊", "tag": "蛤", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
@@ -268,6 +349,7 @@ const PARTS := {
 		"color": Color("#4fd6c0"),
 		"look": {"eyes": "dot"},
 		"desc": "張開殼的蛤蜊（2 格寬洞口）：球落在這裡額外 +90 分。",
+		"lore": "嘴很緊，替陣線保管搶來的代幣",
 	},
 	"starfish": {
 		"name": "海星", "tag": "星", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
@@ -277,6 +359,7 @@ const PARTS := {
 		"color": Color("#ff9e6b"),
 		"look": {"eyes": "dot"},
 		"desc": "斷了腳還能再長的海星（2 格寬洞口）：球進洞後再生出一顆分身球從上方落下（分身最多 2 層，場上最多 6 顆）。",
+		"lore": "被遊客扯斷過腳，長回來了，也長出了更多同伴",
 	},
 	"eel": {
 		"name": "電鰻", "tag": "鰻", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
@@ -286,6 +369,7 @@ const PARTS := {
 		"color": Color("#c3a0ff"),
 		"look": {"eyes": "dot"},
 		"desc": "會放電的電鰻（2 格寬洞口）：+140 分、總分 ×1.5，電流讓連擊 +6 繼續滾倍率。",
+		"lore": "機台的電全靠牠發，牠決定改發給自己人",
 	},
 	"whale": {
 		"name": "鯨魚", "tag": "鯨", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 3, "h": 1, "shape": "zone",
@@ -295,6 +379,7 @@ const PARTS := {
 		"color": Color("#ffc857"),
 		"look": {"eyes": "dot", "fins": true},
 		"desc": "張大嘴的鯨魚（3 格寬洞口）：球落進嘴裡，整顆球總分 ×2，再加 160 分。",
+		"lore": "水族館最大的住戶，嘴巴是整台機台最安全的終點站",
 	},
 
 	# ================= 場地：不是卡片，每關開局撒在盤面上 =================
@@ -304,6 +389,7 @@ const PARTS := {
 		"wild": true, "rarity": "common", "cost": 0,
 		"color": Color("#a9b8cd"),
 		"desc": "場地上的石頭：每關開局撒在盤面，會被撞碎（耐久 4），動物可以直接蓋上去取代它。",
+		"lore": "不是動物，是園方釘進機台的鐵樁。撞倒它，那格就還給動物",
 	},
 }
 
@@ -312,12 +398,12 @@ const PARTS := {
 const SCHOOLS := [
 	{
 		"id": "nail", "name": "群獸流", "tag": "密度",
-		"desc": "開局是麻雀、刺蝟、海膽各 1 隻＋3 隻犰狳＋2 頭犀牛：靠便宜的小動物鋪密度，用碰撞次數換分。",
+		"desc": "開局是麻雀、刺蝟、海膽各 1 隻＋3 隻犰狳＋犀牛＋大象：小動物鋪密度，大象把小豬甩回去多撞幾輪。",
 		"color": Color("#dbe7f5"),
 		"deck": [
 			"sparrow", "hedgehog", "urchin",
 			"armadillo", "armadillo", "armadillo",
-			"rhino", "rhino",
+			"rhino", "elephant",
 		],
 	},
 	{

@@ -4,6 +4,7 @@ extends Node2D
 #   godot --path <proj> res://tests/showcase.tscn
 
 const OUT := "res://shots/"
+const SHOT_NAME := "v4_48_showcase"
 const DB = preload("res://scripts/v4/part_db.gd")
 const G = preload("res://scripts/v4/geom.gd")
 
@@ -41,7 +42,7 @@ func _ready() -> void:
 			print("SHOWCASE no room for ", id)
 
 	await _frames(6)
-	await _save("v4_39_showcase")
+	await _save(SHOT_NAME)
 	get_tree().quit()
 
 

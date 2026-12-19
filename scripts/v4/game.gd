@@ -1425,6 +1425,75 @@ func on_leap(ball: RigidBody2D, ctr: Vector2) -> void:
 	_add_shake(SHAKE_HIT * 0.6)
 
 
+# 動物接住小豬（ball_mgr 的 catch）：浮字＋圈
+func on_catch(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	_add_float(ctr + Vector2(0, -28), "接住！", (d["color"] as Color).lightened(0.3), 14)
+	_add_fx(ball.position, Vector2.ZERO, 0.3, COMIC.CREAM, 22.0, "ring")
+
+
+# 丟出去：速度線＋動物各自的喊聲（資料的 throw_word）
+func on_throw(ball: RigidBody2D, h: Dictionary) -> void:
+	var v: Vector2 = h["vel"]
+	_add_sfx(ball.position + Vector2(0, -G.BALL_R * 1.6), String(h.get("word", "丟！")), COMIC.YEL, 22)
+	_add_fx(ball.position, -v * 0.12, 0.22, COMIC.CREAM, 46.0, "speed")
+	if int(h.get("combo", 0)) > 0:
+		_add_float(ball.position + Vector2(0, -20), "連擊 +%d" % int(h["combo"]), Color("#ff8fb1"), 13)
+	_add_shake(SHAKE_HIT * 0.5)
+
+
+# 鸚鵡模仿：浮字寫出學了誰
+func on_echo(ball: RigidBody2D, p: Dictionary, sd: Dictionary, bonus: float = 0.0) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	if sd.is_empty():
+		_add_float(ctr + Vector2(0, -30), "沒得學", COMIC.CREAM, 13)
+		return
+	_add_float(ctr + Vector2(0, -30), "學%s +%d" % [String(sd["name"]), int(bonus)], Color("#7ef0a0"), 15)
+	_add_fx(ctr, Vector2.ZERO, 0.4, Color("#7ef0a0"), 30.0, "ring")
+
+
+# 刺蝟給小豬帶刺
+func on_thorn(ball: RigidBody2D, n: int) -> void:
+	_add_float(ball.position + Vector2(0, -22), "帶刺 ×%d" % n, Color("#e0b48a"), 13)
+
+
+# 帶刺撞碎鐵樁的額外分
+func on_thorn_break(ball: RigidBody2D, ctr: Vector2, bonus: float) -> void:
+	_add_float(ctr + Vector2(0, -32), "刺穿 +%d" % int(bonus), COMIC.YEL, 15)
+
+
+# 衝撞：沿推出方向的速度線＋音效字
+func on_charge(ball: RigidBody2D, p: Dictionary, d: Dictionary, dir: Vector2) -> void:
+	_add_fx(ball.position, -dir * 140.0, 0.2, COMIC.CREAM, 46.0, "speed")
+	_add_sfx(ball.position + Vector2(0, -G.BALL_R * 1.6), "衝！" if not bool(d.get("seek", false)) else "嗶！",
+		COMIC.YEL, 20)
+	_add_shake(SHAKE_HIT * 0.6)
+
+
+# 長頸鹿：開始沿脖子滑
+func on_guide(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
+	_add_float(board.center_of(p) + Vector2(0, -24), "滑～", (d["color"] as Color).lightened(0.3), 14)
+
+
+func on_guide_end(ball: RigidBody2D, gain: float) -> void:
+	_add_float(ball.position + Vector2(0, -20), "滑到底 +%d" % int(gain), C_WARM, 14)
+	_add_fx(ball.position, Vector2.ZERO, 0.35, C_WARM, 24.0, "ring")
+
+
+# 獅子吼叫
+func on_roar(ball: RigidBody2D, p: Dictionary, n: int) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	_add_sfx(ctr + Vector2(0, -36), "吼！", COMIC.YEL, 28)
+	_add_float(ctr + Vector2(0, -60), "全體連擊 +%d" % n, Color("#ff8fb1"), 14)
+	_add_fx(ctr, Vector2.ZERO, 0.5, C_WARM, 60.0, "ring")
+	_add_shake(SHAKE_BIG * 0.8)
+
+
+# 啄木鳥順便啄鐵樁
+func on_peck(from: Vector2, to: Vector2) -> void:
+	_add_float(to + Vector2(0, -20), "叩叩", COMIC.CREAM, 12)
+
+
 func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
 	_add_fx(ctr, Vector2.ZERO, 0.20, Color("#dfe7f5"), 11.0, "pop")
 	for i in 2:
@@ -2408,7 +2477,34 @@ func _draw_parts(font: Font) -> void:
 			if shape == "poly" or shape == "arc" or shape == "rotor":
 				_part_edge(p, d, shape)
 			if shape != "zone" and shape != "field":
+				_part_facing(p, d)
 				_part_flash(p)
+				_part_stack_chip(p, font)
+
+
+# 有面向的動物（衝撞、朝面向丟）：畫象鼻或面向箭頭，旋轉時一起轉
+func _part_facing(p: Dictionary, d: Dictionary) -> void:
+	var eff := String(d["eff"])
+	var has_face := (eff == "charge" and not bool(d.get("seek", false))) or (eff == "catch" and String(d.get("aim", "")) == "facing")
+	if not has_face:
+		return
+	var dir: Vector2 = balls.face_vec(p, d)
+	var ctr: Vector2 = board.center_of(p)
+	ART.facing(self, d.get("look", {}), ctr, dir, balls.part_extent(p, dir), d["color"])
+
+
+# 群居／成長加成：動物右上角一個小黃牌寫「+N」（N＝目前多出來的點數）
+func _part_stack_chip(p: Dictionary, font: Font) -> void:
+	var add := float(p.get("flock_add", 0.0)) + float(p.get("grow_add", 0.0))
+	if add < 0.5:
+		return
+	var r: Rect2 = board.rect_of(p)
+	var s := "+%d" % int(add)
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
+	var box := Rect2(r.end.x - w + 2.0, r.position.y - 6.0, w, 15.0)
+	draw_rect(box, COMIC.YEL, true)
+	draw_rect(box, COMIC.INK, false, 2.0)
+	COMIC.ctext(self, font, box.get_center().x, box.position.y + 11.5, s, 10, COMIC.INK, 0.0)
 
 
 # 擊中閃白：零件被撞後 0.17 秒內蓋一層白色爆閃（越剛撞越亮）
@@ -2527,8 +2623,9 @@ func _draw_peg(p: Dictionary, d: Dictionary, font: Font) -> void:
 func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var r: Rect2 = board.rect_of(p).grow(-3.0)
 	var c: Color = d["color"]
-	var radius: float = maxf(4.0, minf(float(d.get("bar_r", 11.0)), 19.5))
-	var half := maxf(float(int(d.get("w", 1))), float(int(d.get("h", 1)))) * G.CELL * 0.5 - radius
+	# 桿長與桿厚跟碰撞膠囊同一個來源（PartGeom.bar_half／bar_radius）
+	var radius: float = PG.bar_radius(d)
+	var half := PG.bar_half(d)
 	var ctr := r.get_center()
 	# 360 度自由旋轉：整根桿子繞中心轉（角度 15 度為單位）
 	draw_set_transform(ctr, deg_to_rad(float(int(p["rot"]))), Vector2.ONE)
@@ -2547,6 +2644,10 @@ func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 		for k in 4:
 			var q := a.lerp(b, (float(k) + 0.5) / 4.0)
 			draw_arc(q, radius * 0.72, -PI * 0.62, PI * 0.62, 12, COMIC.INK, 3.0)
+	if bool(look.get("pouch", false)):
+		# 育兒袋（袋鼠）：桿身中段一個深色袋口
+		draw_arc(Vector2.ZERO, radius * 0.95, PI * 0.12, PI * 0.88, 12, COMIC.INK, 3.5)
+		draw_arc(Vector2.ZERO, radius * 0.95, PI * 0.12, PI * 0.88, 12, c.darkened(0.35), 1.5)
 	if String(look.get("shell", "")) == "hex":
 		# 龜殼：桿身一排六角甲片
 		for k in 3:
@@ -2558,6 +2659,11 @@ func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 			hx.append(hx[0])
 			draw_polyline(hx, COMIC.INK, 2.0)
 	# 尾端：圓頭鉚釘；頭端：動物的臉（耳朵、鉗子、眼睛跟著桿子轉）
+	if bool(look.get("spots", false)):
+		# 長頸鹿：桿身一排深色斑塊
+		for k in 4:
+			var q3 := a.lerp(b, (float(k) + 0.6) / 4.6)
+			draw_circle(q3 + Vector2(0, (radius * 0.25) * (1.0 if k % 2 == 0 else -1.0)), radius * 0.42, c.darkened(0.45))
 	COMIC.disc(self, a, radius * 0.92, c.darkened(0.28), 3.0)
 	draw_circle(a, radius * 0.28, COMIC.CREAM)
 	var face := look.duplicate()
@@ -2618,6 +2724,12 @@ func _badge_label(d: Dictionary) -> String:
 			return "傳送"
 		"leap":
 			return "躍起"
+		"catch":
+			return "接住再丟"
+		"echo":
+			return "模仿"
+		"roar":
+			return "+%d 吼" % int(d["pts"])
 	if int(d.get("combo", 1)) >= 3:
 		return "+%d 接力" % int(d["combo"])
 	return "+%d 分" % int(d["pts"])
@@ -2649,7 +2761,7 @@ func _draw_poly_part(p: Dictionary, d: Dictionary, font: Font) -> void:
 		pc += q
 	pc /= float(pts.size())
 	var look: Dictionary = d.get("look", {})
-	var fr := minf(r.size.x, r.size.y) * 0.16
+	var fr := minf(r.size.x, r.size.y) * float(d.get("face_scale", 0.16))
 	ART.back(self, look, pc, fr, c)
 	ART.front(self, look, pc, fr, c)
 	var tag := String(d["tag"])
@@ -2787,6 +2899,21 @@ func _draw_field_part(p: Dictionary, d: Dictionary, t: float) -> void:
 		COMIC.disc(self, ctr, 19.0, c, 3.0)
 		ART.front(self, olook, ctr, 19.0, c)
 		return
+	if eff == "catch":
+		# 俯衝圈（老鷹）：圈子＝抓的範圍，虛線一圈一圈往內收，面向記號指出丟下去的方向
+		draw_circle(ctr, rad, Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.10))
+		draw_arc(ctr, rad, 0.0, TAU, 36, Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.7), 2.5)
+		for k in 2:
+			var ph2 := fmod(t * 0.8 + float(k) / 2.0, 1.0)
+			draw_arc(ctr, rad * (1.0 - 0.7 * ph2), 0.0, TAU, 30,
+				Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.5 * ph2), 2.5)
+		var clook: Dictionary = d.get("look", {})
+		var cr := rad * 0.3
+		ART.back(self, clook, ctr, cr, c, t)
+		COMIC.disc(self, ctr, cr, c, 3.0)
+		ART.front(self, clook, ctr, cr, c)
+		ART.facing(self, {}, ctr, balls.face_vec(p, d), rad, c)
+		return
 	if eff == "magnet":
 		draw_circle(ctr, rad, Color(COMIC.RED.r, COMIC.RED.g, COMIC.RED.b, 0.12))
 		for k in 3:
@@ -2799,6 +2926,9 @@ func _draw_field_part(p: Dictionary, d: Dictionary, t: float) -> void:
 		ART.back(self, elook, ctr, er, c, t)
 		COMIC.disc(self, ctr, er, c, 3.0)
 		ART.front(self, elook, ctr, er, c)
+		return
+	if eff == "slide":
+		_draw_slide_part(p, d, t)
 		return
 	# 加速道／減速帶：奶油軌道＋黑邊＋流動箭頭
 	var horizontal := rr.size.x >= rr.size.y
@@ -2834,6 +2964,34 @@ func _draw_field_part(p: Dictionary, d: Dictionary, t: float) -> void:
 			var nv := Vector2(-av.y, av.x)
 			draw_line(q + av * 7.0, q + av * 7.0 - av * 9.0 + nv * 7.0, C_INK, 3.0)
 			draw_line(q + av * 7.0, q + av * 7.0 - av * 9.0 - nv * 7.0, C_INK, 3.0)
+
+
+# 企鵝冰面：沿企鵝面向（旋轉 0° 朝右）畫一條淡冰藍帶，箭頭往滑行方向流，企鵝站在起點
+func _draw_slide_part(p: Dictionary, d: Dictionary, t: float) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	var dir := Vector2.RIGHT.rotated(deg_to_rad(float(int(p["rot"]))))
+	var nv := Vector2(-dir.y, dir.x)
+	var long := float(maxi(int(d["w"]), int(d["h"]))) * G.CELL * 0.5
+	var radius := float(mini(int(d["w"]), int(d["h"]))) * G.CELL * 0.5 - 4.0
+	var h := long - radius
+	var a := ctr - dir * h
+	var b := ctr + dir * h
+	var ice := Color("#d8f0ff")
+	draw_line(a + Vector2(5, 5), b + Vector2(5, 5), Color(0.04, 0.03, 0.06, 0.38), radius * 2.0 + 6.0)
+	draw_line(a, b, C_INK, radius * 2.0 + 6.0)
+	draw_line(a, b, ice, radius * 2.0 - 1.0)
+	draw_line(a - nv * radius * 0.5, b - nv * radius * 0.5, COMIC.CREAM, radius * 0.4)
+	for k in 4:
+		var ph := fmod(t * 0.9 + float(k) / 4.0, 1.0)
+		var q := a.lerp(b, ph)
+		draw_line(q + dir * 7.0, q - dir * 2.0 + nv * 7.0, C_INK, 3.0)
+		draw_line(q + dir * 7.0, q - dir * 2.0 - nv * 7.0, C_INK, 3.0)
+	# 企鵝：黑背白肚的圓身體＋臉，站在起點
+	var pc := a
+	var pr := radius * 0.95
+	COMIC.disc(self, pc, pr, d["color"], 3.0)
+	draw_circle(pc + Vector2(0, pr * 0.2), pr * 0.62, COMIC.CREAM)
+	ART.front(self, d.get("look", {}), pc, pr, d["color"])
 
 
 func _draw_landing(font: Font) -> void:
@@ -3174,6 +3332,8 @@ func _draw_hand(font: Font) -> void:
 			sub = String(d["tag"])
 		elif String(d["eff"]) == "kick":
 			sub = "彈" + String(d["tag"])
+		elif String(d["eff"]) == "catch":
+			sub = "接+%d" % int(d["pts"])
 		# 一行式卡片標籤：零件名＋效果，避免兩行擠在一起
 		var nm := String(d["name"])
 		var fs := 11
@@ -3372,6 +3532,29 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("傳送到另一隻")
 		"leap":
 			parts.append("把球往上拋")
+		"catch":
+			parts.append(_catch_summary(d))
+		"echo":
+			parts.append("模仿上一隻動物 ×%.1f" % float(d.get("p", 1.0)))
+		"charge":
+			if bool(d.get("seek", false)):
+				parts.append("推向最近的動物 %d" % int(d.get("kick", 620.0)))
+			elif float(d.get("cone", 0.0)) > 0.0:
+				parts.append("正面撞上→朝面向衝 %d" % int(d.get("kick", 650.0)))
+			else:
+				parts.append("朝面向甩出 %d" % int(d.get("kick", 900.0)))
+		"guide":
+			parts.append("沿身體滑到底 +%d" % int(d.get("guide_pts", 0.0)))
+		"slide":
+			parts.append("轉成滑行方向・速度不變")
+		"roar":
+			parts.append("吼叫：場上每顆小豬連擊 +%d" % int(d.get("roar", 2)))
+		"flock":
+			parts.append("每多一隻同種 +%d 分（最多 8 隻）" % int(d.get("flock_step", 2.0)))
+		"thorn":
+			parts.append("帶刺 %d 次・撞碎鐵樁 +%d" % [int(d.get("thorn_n", 3)), int(d.get("thorn_bonus", 30.0))])
+		"grow":
+			parts.append("每被撞 +%d 分（最多 ×3）" % int(d.get("grow_step", 2.0)))
 		"swing":
 			parts.append("擺動掃球")
 		"wheel":
@@ -3394,6 +3577,24 @@ func _effect_summary(d: Dictionary) -> String:
 			if float(d.get("bounce", 0.0)) > 0.0:
 				parts.append("反彈 %.2f" % float(d["bounce"]))
 	return "・".join(parts) if parts.size() > 0 else "無效果"
+
+
+# 接住再丟的摘要：停留秒數＋丟的方向＋速度
+func _catch_summary(d: Dictionary) -> String:
+	var aim := ""
+	match String(d.get("aim", "up")):
+		"up":
+			aim = "往上丟"
+		"side":
+			aim = "往左右丟"
+		"random":
+			aim = "亂丟"
+		_:
+			aim = "朝面向丟"
+	var s := "接住 %.2f 秒→%s %d" % [float(d.get("hold", 0.25)), aim, int(d.get("throw", 650.0))]
+	if int(d.get("throw_combo", 0)) > 0:
+		s += "・丟出連擊 +%d" % int(d["throw_combo"])
+	return s
 
 
 func _count_lines(font: Font, text: String, width: float, size: int) -> int:
