@@ -78,6 +78,7 @@ func _ready() -> void:
 	_test_effects()
 	_test_break()
 	_test_seal()
+	_test_targets()
 	_test_cover_and_lock()
 	await _test_stuck()
 
@@ -158,7 +159,7 @@ func _test_seeding() -> void:
 	# 目標分數
 	_goto(1)
 	_check("target_L1", int(game.target) == 700, "target=%d" % int(game.target))
-	_check("target_grow", is_equal_approx(game.TARGET_GROW, 1.075) and is_equal_approx(game.BOSS_TARGET_MUL, 1.065))
+	_check("target_grow", is_equal_approx(game.TARGET_GROW, 1.10) and is_equal_approx(game.BOSS_TARGET_MUL, 1.065))
 	# 魔王限制顯示
 	_goto(9)
 	var mod_ids: Array = []
@@ -443,3 +444,21 @@ func _test_stuck() -> void:
 		_check("physics_%s" % id, touched and game.score.shot_total > 0.0 and frames < 120 * 12,
 			"touched=%s frames=%d total=%.0f nudge=%d" % [str(touched), frames, game.score.shot_total, max_nudge])
 	game.state = "build"
+
+
+# v4.61：成長率 1.10；宵禁（3 隻小豬）的關卡突破線再 ×0.9
+func _test_targets() -> void:
+	var ts: Array = []
+	var ok := true
+	for lv in range(1, 10):
+		_goto(lv)
+		var exp: float = game.TARGET_BASE * pow(game.TARGET_GROW, float(lv - 1))
+		if game.boss:
+			exp *= game.BOSS_TARGET_MUL
+		if game.balls_max < game.BALLS_PER_LEVEL:
+			exp *= game.CURFEW_TARGET_MUL
+		ok = ok and is_equal_approx(game.target, roundf(exp))
+		ts.append("L%d=%d%s" % [lv, int(game.target), "(3)" if game.balls_max < game.BALLS_PER_LEVEL else ""])
+	_check("targets", ok, str(ts))
+	_goto(6)
+	_check("curfew_l6", game.balls_max == 3 and game.target < roundf(game.TARGET_BASE * pow(game.TARGET_GROW, 5.0) * game.BOSS_TARGET_MUL))

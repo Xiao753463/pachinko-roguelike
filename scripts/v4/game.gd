@@ -31,7 +31,8 @@ const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3�
 # v4.55：一般關卡目標提高（550 → 620）；魔王倍率同步下修，魔王關的絕對目標維持 v4.54 的數字
 const BOSS_TARGET_MUL := 1.065   # 魔王關目標分數倍率（620×1.065 ≈ 舊版 550×1.20）
 const TARGET_BASE := 700.0   # v4.59：620 → 700（起始調高）
-const TARGET_GROW := 1.075   # v4.59：1.10 → 1.075（園方設施接手後段的難度成長）
+const TARGET_GROW := 1.10   # v4.61：改回 1.10（v4.59 曾試 1.075）
+const CURFEW_TARGET_MUL := 0.9   # v4.61：宵禁（只剩 3 隻小豬）突破線再 ×0.9
 # 園方設施（v4.59）：第 N 關撒幾個（第 1 關在索引 0），種類依 part_db 的 unlock 關卡解鎖、weight 加權抽
 const HAZARD_COUNT := [0, 0, 1, 1, 2, 2, 2, 3, 3]
 const HAZARD_SEED_BASE := 7700
@@ -192,7 +193,7 @@ func _roll_boss() -> void:
 				boss_mods.append({"id": id, "name": "封鎖線", "desc": "園方拉起封鎖線：紅色斜線區塊內不能擺夥伴"})
 			"fewballs":
 				balls_max = 3
-				boss_mods.append({"id": id, "name": "宵禁", "desc": "宵禁：本關只有 3 隻小豬能出擊"})
+				boss_mods.append({"id": id, "name": "宵禁", "desc": "宵禁：本關只有 3 隻小豬能出擊（突破線 -10%）"})
 			"tax":
 				score_tax = 0.85
 				boss_mods.append({"id": id, "name": "管理費", "desc": "園方抽管理費：本關所有聲勢 -15%"})
@@ -477,7 +478,8 @@ func _start_level() -> void:
 	_seed_coins()
 	loadout = _roll_loadout()
 	var base_t := TARGET_BASE * pow(TARGET_GROW, float(level - 1))
-	target = roundf(base_t * (BOSS_TARGET_MUL if boss else 1.0))
+	var curfew := CURFEW_TARGET_MUL if balls_max < BALLS_PER_LEVEL else 1.0
+	target = roundf(base_t * (BOSS_TARGET_MUL if boss else 1.0) * curfew)
 	level_score = 0.0
 	ball_index = 0
 	coin_taken = 0
