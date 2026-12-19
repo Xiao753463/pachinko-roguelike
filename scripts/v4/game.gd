@@ -278,6 +278,9 @@ var move_press_ms := 0
 const TAP_ROT_STEP := 45
 const TAP_MAX_DIST := 10.0
 const TAP_MAX_MS := 350
+# v4.51：在球種托盤／拉把上按下、底下剛好有夥伴 → 先記著；拖超過 TAP_MAX_DIST 才開始搬牠（輕點仍是看球說明）
+var pend_move_idx := -1
+var pend_move_pos := Vector2.ZERO
 
 var aim_t := 0.0
 var pull := 0.0          # 拉把拉伸量 0..1（力道）
@@ -1648,8 +1651,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			var raw := clampf((mpos.y - G.KNOB_Y) / G.PULL_MAX, 0.0, 1.0)
 			pull = level_to_pull(int(ceil(raw * float(POWER_STEPS) - 0.001)))
 			queue_redraw()
-		_drag_update(mpos)
-		_update_hover(mpos)
+		_pointer_move(mpos)
+
+
+# 指標移動（滑鼠 motion；headless 測試直接呼叫）：托盤上按住的夥伴拖動夠遠就開始搬
+func _pointer_move(mpos: Vector2) -> void:
+	if pend_move_idx >= 0 and mpos.distance_to(pend_move_pos) > TAP_MAX_DIST:
+		var pi := pend_move_idx
+		pend_move_idx = -1
+		if state == "build" and drag_idx < 0 and move_idx < 0:
+			_begin_move(pi, pend_move_pos)
+	_drag_update(mpos)
+	_update_hover(mpos)
 
 
 # 拉把的抓取範圍（比旋鈕大一點，比較好抓）
@@ -1697,6 +1710,8 @@ func _update_hover(pos: Vector2) -> void:
 	var cs := Input.CURSOR_ARROW
 	if hover_btn != "":
 		cs = Input.CURSOR_POINTING_HAND
+	elif state == "build" and _is_seed(hover_idx):
+		cs = Input.CURSOR_FORBIDDEN   # 園方鐵樁：拔不動
 	elif state == "build" and (hover_idx >= 0 or (hover_card >= 0 and place_left > 0) \
 			or _plunger_rect().has_point(pos)):
 		cs = Input.CURSOR_DRAG
@@ -1823,8 +1838,17 @@ func _on_press(pos: Vector2) -> void:
 			return
 	if state != "build":
 		return
+	# v4.51：上一次拖曳的放開事件遺失（游標拖出視窗放開等）→ 先把搬到一半的夥伴放回原位，
+	# 不然牠會一直卡在 cx = -99（看不到也點不到）
+	_cancel_stale_drag()
+	pend_move_idx = -1
+	var under := _part_at(pos)
+	var under_animal := under >= 0 and not _is_seed(under)
 	if hover_ball >= 0:
-		# 點球種托盤：只顯示說明，不穿透到盤面
+		# 點球種托盤：只顯示說明，不穿透到盤面；底下有夥伴的話記著，拖動夠遠才開始搬
+		if under_animal:
+			pend_move_idx = under
+			pend_move_pos = pos
 		queue_redraw()
 		return
 	if BTN_MAIN.has_point(pos):
@@ -1848,18 +1872,46 @@ func _on_press(pos: Vector2) -> void:
 			drag_rot = int(hand[hi].get("rot", 0))
 			_drag_update(pos)
 		return
-	var pi := _part_at(pos)
-	if pi >= 0:
-		move_idx = pi
-		move_rot = int(board.parts[pi]["rot"])
-		move_origin = Vector2i(int(board.parts[pi]["cx"]), int(board.parts[pi]["cy"]))
-		move_press_pos = pos
-		move_press_ms = Time.get_ticks_msec()
-		board.place_unoccupy(pi)
-		_drag_update(pos)
+	if under_animal:
+		_begin_move(under, pos)
+	elif under >= 0:
+		# 園方鐵樁：不能拖、不能轉、不能收；給明確回饋（動物仍可直接蓋上去取代它）
+		_add_float(board.center_of(board.parts[under]) + Vector2(0, -18), "鐵樁拔不動", Color("#a9b8cd"), 15)
+		_add_fx(board.center_of(board.parts[under]), Vector2.ZERO, 0.3, Color("#a9b8cd"), 18.0, "ring")
+		message = "園方鐵樁釘死了，拔不動——把夥伴直接蓋上去就能取代它"
+		message_t = 1.8
+		queue_redraw()
+
+
+# 開始搬一隻盤面上的夥伴（鐵樁不會進來）
+func _begin_move(pi: int, pos: Vector2) -> void:
+	if pi < 0 or pi >= board.parts.size() or not board.alive(board.parts[pi]) or _is_seed(pi):
+		return
+	move_idx = pi
+	move_rot = int(board.parts[pi]["rot"])
+	move_origin = Vector2i(int(board.parts[pi]["cx"]), int(board.parts[pi]["cy"]))
+	move_press_pos = pos
+	move_press_ms = Time.get_ticks_msec()
+	board.place_unoccupy(pi)
+	_drag_update(pos)
+
+
+func _is_seed(idx: int) -> bool:
+	return idx >= 0 and idx < board.parts.size() and bool(board.parts[idx].get("seed", false))
+
+
+# 放開事件遺失時的保險：搬到一半的夥伴放回原位、拖到一半的手牌取消
+func _cancel_stale_drag() -> void:
+	if move_idx >= 0:
+		# place_unoccupy 不改 rot，所以 parts[...]["rot"] 就是原本的角度
+		board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
+		move_idx = -1
+	drag_idx = -1
+	drag_valid = false
 
 
 func _on_release(pos: Vector2) -> void:
+	pend_move_idx = -1
 	if pull_drag and state == "aim":
 		var p := pull
 		pull_drag = false
@@ -1895,12 +1947,13 @@ func _on_release(pos: Vector2) -> void:
 			drag_valid = false
 			queue_redraw()
 			return
-		if drag_valid:
-			board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot)
+		if drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot):
 			var mp: Dictionary = board.parts[move_idx]
 			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]), int(mp["cw"]), int(mp["ch"]))
-		else:
-			board.move_to(move_idx, move_origin.x, move_origin.y, move_rot)
+		elif not board.move_to(move_idx, move_origin.x, move_origin.y, move_rot):
+			# v4.51：搬動中按 Q／E 轉了角度又放在不合法的位置 → 新角度塞不回原位時，
+			# 舊版 move_to 失敗後夥伴就卡在 cx = -99（消失、沒有碰撞、再也點不到）；改成用原角度放回
+			board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
 		move_idx = -1
 		drag_valid = false
 		queue_redraw()
@@ -1983,7 +2036,10 @@ func _drag_update(pos: Vector2) -> void:
 	drag_cell = Vector2i(cx, cy)
 	var ignore := move_idx if move_idx >= 0 else -1
 	drag_region_ok = DB.region_fits(id, cy, fp.y)
-	drag_valid = (board.can_place(id, cx, cy, fp.x, fp.y, ignore) and place_left > 0
+	# v4.51：「本輪可派數」只限制從手牌派新夥伴；搬動已在盤面上的夥伴不吃額度
+	# （舊版搬動也要求 place_left > 0，派完本輪那隻之後所有夥伴都搬不動，放手就彈回原位）
+	drag_valid = (board.can_place(id, cx, cy, fp.x, fp.y, ignore)
+		and (move_idx >= 0 or place_left > 0)
 		and not _ban_blocked(cx, cy, fp.x, fp.y))
 	if place_left <= 0 and drag_idx >= 0 and message_t <= 0.0:
 		message = "本輪 %d 隻夥伴已派滿——直接發射吧" % place_cap()
@@ -2003,16 +2059,27 @@ func _hand_at(pos: Vector2) -> int:
 
 
 func _part_at(pos: Vector2) -> int:
-	# 由上往下找：上層優先，因為它疊在中層上面
-	var order: Array = [DB.L_TOP, DB.L_MID, DB.L_BOTTOM]
-	for layer in order:
-		for i in range(board.parts.size() - 1, -1, -1):
-			var p: Dictionary = board.parts[i]
-			if not board.alive(p) or int(p["layer"]) != layer:
-				continue
-			if board.rect_of(p).has_point(pos):
-				return i
-	return -1
+	# v4.51：游標下所有疊著的零件裡挑「最好點」的一隻：
+	#   1. 動物優先於園方鐵樁（鐵樁不佔格、可以壓在下層洞口／穿越帶上，不能擋住底下的夥伴）
+	#   2. 佔格面積小的優先：被大隻（老鷹 3×3 光環、大象 3×2）整個蓋住的小動物才點得到；
+	#      大隻露在外面的部分照樣點得到
+	#   3. 一樣大 → 上層優先（它疊在上面），再來是後放的
+	# 用不含擊退位移的 raw_rect_of：點擊範圍＝真正的佔格，不會因為剛被撞到的視覺抖動點空
+	var best := -1
+	var best_key := 0
+	for i in range(board.parts.size() - 1, -1, -1):
+		var p: Dictionary = board.parts[i]
+		if not board.alive(p) or int(p["cx"]) < 0:
+			continue
+		if not board.raw_rect_of(p).has_point(pos):
+			continue
+		# 排序鍵：鐵樁 → 面積 → 圖層（上層數值大，取反）；小的贏，同分保留先找到的（後放的）
+		var key := (1 if bool(p.get("seed", false)) else 0) * 1000000 \
+			+ int(p["cw"]) * int(p["ch"]) * 10 + (DB.L_TOP - int(p["layer"]))
+		if best < 0 or key < best_key:
+			best = i
+			best_key = key
+	return best
 
 
 func _hand_rect(i: int) -> Rect2:
