@@ -54,9 +54,12 @@ one section per version. Read the section for whatever system you touch.
 - **Anti-explosion caps:** keep them when you change scoring. They are: one effect per part per ball, ≤70 hits per ball, ≤96 hits per shot (including splits),
   ≤2 split depths, ≤6 balls, 10 s ball lifetime, stuck-nudge ×4, split balls score `0.45^depth` (`SPLIT_DECAY`).
   The landing formula lives only in `ball_mgr.ball_value()`; the in-flight HUD score calls it too.
-- **Deck loop (v4.18):** draw `DRAW_PER_BALL = 4`, place `PLACE_PER_BALL = 1`. The placed card leaves the cycle; the rest go to discard on launch.
-  On a new level, board blueprints return to the deck and discard reshuffles in. Unique parts must never duplicate.
-  `tests/consume_test.tscn` guards this.
+- **Deck loop (v4.18, v4.53):** draw `DRAW_PER_BALL = 4` (if the draw pile runs short, reshuffle discard and top up at once).
+  Placement is a **dispatch-point budget** per ball: `place_cap()` = school `dispatch` (`DB.dispatch_of`) + `place_extra`,
+  each animal costs `DB.dp(id)` (`dp` field; `cost` is the shop price). Budget resets every ball; moving a placed animal is free;
+  dragging an animal placed this ball back to the hand refunds it (`return_to_hand`). The placed card leaves the cycle; the rest go to discard on launch.
+  On a new level, alive board blueprints return to the deck and discard reshuffles in. Unique parts must never duplicate.
+  `tests/consume_test.tscn` and `tests/dispatch_test.tscn` guard this.
 - **Determinism:** seed pegs, coins, loadouts, boss modifiers, shop shelves and the deck shuffle (`deck.reseed` at level start) use level-based RNG seeds, so the same level reproduces.
   Keep new randomness seeded the same way. In-flight randomness (splits, nudges, lucky, fuse burst, portals) and the shop
   use the unseeded global `randf()`, so `sim5` scores differ run to run; use `tests/ball_type_test.tscn` (seeded) for exact regressions.

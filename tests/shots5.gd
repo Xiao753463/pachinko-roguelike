@@ -58,7 +58,7 @@ func _ready() -> void:
 	game.pull_drag = false
 
 	# 拖曳預覽：抓第一張未放置的牌拖到盤面中間（先把本球額度還原成 3，示意圖才是綠的）
-	game.place_left = game.PLACE_PER_BALL
+	game.place_left = game.place_cap()
 	for i in game.hand.size():
 		if not bool(game.hand[i]["placed"]):
 			game.drag_idx = i
@@ -86,7 +86,7 @@ func _ready() -> void:
 		await _frames(3)
 		await _save("v4_12_quota")
 		game.drag_idx = -1
-		game.place_left = game.PLACE_PER_BALL
+		game.place_left = game.place_cap()
 		game._drag_update(Vector2(-200, -200))
 
 	# 旋轉預覽：抓一張三角牌轉 90°，確認示意圖跟著轉

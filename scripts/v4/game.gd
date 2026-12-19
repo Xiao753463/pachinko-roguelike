@@ -23,8 +23,8 @@ const DRAW_PER_BALL := 4
 # 牌庫洗牌的關卡種子：DECK_SEED_BASE + level × DECK_SEED_STEP（每關開始時 reseed）
 const DECK_SEED_BASE := 8300
 const DECK_SEED_STEP := 41
-# 每顆球最多只能放 PLACE_PER_BALL 個零件（見 place_cap()）
-const PLACE_PER_BALL := 1
+# v4.53 派遣點：每隻小豬有一筆派遣點預算（派系決定，見 DB.dispatch_of()），
+# 每隻夥伴擺上機台扣自己的耗費（DB.dp()），點數夠就能在同一隻小豬擺多隻（見 place_cap()）
 const LEVELS := 9
 const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3／6／9）
 const BOSS_TARGET_MUL := 1.20    # 魔王關目標分數倍率
@@ -276,8 +276,8 @@ var drag_rot := 0
 var drag_cell := Vector2i(-1, -1)
 var drag_valid := false
 var drag_region_ok := true      # 拖曳中的動物是否在自己的區域（空／陸／海）裡
-var place_left := PLACE_PER_BALL
-var place_extra := 0   # 獎勵「加碼擺放」：每球可多擺 1 個（上限 2）
+var place_left := DB.DISPATCH_DEFAULT   # 本隻小豬剩下的派遣點
+var place_extra := 0   # 額外派遣點（獎勵用，目前沒有來源；每顆球加在派系預算上）
 var move_idx := -1
 var move_rot := 0
 var rot_rep := 0.0             # Q／E 長按旋轉的間隔計時
@@ -387,6 +387,8 @@ func _ready() -> void:
 # =====================================================================
 func start_run(school_id: String) -> void:
 	school = school_id
+	# 上一局殘留的手牌要丟掉，不然 _refill_hand 會把它們塞進新派系的棄牌區（v4.53 修正）
+	hand.clear()
 	deck = DeckScript.new(DB.deck_for(school_id))
 	level = 1
 	level_score = 0.0
@@ -412,7 +414,8 @@ func _start_level() -> void:
 	if level > 1 and deck != null and board != null:
 		var back: Array = []
 		for p in board.parts:
-			if not bool(p.get("seed", false)):
+			# 收回手牌的夥伴（v4.53）已經不在機台上，圖紙在手牌／棄牌裡，不能再算一次
+			if not bool(p.get("seed", false)) and board.alive(p):
 				var pid := String(p["id"])
 				# 在補給站送走的機台圖紙不回牌庫（v4.52）
 				if int(sell_board_skip.get(pid, 0)) > 0:
@@ -510,8 +513,52 @@ func _seed_base_pegs() -> void:
 		board.place_seed("stone", cx, cy)
 
 
+# 每隻小豬的派遣點預算＝派系預算＋額外派遣點；每顆球重置，不累積到下一顆
 func place_cap() -> int:
-	return PLACE_PER_BALL + place_extra
+	return DB.dispatch_of(school) + place_extra
+
+
+# 手牌第 i 張是否還能擺：沒擺過、而且耗費不超過剩下的派遣點
+func can_afford(i: int) -> bool:
+	if i < 0 or i >= hand.size() or bool(hand[i]["placed"]):
+		return false
+	return DB.dp(String(hand[i]["id"])) <= place_left
+
+
+# 把手牌第 i 張標成已擺（扣派遣點，記下實際花的點數以便退點）
+func _mark_placed(i: int, part_idx: int) -> void:
+	var cost := DB.dp(String(hand[i]["id"]))
+	hand[i]["placed"] = true
+	hand[i]["part"] = part_idx
+	hand[i]["spent"] = cost
+	place_left = maxi(0, place_left - cost)
+
+
+# 盤面上第 part_idx 隻夥伴是不是這隻小豬剛從手牌擺上去的（是就回傳手牌位置，可收回退點）
+func _hand_owner(part_idx: int) -> int:
+	if part_idx < 0:
+		return -1
+	for i in hand.size():
+		if bool(hand[i]["placed"]) and int(hand[i]["part"]) == part_idx:
+			return i
+	return -1
+
+
+# 收回本球剛擺的夥伴：從機台拿掉、回到手牌、退還派遣點
+func return_to_hand(part_idx: int) -> bool:
+	var hi := _hand_owner(part_idx)
+	if hi < 0:
+		return false
+	board.remove_idx(part_idx)
+	hand[hi]["placed"] = false
+	hand[hi]["part"] = -1
+	place_left = mini(place_cap(), place_left + int(hand[hi].get("spent", DB.dp(String(hand[hi]["id"])))))
+	hand[hi]["spent"] = 0
+	return true
+
+
+func _hand_panel() -> Rect2:
+	return Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0)
 
 
 # =====================================================================
@@ -666,7 +713,7 @@ func _begin_ball() -> void:
 	combo_lv = 0
 	state = "build"
 	state_t = 0.0
-	message = "%s　小豬 %d/%d｜%s　可派 %d 隻夥伴" % [
+	message = "%s　小豬 %d/%d｜%s　派遣點 %d" % [
 		area_name(level), ball_index + 1, balls_max,
 		_ball_name(cur_ball_type()), place_cap()]
 	message_t = 3.4
@@ -688,7 +735,7 @@ func _recycle_hand() -> void:
 	hand.clear()
 
 
-# 從牌庫抽 DRAW_PER_BALL 張；牌庫不足就抽剩下的，並把棄牌區洗回牌庫（下一回合用）
+# 從牌庫抽 DRAW_PER_BALL 張；牌庫不足就抽剩下的，把棄牌區洗回牌庫後補滿（v4.53）
 func _refill_hand() -> void:
 	if deck == null:
 		hand.clear()
@@ -702,7 +749,12 @@ func _refill_hand() -> void:
 	for i in n:
 		hand.append({"id": String(deck.draw_pile.pop_back()), "placed": false, "part": -1})
 	if n < DRAW_PER_BALL:
+		# v4.53：一隻小豬可以派好幾隻夥伴，牌庫很快見底；
+		# 抽完剩下的就把棄牌洗回牌庫、當場補滿到 DRAW_PER_BALL 張（以前要等下一隻小豬才補）
 		deck.reshuffle()
+		var more := mini(DRAW_PER_BALL - n, deck.draw_pile.size())
+		for i in more:
+			hand.append({"id": String(deck.draw_pile.pop_back()), "placed": false, "part": -1})
 
 
 # =====================================================================
@@ -1874,7 +1926,7 @@ func _update_hover(pos: Vector2) -> void:
 		cs = Input.CURSOR_POINTING_HAND
 	elif state == "build" and _is_seed(hover_idx):
 		cs = Input.CURSOR_FORBIDDEN   # 園方鐵樁：拔不動
-	elif state == "build" and (hover_idx >= 0 or (hover_card >= 0 and place_left > 0) \
+	elif state == "build" and (hover_idx >= 0 or can_afford(hover_card) \
 			or _plunger_rect().has_point(pos)):
 		cs = Input.CURSOR_DRAG
 	if cs != _cursor_shape:
@@ -2048,7 +2100,13 @@ func _on_press(pos: Vector2) -> void:
 		return
 	var hi := _hand_at(pos)
 	if hi >= 0:
-		if not bool(hand[hi]["placed"]):
+		if not bool(hand[hi]["placed"]) and not can_afford(hi):
+			# 派遣點不夠：卡片顯示成不可擺，按下去只提示
+			message = "派遣點不夠：%s 要 %d 點，只剩 %d" % [String(DB.def(String(hand[hi]["id"]))["name"]),
+				DB.dp(String(hand[hi]["id"])), place_left]
+			message_t = 1.6
+			queue_redraw()
+		elif not bool(hand[hi]["placed"]):
 			drag_idx = hi
 			drag_rot = int(hand[hi].get("rot", 0))
 			_drag_update(pos)
@@ -2110,13 +2168,11 @@ func _on_release(pos: Vector2) -> void:
 			var idx: int = board.place(id, drag_cell.x, drag_cell.y, drag_rot, -1)
 			_relocate_coins_under(drag_cell.x, drag_cell.y,
 				int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
-			hand[drag_idx]["placed"] = true
-			hand[drag_idx]["part"] = idx
-			place_left = maxi(0, place_left - 1)
+			_mark_placed(drag_idx, idx)
 			_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
 				DB.region_color(id), 26.0, "ring")
 			_add_shake(1.0)
-			message = "本輪可派 %d/%d 隻夥伴" % [place_left, place_cap()]
+			message = "派遣點剩 %d/%d" % [place_left, place_cap()]
 			message_t = 1.4
 		drag_idx = -1
 		drag_valid = false
@@ -2128,7 +2184,13 @@ func _on_release(pos: Vector2) -> void:
 			drag_valid = false
 			queue_redraw()
 			return
-		if drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot):
+		if _hand_panel().has_point(pos) and _hand_owner(move_idx) >= 0:
+			# 拖回手牌區：收回本球剛擺的夥伴，退還派遣點
+			var rid := String(board.parts[move_idx]["id"])
+			return_to_hand(move_idx)
+			message = "收回%s，派遣點剩 %d/%d" % [String(DB.def(rid)["name"]), place_left, place_cap()]
+			message_t = 1.6
+		elif drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot):
 			var mp: Dictionary = board.parts[move_idx]
 			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]), int(mp["cw"]), int(mp["ch"]))
 		elif not board.move_to(move_idx, move_origin.x, move_origin.y, move_rot):
@@ -2217,14 +2279,17 @@ func _drag_update(pos: Vector2) -> void:
 	drag_cell = Vector2i(cx, cy)
 	var ignore := move_idx if move_idx >= 0 else -1
 	drag_region_ok = DB.region_fits(id, cy, fp.y)
-	# v4.51：「本輪可派數」只限制從手牌派新夥伴；搬動已在盤面上的夥伴不吃額度
-	# （舊版搬動也要求 place_left > 0，派完本輪那隻之後所有夥伴都搬不動，放手就彈回原位）
-	drag_valid = (board.can_place(id, cx, cy, fp.x, fp.y, ignore)
-		and (move_idx >= 0 or place_left > 0)
+	# v4.51／v4.53：派遣點只在「從手牌擺新夥伴」時檢查（剩餘點數 ≥ 該卡耗費）；
+	# 搬動已在盤面上的夥伴不檢查、不扣點
+	var afford := drag_idx < 0 or can_afford(drag_idx)
+	drag_valid = (board.can_place(id, cx, cy, fp.x, fp.y, ignore) and afford
 		and not _ban_blocked(cx, cy, fp.x, fp.y))
-	if place_left <= 0 and drag_idx >= 0 and message_t <= 0.0:
-		message = "本輪 %d 隻夥伴已派滿——直接發射吧" % place_cap()
+	if not afford and message_t <= 0.0:
+		message = "派遣點不夠（剩 %d）——直接發射吧" % place_left
 		message_t = 1.6
+	elif move_idx >= 0 and _hand_owner(move_idx) >= 0 and _hand_panel().has_point(pos) and message_t <= 0.0:
+		message = "放開＝收回手牌，退 %d 派遣點" % int(hand[_hand_owner(move_idx)].get("spent", 0))
+		message_t = 0.8
 	elif not drag_region_ok and message_t <= 0.0:
 		# 放到別區：提示這隻動物只能待在自己的區域
 		message = "%s只能放在%s區" % [String(d["name"]), String(DB.region_info(DB.region_of(id))["short"])]
@@ -2296,12 +2361,15 @@ func on_ball_path(path: Array) -> void:
 # 測試用 AI：先沿著上一顆球實際走過的路線擺零件，沒有球路資料才用中央偏下的經驗位置
 func auto_build(limit := 99) -> void:
 	var done := 0
-	# 跟玩家一樣受「每顆球擺放上限 place_cap()」限制
-	limit = mini(limit, place_left)
-	for hi in hand.size():
+	# 跟玩家一樣受派遣點限制（v4.53）：耗費高的先擺，剩下的點數再塞便宜的夥伴
+	var order: Array = []
+	for i in hand.size():
+		order.append(i)
+	order.sort_custom(func(a, b): return DB.dp(String(hand[a]["id"])) > DB.dp(String(hand[b]["id"])))
+	for hi in order:
 		if done >= limit:
 			break
-		if bool(hand[hi]["placed"]):
+		if not can_afford(hi):
 			continue
 		var id := String(hand[hi]["id"])
 		var d: Dictionary = DB.def(id)
@@ -2335,9 +2403,7 @@ func auto_build(limit := 99) -> void:
 			var idx: int = board.place(id, best.x, best.y, best_rot, -1)
 			_relocate_coins_under(best.x, best.y,
 				int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
-			hand[hi]["placed"] = true
-			hand[hi]["part"] = idx
-			place_left = maxi(0, place_left - 1)
+			_mark_placed(hi, idx)
 			done += 1
 
 
@@ -3546,10 +3612,10 @@ func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float =
 
 
 func _draw_hand(font: Font) -> void:
-	COMIC.panel(self, Rect2(32, HAND_Y - 20.0, 656, TILE_H + 26.0), COMIC.CREAM, 4.0, 7.0)
+	COMIC.panel(self, _hand_panel(), COMIC.CREAM, 4.0, 7.0)
 	COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
-		"手牌 %d　本輪可擺 %d/%d　（派 %d 隻上機台・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap(), place_cap()],
-		10, COMIC.INK, 0.0)
+		"手牌 %d　派遣點 %d/%d　（擺上機台扣點・拖回手牌退點・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap()],
+		10, COMIC.RED if place_left <= 0 else COMIC.INK, 0.0)
 	for i in hand.size():
 		var r := _hand_rect(i)
 		var id := String(hand[i]["id"])
@@ -3568,6 +3634,7 @@ func _draw_hand(font: Font) -> void:
 			COMIC.ctext(self, font, 0.0, 5.0, "已放", 12, COMIC.CREAM, 0.0)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			continue
+		var afford := can_afford(i)
 		var ctr := Vector2(r.get_center().x, r.position.y + 27.0)
 		var irot := 0.0
 		if drag_idx == i:
@@ -3595,8 +3662,22 @@ func _draw_hand(font: Font) -> void:
 			fs -= 1
 		COMIC.ctext(self, font, r.get_center().x, r.position.y + 55.0, nm, fs, COMIC.INK, 0.0)
 		COMIC.ctext(self, font, r.get_center().x, r.position.y + 67.0, sub, 8, COMIC.RED, 0.0)
+		if not afford:
+			# 派遣點不夠：蓋一層灰，斜貼「點數不足」
+			draw_rect(r, Color(0.55, 0.52, 0.64, 0.62), true)
+			draw_set_transform(r.get_center() + Vector2(0, -4), -0.18, Vector2.ONE)
+			COMIC.box(self, Rect2(-28, -9, 56, 18), C_SLATE, 2.0)
+			COMIC.ctext(self, font, 0.0, 5.0, "點數不足", 10, COMIC.CREAM, 0.0)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_draw_dp_badge(self, font, r.position + Vector2(13.0, 18.0), DB.dp(id), afford)
 		if drag_idx == i:
 			draw_rect(r.grow(3), COMIC.YEL, false, 3.5)
+
+
+# 派遣點耗費徽章：黃色小圓＋墨框＋數字（不夠點時改成灰色）
+func _draw_dp_badge(ci: CanvasItem, font: Font, c: Vector2, cost: int, ok: bool = true) -> void:
+	COMIC.disc(ci, c, 8.5, COMIC.YEL if ok else C_SILVER, 2.0)
+	COMIC.ctext(ci, font, c.x, c.y + 4.5, "%d" % cost, 12, COMIC.INK, 0.0)
 
 
 func _draw_status(font: Font) -> void:
@@ -3620,7 +3701,7 @@ func _draw_status(font: Font) -> void:
 	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 19.0,
 		"牌庫 %d　棄牌 %d" % [deck.draw_pile.size(), deck.discard_pile.size()], 11, C_SLATE, 0.0)
 	COMIC.ctext(self, font, INFO_BOX.get_center().x, INFO_BOX.position.y + 38.0,
-		"機台 %d 隻・可擺 %d/%d" % [board.part_count(), place_left, place_cap()],
+		"機台 %d 隻・派遣點 %d/%d" % [board.part_count(), place_left, place_cap()],
 		11, COMIC.RED if place_left <= 0 else C_INK, 0.0)
 
 	COMIC.rrect(self, SCORE_BOX, 14.0, C_WHITE)
@@ -3830,6 +3911,9 @@ func _effect_summary(d: Dictionary) -> String:
 		_:
 			if float(d.get("bounce", 0.0)) > 0.0:
 				parts.append("反彈 %.2f" % float(d["bounce"]))
+	# 派遣點耗費（v4.53）：卡片的 dp 欄位；場地物件不是卡片，不顯示
+	if not bool(d.get("wild", false)) and d.has("dp"):
+		parts.insert(0, "派遣 %d 點" % int(d["dp"]))
 	return "・".join(parts) if parts.size() > 0 else "無效果"
 
 
@@ -4275,7 +4359,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect_outline(ci, pill, 22.0, COMIC.INK, 5.0)
 	COMIC.ctext(ci, font, 360, 172, "ROGUELIKE", 26, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 226, "金幣動物園・機台解放陣線", 15, C_WHITE, 2.0)
-	COMIC.ctext(ci, font, 360, 264, "一關 %d 隻小豬．每隻從牌庫抽 %d 張，派 %d 隻夥伴上機台" % [BALLS_PER_LEVEL, DRAW_PER_BALL, PLACE_PER_BALL], 13, Color(1, 1, 1, 0.85), 0.0)
+	COMIC.ctext(ci, font, 360, 264, "一關 %d 隻小豬．每隻抽 %d 張，花派遣點派夥伴上機台" % [BALLS_PER_LEVEL, DRAW_PER_BALL], 13, Color(1, 1, 1, 0.85), 0.0)
 	COMIC.ctext(ci, font, 360, 288, "選一個派系，帶小豬衝撞園方：彈射器往下拉越深越快", 11,
 		Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.9), 0.0)
 	for i in DB.SCHOOLS.size():
@@ -4314,6 +4398,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 			COMIC.disc(ci, Vector2(r.position.x + 22, row), 4.0, d["color"], 2.0)
 			ci.draw_string(font, Vector2(r.position.x + 32, row + 4), String(d["name"]),
 				HORIZONTAL_ALIGNMENT_LEFT, 104, 10, C_INK)
+			_draw_dp_badge(ci, font, Vector2(r.end.x - 58, row), DB.dp(key))
 			var lc := Rect2(r.end.x - 44, row - 9, 32, 17)
 			COMIC.rrect(ci, lc, 8.0, DB.region_color(key))
 			COMIC.rrect_outline(ci, lc, 8.0, COMIC.INK, 2.0)
@@ -4321,12 +4406,18 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 			shown += 1
 			if shown >= 8:
 				break
+		# 派遣點預算（v4.53）：每隻小豬可花的點數，派系個性決定
+		var bud := Rect2(r.position.x + 12, r.end.y - 46, r.size.x - 24, 32)
+		COMIC.rrect(ci, bud, 10.0, COMIC.YEL)
+		COMIC.rrect_outline(ci, bud, 10.0, COMIC.INK, 3.0)
+		COMIC.ctext(ci, font, bud.get_center().x, bud.position.y + 22.0,
+			"每隻小豬 派遣點 %d" % DB.dispatch_of(String(s["id"])), 14, COMIC.INK, 0.0)
 	# 底部說明：霧白便條
 	var note := Rect2(60, 856, 600, 120)
 	COMIC.rrect(ci, Rect2(note.position + Vector2(0, 8), note.size), 18.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, note, 18.0, C_WHITE)
 	COMIC.rrect_outline(ci, note, 18.0, COMIC.INK, 5.0)
-	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 派 %d 隻 → 其餘進棄牌區 → 彈射器發射；牌庫不足 %d 張時把棄牌洗回" % [DRAW_PER_BALL, PLACE_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
+	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 花派遣點派夥伴 → 其餘進棄牌區 → 發射；牌庫不足 %d 張時把棄牌洗回" % [DRAW_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 904, "聲勢過突破線就解放園區（不用打完 %d 隻），到地下補給站招募夥伴，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "機台分成 鳥園／草原區／水族館：夥伴只能放在自己的區域，終點站都在水族館", 11, COMIC.RED, 0.0)
 	COMIC.ctext(ci, font, 360, 952, "拖曳放置　點一下夥伴轉 45°　Q／E／滾輪微調 15°　彈射器發射　1／2／3 選派系　C 名冊", 11, C_SLATE, 0.0)

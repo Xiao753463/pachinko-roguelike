@@ -4,7 +4,7 @@ extends Node
 #   1. 每回合從牌庫抽 4 張
 #   2. 放上機台的那張離開循環（不會再被抽到，分裂器只有一個）
 #   3. 沒放的牌進棄牌區
-#   4. 牌庫不足 4 張時抽完剩下的，並把棄牌洗回牌庫（下一回合用）
+#   4. 牌庫不足 4 張時抽完剩下的，把棄牌洗回牌庫後當場補滿 4 張（v4.53 起；以前要等下一回合）
 #   5. 進新關卡時場上零件圖紙回牌庫，全場仍只有一張
 
 func _ready() -> void:
@@ -37,12 +37,12 @@ func _ready() -> void:
 	print("CHECK2 %s" % ("OK" if game.deck.discard_pile.size() == 3 else "FAIL"))
 	print("CHECK3 %s" % ("OK" if _count(game.deck.draw_pile, "rabbit") + _count(game.deck.discard_pile, "rabbit") == 0 else "FAIL"))
 
-	# 下一回合：牌庫只剩 1 張 → 抽完、棄牌洗回牌庫（本回合只有 1 張可選）
+	# 下一回合：牌庫只剩 1 張 → 抽完、棄牌洗回牌庫、補滿到 4 張（v4.53）
 	game._refill_hand()
 	print("NEXT hand=%d draw=%d discard=%d splitter=%d" % [
 		game.hand.size(), game.deck.draw_pile.size(), game.deck.discard_pile.size(),
 		_count(game.hand, "rabbit")])
-	print("CHECK4 %s" % ("OK" if game.hand.size() == 1 and game.deck.draw_pile.size() == 3 else "FAIL"))
+	print("CHECK4 %s" % ("OK" if game.hand.size() == 4 and game.deck.draw_pile.size() == 0 and game.deck.discard_pile.size() == 0 else "FAIL"))
 	print("CHECK5 %s" % ("OK" if _count(game.hand, "rabbit") == 0 else "FAIL"))
 
 	# 進下一關：機台上的 splitter 圖紙回收，全場仍只有一張

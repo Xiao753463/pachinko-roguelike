@@ -9,6 +9,7 @@ const G = preload("res://scripts/v4/geom.gd")
 var game: Node2D = null
 var school := 0
 var max_levels := 2
+var dispatch := -1   # v4.53：dispatch=N 覆寫派系的派遣點預算（調平衡用）
 var t := 0.0
 const DT := 1.0 / 120.0
 
@@ -19,12 +20,19 @@ func _ready() -> void:
 			school = int(a.substr(7))
 		elif a.begins_with("levels="):
 			max_levels = int(a.substr(7))
+		elif a.begins_with("dispatch="):
+			dispatch = int(a.substr(9))
 	game = load("res://Game.tscn").instantiate()
 	add_child(game)
 	await get_tree().process_frame
 	game.debug = true
 	print("=== school=%d ===" % school)
 	game.start_run(String(DB.SCHOOLS[school]["id"]))
+	if dispatch > 0:
+		# 用額外派遣點把預算調成指定值（開局第一顆球也要套用）
+		game.place_extra = dispatch - DB.dispatch_of(String(DB.SCHOOLS[school]["id"]))
+		game.place_left = game.place_cap()
+	print("DISPATCH %d" % game.place_cap())
 	_run()
 
 
@@ -41,8 +49,12 @@ func _run() -> void:
 		match game.state:
 			"build":
 				game.auto_build()
-				print("  ball %d/5  parts=%d  hand=%d" % [game.ball_index + 1,
-					game.board.part_count(), game.hand.size()])
+				var placed := 0
+				for h in game.hand:
+					if bool(h["placed"]):
+						placed += 1
+				print("  ball %d/5  parts=%d  hand=%d  placed=%d  dp_left=%d/%d" % [game.ball_index + 1,
+					game.board.part_count(), game.hand.size(), placed, game.place_left, game.place_cap()])
 				game.fire()
 			"shop":
 				print("CLEAR level=%d score=%d target=%d coins=%d  balls=%s" % [game.level,
