@@ -784,6 +784,7 @@ func _peck(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 # 接住再丟（catch）：袋鼠、猴子、螃蟹……
 #   hold   停留秒數    throw  丟出速度    spread 方向隨機偏移（度）
 #   aim    facing（依旋轉角＋face_deg）｜up（往上）｜side（左右擇一）｜random（隨機，不往正下方丟）
+#          nearest（v4.64：丟向最近一隻 aim_region 區域的實體夥伴，含拋物線補償；沒有就往正下方丟）
 #   throw_combo 丟出時這顆球的連擊加成
 # 球被凍結、手動擺到動物身上（跟軌道導引同一招），時間到再解凍、給丟出速度。
 # =====================================================================
@@ -952,10 +953,39 @@ func catch_dir(p: Dictionary, d: Dictionary) -> Vector2:
 		"random":
 			# 隨機方向，但不往正下方 60° 範圍丟（直接丟進洞口太無聊）
 			base = base.rotated(randf_range(deg_to_rad(-150.0), deg_to_rad(150.0)))
+		"nearest":
+			base = _aim_nearest(p, d)
 	var spread := float(d.get("spread", 0.0))
 	if spread > 0.0:
 		base = base.rotated(deg_to_rad(randf_range(-spread, spread)))
 	return base.normalized()
+
+
+# 丟向最近的同區域夥伴（只算會碰撞的中層動物，不算鐵樁、園方設施、自己）。
+# 直線瞄準會因重力掉到目標下方，所以把瞄準點往上抬 ½·g·t²（t＝距離／丟出速度）。
+func _aim_nearest(p: Dictionary, d: Dictionary) -> Vector2:
+	var region := String(d.get("aim_region", d.get("region", "land")))
+	var ctr: Vector2 = board.raw_center_of(p)
+	var best := Vector2.ZERO
+	var best_d := INF
+	for q in board.parts:
+		if q == p or not board.alive(q) or bool(q.get("seed", false)) or int(q["layer"]) != DB.L_MID:
+			continue
+		var qd: Dictionary = DB.def(String(q["id"]))
+		if bool(qd.get("wild", false)) or String(qd.get("region", "")) != region:
+			continue
+		var qc: Vector2 = board.raw_center_of(q)
+		var dist := ctr.distance_to(qc)
+		if dist < best_d:
+			best_d = dist
+			best = qc
+	if best_d == INF:
+		return Vector2.DOWN
+	var spd := float(d.get("throw", 650.0)) * IMPULSE_SCALE
+	var t := best_d / maxf(1.0, spd)
+	var g := float(ProjectSettings.get_setting("physics/2d/default_gravity", 980.0)) * G.BALL_GRAVITY
+	var aim := best - Vector2(0.0, 0.5 * g * t * t)
+	return (aim - ctr).normalized()
 
 
 # 零件中心沿 dir 到本體邊緣的距離：圓形用半徑，其他形狀用佔格框

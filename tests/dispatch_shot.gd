@@ -26,7 +26,7 @@ func _ready() -> void:
 	game.hand.clear()
 	game.deck.draw_pile.clear()
 	game.deck.discard_pile.clear()
-	for id in ["hedgehog", "armadillo", "armadillo", "armadillo", "urchin", "rhino", "sparrow", "elephant"]:
+	for id in ["hedgehog", "hedgehog", "armadillo", "armadillo", "urchin", "rhino", "sparrow", "elephant"]:
 		game.deck.draw_pile.append(id)
 	game._begin_ball()
 	game.intro_t = 0.0

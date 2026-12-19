@@ -206,11 +206,11 @@ const PARTS := {
 	"monkey": {
 		"name": "猴子", "tag": "猴", "cat": CAT_RELAY, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
 		"r": 36.0, "bounce": 0.54, "pts": 15, "combo": 2, "eff": "catch", "p": 1.0,
-		"aim": "random", "hold": 0.25, "throw": 650.0, "spread": 0.0, "throw_word": "丟！",
+		"aim": "nearest", "aim_region": "land", "hold": 0.25, "throw": 650.0, "spread": 0.0, "throw_word": "丟！",
 		"rarity": "epic", "cost": 260, "dp": 2,
 		"color": Color("#a8703f"),
 		"look": {"eyes": "dot", "ears": "round", "tail": "curl"},
-		"desc": "調皮的猴子：接住小豬玩 0.25 秒，再隨手亂丟出去（650，不往正下方丟）。+15 聲勢、接力 +2，路線看運氣。",
+		"desc": "調皮的猴子：接住小豬玩 0.25 秒，再丟向最近的一隻陸地夥伴（650）；附近沒有陸地夥伴就往下丟。+15 聲勢、接力 +2。",
 		"lore": "偷過園長的鑰匙，雖然後來被沒收了",
 	},
 	"hamster": {
@@ -478,11 +478,11 @@ static func is_hazard(id: String) -> bool:
 const SCHOOLS := [
 	{
 		"id": "nail", "name": "群獸流", "tag": "密度", "dispatch_start": 2, "dispatch_gain": 2, "dispatch": 5,
-		"desc": "開局是麻雀、刺蝟、海膽各 1 隻＋3 隻犰狳＋犀牛＋大象：小動物鋪密度，大象把小豬甩回去多撞幾輪。",
+		"desc": "開局是麻雀、海膽各 1 隻＋刺蝟、犰狳各 2 隻＋犀牛＋大象：小動物鋪密度，大象把小豬甩回去多撞幾輪。",
 		"color": Color("#dbe7f5"),
 		"deck": [
-			"sparrow", "hedgehog", "urchin",
-			"armadillo", "armadillo", "armadillo",
+			"sparrow", "hedgehog", "hedgehog", "urchin",
+			"armadillo", "armadillo",
 			"rhino", "elephant",
 		],
 	},

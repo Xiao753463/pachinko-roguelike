@@ -52,6 +52,7 @@ const COIN_BIG := 25
 const COIN_BIG_RATE := 0.22
 const SHOP_SLOTS := 6
 const SHOP_REROLL_COST := 20
+const SHOP_PART_PRICE_MUL := 0.5   # v4.64：夥伴一次 1 張，價錢 cost×0.5（舊：2 張 cost×0.8）
 # 送走夥伴（v4.52）：付手續費請阿撿把夥伴送回原本園區，永久移出牌組；同一次進店越送越貴
 const SELL_BASE := 20          # 本次進店第 1 張的手續費
 const SELL_STEP := 20          # 每多送 1 張加價（線性：20、40、60…）
@@ -1138,8 +1139,8 @@ func _ball_price(id: String) -> int:
 # 價格直接用零件表裡的 cost（40～320），取 5 的倍數讓數字好讀
 func _part_price(id: String) -> int:
 	var d: Dictionary = DB.def(id)
-	# 用零件表 cost 打 8 折、取整數（40 → 32、320 → 256）
-	return maxi(8, int(round(float(d.get("cost", 100)) * 0.8)))
+	# v4.64：一次只買 1 張，價錢改成零件表 cost 的 SHOP_PART_PRICE_MUL（原本 2 張打 8 折）
+	return maxi(8, int(round(float(d.get("cost", 100)) * SHOP_PART_PRICE_MUL)))
 
 
 func _buy_shop(i: int) -> void:
@@ -1170,8 +1171,8 @@ func _buy_shop(i: int) -> void:
 		_add_fx(Vector2(360, 300), Vector2.ZERO, 0.6, COMIC.SKY, 44.0, "ring")
 		queue_redraw()
 		return
-	deck.add([id, id])
-	shop_note = "%s加入陣線　牌庫 +2 張" % String(DB.def(id)["name"])
+	deck.add([id])
+	shop_note = "%s加入陣線　牌庫 +1 張" % String(DB.def(id)["name"])
 	_racc_say(RACC_RARE if String(DB.def(id).get("rarity", "common")) != "common" else RACC_BUY)
 	shop_note_t = 2.0
 	message = shop_note
@@ -4990,7 +4991,7 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		if sell_open:
 			COMIC.ctext(ci, font, 360, 1016, "點夥伴送回老家　每多送 1 張手續費 +%d　ESC 收起" % SELL_STEP, 12, C_WHITE, 1.6)
 		else:
-			COMIC.ctext(ci, font, 360, 1016, "夥伴：牌庫 +2 張　特訓小豬：每關最多 3 種　ESC 離開", 12, C_WHITE, 1.6)
+			COMIC.ctext(ci, font, 360, 1016, "夥伴：牌庫 +1 張　特訓小豬：每關最多 3 種　ESC 離開", 12, C_WHITE, 1.6)
 	COMIC.ctext(ci, font, 360, 1156, "代幣只能在機台搶：小豬滾過代幣就自動入袋", 12, Color(1, 1, 1, 0.65), 1.4)
 
 

@@ -35,7 +35,7 @@ func _ready() -> void:
 		and int(buds[1][0]) >= int(buds[2][0]) and int(buds[0][1]) == DB.dispatch_start_of("nail")
 		and int(buds[1][1]) == DB.dispatch_start_of("split") and int(buds[2][1]) == DB.dispatch_start_of("mult"))
 
-	# 群獸流：固定手牌 大象 麻雀 犀牛 海膽，牌庫留 刺蝟 + 犰狳×3
+	# 群獸流：固定手牌 大象 麻雀 犀牛 海膽，牌庫留 刺蝟×2 + 犰狳×2
 	# v4.63：點數改讀資料（大象 3→4），預算＝大象＋麻雀＋1，擺完兩隻剩 1 點
 	game.start_run("nail")
 	await get_tree().process_frame
@@ -43,7 +43,7 @@ func _ready() -> void:
 	game.hand.clear()
 	game.deck.draw_pile.clear()
 	game.deck.discard_pile.clear()
-	for id in ["hedgehog", "armadillo", "armadillo", "armadillo", "urchin", "rhino", "sparrow", "elephant"]:
+	for id in ["hedgehog", "hedgehog", "armadillo", "armadillo", "urchin", "rhino", "sparrow", "elephant"]:
 		game.deck.draw_pile.append(id)
 	game._begin_ball()
 	var cap: int = DB.dp("elephant") + DB.dp("sparrow") + DB.dp("urchin")

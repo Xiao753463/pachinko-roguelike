@@ -26,9 +26,10 @@ func _ready() -> void:
 	var n0: int = game._deck_size()
 	_check("START deck=%d" % n0, n0 == 8)
 	var prices: Array = []
+	# v4.64：群獸流開場犰狳 2 隻，第 3 張賣刺蝟
 	for k in 3:
 		prices.append(game._sell_price())
-		_check("SELL%d" % (k + 1), game._sell_card("armadillo"))
+		_check("SELL%d" % (k + 1), game._sell_card("armadillo" if k < 2 else "hedgehog"))
 	print("  prices=%s coins=%d deck=%d" % [str(prices), game.coin_total, game._deck_size()])
 	_check("PRICE 20/40/60", prices == [20, 40, 60] and game.coin_total == 500 - 120)
 	_check("DECK -3", game._deck_size() == n0 - 3 and _all_count("armadillo") == 0)

@@ -142,7 +142,7 @@ func _ready() -> void:
 	_check("catch_side", side_ok, "")
 
 	# ---- 方向函式 ----
-	var md: Dictionary = DB.def("monkey")
+	var md: Dictionary = {"aim": "random"}   # v4.64：猴子改 nearest，random 用假資料測
 	var down_bad := 0
 	for k in 400:
 		var dv: Vector2 = bm.catch_dir(mp, md)
@@ -152,6 +152,27 @@ func _ready() -> void:
 	var fd := {"aim": "facing", "face_deg": 0.0}
 	var fdir: Vector2 = bm.catch_dir({"rot": 90}, fd)
 	_check("catch_facing", fdir.distance_to(Vector2.RIGHT) < 0.01, "dir=%s" % fdir)
+
+	# ---- v4.64 猴子 nearest：丟向最近的陸地夥伴；沒有就往下丟 ----
+	board.reset()
+	var land2: Vector2i = DB.region_rows_of("land")
+	var mk: int = board.place("monkey", 12, land2.x + 6, 0)
+	var mkp: Dictionary = board.parts[mk]
+	var mdd: Dictionary = DB.def("monkey")
+	board.place_seed("stone", 4, land2.x + 6)   # 鐵樁不算
+	var mdn: Vector2 = bm.catch_dir(mkp, mdd)
+	_check("monkey_none_down", mdn.distance_to(Vector2.DOWN) < 0.01, "dir=%s" % mdn)
+	var far_i: int = board.place("hedgehog", 24, land2.x + 6, 0)
+	var near_i: int = board.place("armadillo", 4, land2.x + 12, 0)
+	var mc: Vector2 = board.raw_center_of(mkp)
+	var want: Vector2 = (board.raw_center_of(board.parts[near_i]) - mc).normalized()
+	var got: Vector2 = bm.catch_dir(mkp, mdd)
+	var nd := mc.distance_to(board.raw_center_of(board.parts[near_i]))
+	var fdd := mc.distance_to(board.raw_center_of(board.parts[far_i]))
+	_check("monkey_nearest", nd < fdd and absf(got.angle_to(want)) < deg_to_rad(25.0) and got.y < want.y + 0.001,
+		"got=%s want=%s near=%.0f far=%.0f" % [got, want, nd, fdd])
+	board.place("eagle", 10, DB.region_rows_of("sky").x + 1, 0)   # 天空的不算
+	_check("monkey_land_only", bm.catch_dir(mkp, mdd).distance_to(got) < 0.01)
 
 	# ---- v4.48 老鷹（光環接住）與河馬（含住吐出連擊 +3）----
 	board.reset()
