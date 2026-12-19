@@ -1053,3 +1053,7 @@ python tests/make_font.py
   - 王者流：兩次都過 4 關（1046～1230／957～1522／890／974），第 5 關 761／935 OVER。
 - 截圖（`tests/hazard_shot.tscn`）：`shots/v4_59_showcase.png`（6 種設施和動物並排）、`v4_59_board_l9.png`（第 9 關：5 個設施＋2 格封條＋6 項手段）、
   `v4_59_intro_l5.png`／`v4_59_intro_l7.png`／`v4_59_intro_l6.png`（開場卡新設施，第 6 關是魔王卡）、`v4_59_tip_fence.png`／`v4_59_tip_camera.png`／`v4_59_tip_fan.png`／`v4_59_tip_seal.png`。字型已重產。
+
+## v4.60 犰狳反彈微調
+
+- 犰狳 `bounce` 0.62 → **0.75**（v4.58 砍太多，撞到幾乎不彈）。聲勢維持 6。
