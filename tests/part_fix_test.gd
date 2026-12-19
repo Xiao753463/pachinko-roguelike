@@ -34,7 +34,7 @@ func _ready() -> void:
 	var board = game.board
 
 	# ---- 機械零件膠囊方向與長度 ----
-	for id in ["hummingbird", "monkey"]:
+	for id in ["hummingbird", "hamster"]:  # v4.45 猴子改成接住再丟（徽章），換倉鼠測轉盤
 		for rot in [0, 45, 90, 180]:
 			board.reset()
 			var idx: int = board.place(id, 6, 10, rot)

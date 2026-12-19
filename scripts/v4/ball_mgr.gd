@@ -12,6 +12,7 @@ const DB = preload("res://scripts/v4/part_db.gd")
 const G = preload("res://scripts/v4/geom.gd")
 const SC = preload("res://scripts/v4/score_mgr.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
+const PG = preload("res://scripts/v4/part_geom.gd")
 
 const MAX_BALLS := 6
 const MAX_R := 17.0
@@ -27,6 +28,9 @@ const LAND_PER_HIT := 0.06
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
 const BALL_MASS := 0.8
+# 接住再丟（catch）：每顆球最多被接 CATCH_MAX 次；被接住時球凍結、壽命暫停、卡球救援忽略
+const CATCH_MAX := 6
+const CATCH_SNAP := 0.08   # 從碰撞點移到動物手上／嘴裡的時間
 
 var host: Node2D = null
 var board = null
@@ -91,6 +95,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("trail", [])
 	ball.set_meta("path", [])
 	ball.set_meta("settled", false)
+	ball.set_meta("catches", 0)
 	ball.linear_velocity = vel
 	# 固定發射：首球不給隨機自旋，確保每次發射軌跡一致（可重現）
 	ball.angular_velocity = 0.0 if splits == 0 else randf_range(-3.5, 3.5)
@@ -148,6 +153,12 @@ func _physics_process(delta: float) -> void:
 		var b = balls[i]
 		if not is_instance_valid(b):
 			balls.remove_at(i)
+			i -= 1
+			continue
+		if b.has_meta("hold"):
+			# 被動物接住：壽命暫停、不做卡球救援與落地判定，時間到再丟出去
+			_advance_hold(b, delta)
+			queue_redraw()
 			i -= 1
 			continue
 		if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
@@ -393,41 +404,145 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		return
 	used[idx] = true
 	ball.set_meta("used", used)
-	if String(d["eff"]) == "mult":
+	_part_effect(ball, p, d, idx)
+
+
+# =====================================================================
+# 零件效果（同一隻動物對同一顆球只觸發一次），依資料的 eff 分派，不看動物 id。
+#   p＝提供位置／旋轉的盤面零件，d＝提供效果參數的資料
+# =====================================================================
+func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
+	var eff := String(d["eff"])
+	if eff == "mult":
 		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.4)))
 		if host.has_method("on_ball_mult"):
 			host.on_ball_mult(ball, score.ball_mult)
-	elif String(d["eff"]) == "split":
+	elif eff == "split":
 		if randf() < float(d["p"]) and int(ball.get_meta("splits")) < 2:
 			# 物理回呼中不能直接新增節點，延後到下一幀
 			call_deferred("_split_late", ball)
-	elif String(d["eff"]) == "kick" or String(d["eff"]) == "swing" or String(d["eff"]) == "wheel":
+	elif eff == "kick" or eff == "swing" or eff == "wheel":
 		# 主動彈射／機械裝置：沿撞擊方向再給一股衝量，把球彈離原位
 		var dir: Vector2 = (ball.position - board.center_of(p))
 		if dir.length() < 4.0:
 			dir = Vector2(0.0, -1.0)
 		dir = dir.normalized()
-		if String(d["eff"]) == "swing":
+		if eff == "swing":
 			var tan := Vector2(-dir.y, dir.x)
 			ball.linear_velocity += tan * 260.0 + dir * 120.0
-		elif String(d["eff"]) == "wheel":
+		elif eff == "wheel":
 			var tan2 := Vector2(-dir.y, dir.x)
 			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
 			ball.linear_velocity += tan2 * 220.0 * sgn + dir * 90.0
 		else:
 			ball.linear_velocity += dir * float(d.get("kick", 400.0))
-	elif String(d["eff"]) == "leap":
+	elif eff == "leap":
 		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
 		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
 		ball.linear_velocity = Vector2(side * 160.0 + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)))
 		if host.has_method("on_leap"):
 			host.on_leap(ball, board.center_of(p))
-	elif String(d["eff"]) == "portal":
+	elif eff == "portal":
 		call_deferred("_portal_late", ball, idx)
-	elif String(d["eff"]) == "rotor":
+	elif eff == "rotor":
 		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
 		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
 		ball.linear_velocity += tangent * 210.0 * spin
+	elif eff == "catch":
+		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
+		if int(ball.get_meta("catches")) < CATCH_MAX:
+			call_deferred("_catch_late", ball, idx, d)
+
+
+# =====================================================================
+# 接住再丟（catch）：袋鼠、猴子、螃蟹……
+#   hold   停留秒數    throw  丟出速度    spread 方向隨機偏移（度）
+#   aim    facing（依旋轉角＋face_deg）｜up（往上）｜side（左右擇一）｜random（隨機，不往正下方丟）
+#   throw_combo 丟出時這顆球的連擊加成
+# 球被凍結、手動擺到動物身上（跟軌道導引同一招），時間到再解凍、給丟出速度。
+# =====================================================================
+func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")) or ball.has_meta("hold"):
+		return
+	if ball.has_meta("gpath") and (ball.get_meta("gpath") as Array).size() > 0:
+		return
+	if idx < 0 or idx >= board.parts.size():
+		return
+	var p: Dictionary = board.parts[idx]
+	if not board.alive(p):
+		return
+	var n := int(ball.get_meta("catches"))
+	if n >= CATCH_MAX:
+		return
+	ball.set_meta("catches", n + 1)
+	var dir := catch_dir(p, d)
+	var ctr: Vector2 = board.raw_center_of(p)
+	var spot: Vector2 = ctr + dir * (part_extent(p, dir) + float(ball.get_meta("br")) + 3.0)
+	ball.freeze = true
+	ball.linear_velocity = Vector2.ZERO
+	ball.angular_velocity = 0.0
+	ball.set_meta("hold", {
+		"t": 0.0, "dur": float(d.get("hold", 0.25)), "from": ball.position, "to": spot,
+		"vel": dir * float(d.get("throw", 650.0)), "combo": int(d.get("throw_combo", 0)),
+		"pi": idx, "word": String(d.get("throw_word", "丟！")),
+	})
+	if host.has_method("on_catch"):
+		host.on_catch(ball, p, d)
+
+
+func _advance_hold(b: RigidBody2D, delta: float) -> void:
+	var h: Dictionary = b.get_meta("hold")
+	var t := float(h["t"]) + delta
+	h["t"] = t
+	b.position = (h["from"] as Vector2).lerp(h["to"], clampf(t / CATCH_SNAP, 0.0, 1.0))
+	if t < float(h["dur"]):
+		return
+	b.remove_meta("hold")
+	b.position = h["to"]
+	b.freeze = false
+	b.linear_velocity = h["vel"]
+	b.set_meta("idle", 0.0)
+	var cmb := int(h["combo"])
+	if cmb > 0:
+		score.add_combo(cmb)
+	if host.has_method("on_throw"):
+		host.on_throw(b, h)
+
+
+# 被接住的球（給繪圖與測試用）
+func is_held(b) -> bool:
+	return is_instance_valid(b) and b.has_meta("hold")
+
+
+# 丟出方向（單位向量）
+func catch_dir(p: Dictionary, d: Dictionary) -> Vector2:
+	var base := Vector2(0.0, -1.0)
+	match String(d.get("aim", "up")):
+		"facing":
+			base = Vector2(0.0, -1.0).rotated(deg_to_rad(float(int(p.get("rot", 0))) + float(d.get("face_deg", 0.0))))
+		"side":
+			base = Vector2(1.0 if randf() < 0.5 else -1.0, -0.45).normalized()
+		"random":
+			# 隨機方向，但不往正下方 60° 範圍丟（直接丟進洞口太無聊）
+			base = base.rotated(randf_range(deg_to_rad(-150.0), deg_to_rad(150.0)))
+	var spread := float(d.get("spread", 0.0))
+	if spread > 0.0:
+		base = base.rotated(deg_to_rad(randf_range(-spread, spread)))
+	return base.normalized()
+
+
+# 零件中心沿 dir 到本體邊緣的距離：圓形用半徑，其他形狀用佔格框
+func part_extent(p: Dictionary, dir: Vector2) -> float:
+	var d: Dictionary = DB.def(String(p["id"]))
+	var fw := int(p["cw"])
+	var fh := int(p["ch"])
+	if String(d["shape"]) in ["circle", "badge"]:
+		return PG.radius_of(d, fw, fh)
+	var hx := float(fw) * G.CELL * 0.5
+	var hy := float(fh) * G.CELL * 0.5
+	var tx := hx / absf(dir.x) if absf(dir.x) > 0.001 else INF
+	var ty := hy / absf(dir.y) if absf(dir.y) > 0.001 else INF
+	return minf(tx, ty)
 
 
 # 幸運珠：luck_p 機率觸發，依 luck_w 權重抽「加分／加連擊／倍率」其中之一
@@ -523,6 +638,8 @@ func live_spider() -> RigidBody2D:
 			continue
 		# 還在軌道導引階段（球是凍住的）不算，避免白白浪費一次射絲
 		if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
+			continue
+		if b.has_meta("hold"):
 			continue
 		return b
 	return null
@@ -632,6 +749,7 @@ func _draw() -> void:
 	var tier := combo_tier()
 	var col := trail_color(tier)
 	var now := Time.get_ticks_msec() / 1000.0
+	_draw_held()
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
@@ -657,6 +775,26 @@ func _draw() -> void:
 				Color(col.r, col.g, col.b, 0.10 + 0.12 * pulse))
 			draw_arc(b.position, rr * (1.15 + 0.2 * pulse), 0.0, TAU, 20,
 				Color(col.r, col.g, col.b, 0.45 + 0.3 * pulse), 2.0)
+
+
+# 被接住的小豬：墨色粗圈＋黃色倒數弧（剩越少弧越短），看得出「被抓著、快要丟出去」
+func _draw_held() -> void:
+	for b in balls:
+		if not is_held(b):
+			continue
+		var h: Dictionary = b.get_meta("hold")
+		var rr := float(b.get_meta("br")) + 7.0
+		var left := 1.0 - clampf(float(h["t"]) / maxf(0.01, float(h["dur"])), 0.0, 1.0)
+		draw_arc(b.position, rr, 0.0, TAU, 28, Color("#17142b"), 6.0)
+		draw_arc(b.position, rr, -PI * 0.5, -PI * 0.5 + TAU * left, 28, Color("#ffd23f"), 3.5)
+		# 丟出方向的小箭頭
+		var v: Vector2 = h["vel"]
+		if v.length() > 1.0:
+			var dv := v.normalized()
+			var tip: Vector2 = b.position + dv * (rr + 14.0)
+			var nv := Vector2(-dv.y, dv.x)
+			draw_colored_polygon(PackedVector2Array([tip, tip - dv * 11.0 + nv * 7.0, tip - dv * 11.0 - nv * 7.0]),
+				Color("#17142b"))
 
 
 func _process(_delta: float) -> void:

@@ -1317,6 +1317,23 @@ func on_leap(ball: RigidBody2D, ctr: Vector2) -> void:
 	_add_shake(SHAKE_HIT * 0.6)
 
 
+# 動物接住小豬（ball_mgr 的 catch）：浮字＋圈
+func on_catch(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
+	var ctr: Vector2 = board.center_of(p)
+	_add_float(ctr + Vector2(0, -28), "接住！", (d["color"] as Color).lightened(0.3), 14)
+	_add_fx(ball.position, Vector2.ZERO, 0.3, COMIC.CREAM, 22.0, "ring")
+
+
+# 丟出去：速度線＋動物各自的喊聲（資料的 throw_word）
+func on_throw(ball: RigidBody2D, h: Dictionary) -> void:
+	var v: Vector2 = h["vel"]
+	_add_sfx(ball.position + Vector2(0, -G.BALL_R * 1.6), String(h.get("word", "丟！")), COMIC.YEL, 22)
+	_add_fx(ball.position, -v * 0.12, 0.22, COMIC.CREAM, 46.0, "speed")
+	if int(h.get("combo", 0)) > 0:
+		_add_float(ball.position + Vector2(0, -20), "連擊 +%d" % int(h["combo"]), Color("#ff8fb1"), 13)
+	_add_shake(SHAKE_HIT * 0.5)
+
+
 func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
 	_add_fx(ctr, Vector2.ZERO, 0.20, Color("#dfe7f5"), 11.0, "pop")
 	for i in 2:
@@ -2408,6 +2425,10 @@ func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 		for k in 4:
 			var q := a.lerp(b, (float(k) + 0.5) / 4.0)
 			draw_arc(q, radius * 0.72, -PI * 0.62, PI * 0.62, 12, COMIC.INK, 3.0)
+	if bool(look.get("pouch", false)):
+		# 育兒袋（袋鼠）：桿身中段一個深色袋口
+		draw_arc(Vector2.ZERO, radius * 0.95, PI * 0.12, PI * 0.88, 12, COMIC.INK, 3.5)
+		draw_arc(Vector2.ZERO, radius * 0.95, PI * 0.12, PI * 0.88, 12, c.darkened(0.35), 1.5)
 	if String(look.get("shell", "")) == "hex":
 		# 龜殼：桿身一排六角甲片
 		for k in 3:
@@ -2479,6 +2500,8 @@ func _badge_label(d: Dictionary) -> String:
 			return "傳送"
 		"leap":
 			return "躍起"
+		"catch":
+			return "接住再丟"
 	if int(d.get("combo", 1)) >= 3:
 		return "+%d 連擊" % int(d["combo"])
 	return "+%d 分" % int(d["pts"])
@@ -3040,6 +3063,8 @@ func _draw_hand(font: Font) -> void:
 			sub = String(d["tag"])
 		elif String(d["eff"]) == "kick":
 			sub = "彈" + String(d["tag"])
+		elif String(d["eff"]) == "catch":
+			sub = "接+%d" % int(d["pts"])
 		# 一行式卡片標籤：零件名＋效果，避免兩行擠在一起
 		var nm := String(d["name"])
 		var fs := 11
@@ -3213,6 +3238,8 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("傳送到另一隻")
 		"leap":
 			parts.append("把球往上拋")
+		"catch":
+			parts.append(_catch_summary(d))
 		"swing":
 			parts.append("擺動掃球")
 		"wheel":
@@ -3235,6 +3262,24 @@ func _effect_summary(d: Dictionary) -> String:
 			if float(d.get("bounce", 0.0)) > 0.0:
 				parts.append("反彈 %.2f" % float(d["bounce"]))
 	return "・".join(parts) if parts.size() > 0 else "無效果"
+
+
+# 接住再丟的摘要：停留秒數＋丟的方向＋速度
+func _catch_summary(d: Dictionary) -> String:
+	var aim := ""
+	match String(d.get("aim", "up")):
+		"up":
+			aim = "往上丟"
+		"side":
+			aim = "往左右丟"
+		"random":
+			aim = "亂丟"
+		_:
+			aim = "朝面向丟"
+	var s := "接住 %.2f 秒→%s %d" % [float(d.get("hold", 0.25)), aim, int(d.get("throw", 650.0))]
+	if int(d.get("throw_combo", 0)) > 0:
+		s += "・丟出連擊 +%d" % int(d["throw_combo"])
+	return s
 
 
 func _count_lines(font: Font, text: String, width: float, size: int) -> int:
