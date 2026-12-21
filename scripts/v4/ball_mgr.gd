@@ -15,11 +15,13 @@ const BDB = preload("res://scripts/v4/ball_db.gd")
 
 const MAX_BALLS := 6
 const MAX_R := 17.0
-const LIFE := 10.0
+# 卡球處理（v4.37）：推 2 次還不動 → 倒數 5 秒 → 0 分結算消失
+# 只要還在彈（速度 > IDLE_SPEED）就沒有時間上限
 const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
-const MAX_NUDGE := 4
+const MAX_NUDGE := 2
+const STOP_WAIT := 5.0
 const HIT_COOLDOWN_MS := 110
 
 var host: Node2D = null
@@ -84,6 +86,8 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("field_used", {})
 	ball.set_meta("life", 0.0)
 	ball.set_meta("idle", 0.0)
+	ball.set_meta("stuck", 0.0)
+	ball.set_meta("stuck_msg", false)
 	ball.set_meta("nudge", 0)
 	ball.set_meta("last_hit", {})
 	ball.set_meta("trail", [])
@@ -173,24 +177,34 @@ func _physics_process(delta: float) -> void:
 			balls.remove_at(i)
 			i -= 1
 			continue
-		elif t > LIFE or b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
+		elif b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
 				or b.position.y > G.VIEW_H + 40.0:
 			_settle(b, "出界")
 		elif b.linear_velocity.length() < IDLE_SPEED:
 			var idle := float(b.get_meta("idle")) + delta
 			b.set_meta("idle", idle)
-			if idle > IDLE_LIMIT:
+			if int(b.get_meta("nudge")) >= MAX_NUDGE:
+				# 推滿兩次還是不動：累積 5 秒就 0 分結算，不再推
+				var st := float(b.get_meta("stuck")) + delta
+				b.set_meta("stuck", st)
+				if not bool(b.get_meta("stuck_msg")):
+					b.set_meta("stuck_msg", true)
+					if host.has_method("on_ball_stuck"):
+						host.on_ball_stuck(b, STOP_WAIT)
+				if st >= STOP_WAIT:
+					_settle(b, "卡住", true)
+				else:
+					b.set_meta("idle", 0.0)
+			elif idle > IDLE_LIMIT:
 				b.set_meta("idle", 0.0)
 				var n := int(b.get_meta("nudge")) + 1
 				b.set_meta("nudge", n)
-				if n > MAX_NUDGE:
-					_settle(b, "停止")
-				else:
-					b.linear_velocity += Vector2(randf_range(-210, 210), -230.0)
-					if host.has_method("on_ball_nudge"):
-						host.on_ball_nudge(b)
+				b.linear_velocity += Vector2(randf_range(-210, 210), -230.0)
+				if host.has_method("on_ball_nudge"):
+					host.on_ball_nudge(b)
 		else:
 			b.set_meta("idle", 0.0)
+			b.set_meta("stuck", 0.0)
 		i -= 1
 	queue_redraw()
 
@@ -566,7 +580,7 @@ func web_pull(target: Vector2) -> bool:
 # =====================================================================
 # 結算
 # =====================================================================
-func _settle(ball: RigidBody2D, _reason: String) -> void:
+func _settle(ball: RigidBody2D, _reason: String, zero_score := false) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
 	ball.set_meta("settled", true)
@@ -589,14 +603,21 @@ func _settle(ball: RigidBody2D, _reason: String) -> void:
 	var peff := ""
 	if not pocket.is_empty():
 		peff = String(DB.def(String(pocket["id"]))["eff"])
-	if peff == "pocket_chain":
+	if zero_score:
+		# 卡住不動：整顆作廢——不計分、不算洞口、不觸發複製／連鎖，連擊也斷
+		total = 0.0
+		pocket = {}
+		pmul = 1.0
+		peff = ""
+		score.combo = 0
+	elif peff == "pocket_chain":
 		score.add_combo(6)
 	if peff == "pocket_copy" and int(ball.get_meta("splits")) < 2 and balls.size() < MAX_BALLS:
 		call_deferred("_copy_from_pocket", board.center_of(pocket), int(ball.get_meta("splits")) + 1,
 			(ball.get_meta("used") as Dictionary).duplicate())
 	if host != null and host.get("debug") == true:
-		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
-			[x, hits, raw, total, String(pocket.get("id", "none"))])
+		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s zero=%s" %
+			[x, hits, raw, total, String(pocket.get("id", "none")), str(zero_score)])
 	score.shot_total += total
 	balls.erase(ball)
 	if host.has_method("on_ball_path"):
@@ -664,6 +685,18 @@ func _draw() -> void:
 				Color(col.r, col.g, col.b, 0.10 + 0.12 * pulse))
 			draw_arc(b.position, rr * (1.15 + 0.2 * pulse), 0.0, TAU, 20,
 				Color(col.r, col.g, col.b, 0.45 + 0.3 * pulse), 2.0)
+	# 卡住倒數：球外一圈紅色收縮環（推滿 2 次後開始 5 秒倒數，歸零就 0 分消失）
+	for sb in balls:
+		if not is_instance_valid(sb):
+			continue
+		var st := float(sb.get_meta("stuck"))
+		if st <= 0.0:
+			continue
+		var k := clampf(st / STOP_WAIT, 0.0, 1.0)
+		var rr2 := float(sb.get_meta("br"))
+		draw_arc(sb.position, rr2 + 9.0, 0.0, TAU, 30, Color(1.0, 0.25, 0.22, 0.25), 1.5)
+		draw_arc(sb.position, rr2 + 9.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - k), 30,
+			Color(1.0, 0.32, 0.26, 0.95), 3.0)
 
 
 func _process(_delta: float) -> void:

@@ -1242,6 +1242,14 @@ func on_ball_nudge(ball: RigidBody2D) -> void:
 	_add_fx(ball.position, Vector2.ZERO, 0.3, C_MAGENTA, 16.0, "ring")
 
 
+# 推滿兩次球還是不動：開始 5 秒倒數，時間到這顆球 0 分作廢
+func on_ball_stuck(ball: RigidBody2D, wait: float) -> void:
+	_add_fx(ball.position, Vector2.ZERO, 0.5, C_MAGENTA, 20.0, "ring")
+	_add_float(ball.position + Vector2(0, -30.0), "卡住！%d 秒後 0 分" % int(wait), C_MAGENTA, 15)
+	message = "球卡住了——%d 秒內沒動就 0 分消失" % int(wait)
+	message_t = 2.0
+
+
 # =====================================================================
 # 特殊球種的表現：油膩珠滴油、刀珠削路障、蜘蛛絲
 # =====================================================================
@@ -1345,6 +1353,11 @@ func on_ball_returned() -> void:
 func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float) -> void:
 	var col := C_NEON
 	var label := "+%d" % int(total)
+	if total <= 0.0:
+		# 卡住作廢：0 分，不給洞口／倍率
+		col = C_MAGENTA
+		label = "卡住　0 分"
+		_add_fx(Vector2(pos.x, pos.y), Vector2.ZERO, 0.5, C_MAGENTA, 26.0, "ring")
 	if not pocket.is_empty():
 		var pd: Dictionary = DB.def(String(pocket["id"]))
 		col = pd["color"]
