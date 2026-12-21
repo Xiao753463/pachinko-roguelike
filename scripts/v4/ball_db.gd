@@ -31,8 +31,8 @@ const SPECIALS := [OIL, FAT, BLADE, SPIDER, HIVE, RUBBER, EMBER, MULT, COIN, FUS
 const TYPES := {
 	"basic": {
 		"name": "基本珠", "tag": "基", "color": Color("#d9e6f8"),
-		"r": 25.0, "mass": 0.8, "eff": "",
-		"desc": "標準彈珠。沒有特殊能力，但最穩定。",
+		"r": 24.0, "mass": 0.45, "mat_bounce": 1.0, "eff": "",
+		"desc": "標準彈珠。物理參數與彈簧珠相同（半徑 24、質量 0.45、彈性 1.0），但沒有額外的球種能力。",
 	},
 	"oil": {
 		"name": "油膩珠", "tag": "油", "color": Color("#ffd45e"),
