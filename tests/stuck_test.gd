@@ -8,6 +8,8 @@ extends Node
 #   busy_board          上下彈但撞到 5 隻不同動物 → 不算困住（正常的熱鬧球路）
 #   long_flight_ok      一路正常飛 20 秒（超過舊的 10 秒壽命）也不會被沒收
 #   too_early           觀察不滿 3 秒不判斷
+#   cue_*（v4.68）       卡球提示環：救援後亮起、STUCK_CUE 秒後消失、最後一次救援後常駐；推滿還卡住 → 0 分沒收
+#   有螢幕時另存 shots/v4_68_stuck_cue.png
 
 const G = preload("res://scripts/v4/geom.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
@@ -86,6 +88,38 @@ func _ready() -> void:
 	_check("long_flight_ok", not bool(r[1]))
 	r = _feed(func(t): return Vector2(300, 400), 2.5)
 	_check("too_early", not bool(r[1]))
+
+	# v4.68 卡球提示：救援後顯示提示環 STUCK_CUE 秒；最後一次救援後一直顯示；推滿還卡住 → 「停止」0 分沒收
+	var b := _ball()
+	_check("cue_off_before", not bm.stuck_cue_on(b))
+	b.set_meta("life", 3.0)
+	bm._nudge(b, 3.0, Vector2(0, -230), true)
+	_check("cue_on_after_nudge", bm.stuck_cue_on(b) and int(b.get_meta("nudge")) == 1)
+	b.set_meta("life", 3.0 + bm.STUCK_CUE + 0.1)
+	_check("cue_fades", not bm.stuck_cue_on(b))
+	for k in bm.MAX_NUDGE - 1:
+		bm._nudge(b, 6.0, Vector2(0, -230), true)
+	b.set_meta("life", 30.0)
+	_check("cue_stays_last", bm.stuck_cue_on(b) and int(b.get_meta("nudge")) == bm.MAX_NUDGE)
+	if DisplayServer.get_name() != "headless":
+		game.intro_t = 0.0
+		game.floaters.clear()
+		game.fx.clear()
+		b.position = Vector2(400, 600)
+		game.on_ball_nudge(b, bm.MAX_NUDGE, bm.MAX_NUDGE)
+		var b2 := _ball()
+		b2.position = Vector2(180, 420)
+		b2.set_meta("life", 3.0)
+		bm._nudge(b2, 3.0, Vector2.ZERO, false)
+		for f in 8:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("res://shots/v4_68_stuck_cue.png")
+		print("SHOT shots/v4_68_stuck_cue.png")
+		_kill(b2)
+	var miss0: int = game.miss_total
+	bm._nudge(b, 31.0, Vector2(0, -230), true)
+	_check("stuck_settles_zero", not bm.balls.has(b) and game.miss_total == miss0 + 1)
+	await get_tree().process_frame
 
 	print("RESULT %s" % ("OK (0 fail)" if fails == 0 else "FAIL (%d fail)" % fails))
 	get_tree().quit()

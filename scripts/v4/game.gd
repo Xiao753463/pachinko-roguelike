@@ -2318,8 +2318,16 @@ func on_field_trigger(ball: RigidBody2D, ctr: Vector2, d: Dictionary) -> void:
 		_add_float(ball.position, "+接力", Color("#ff8fb1"), 12)
 
 
-func on_ball_nudge(ball: RigidBody2D) -> void:
+# 卡球救援（v4.68 提示）：浮字寫第幾次救援；最後一次另外在 HUD 警告「再卡住就 0 分」
+func on_ball_nudge(ball: RigidBody2D, n: int = 1, max_n: int = 4) -> void:
 	_add_fx(ball.position, Vector2.ZERO, 0.3, C_MAGENTA, 16.0, "ring")
+	var at := ball.position + Vector2(0, -float(ball.get_meta("br", 17.0)) - 26.0)
+	if n >= max_n:
+		_add_float(at, "最後一次救援！", COMIC.RED, 15)
+		message = "小豬卡住了——再卡住一次就 0 分沒收"
+		message_t = 2.4
+	else:
+		_add_float(at, "卡住了！推一把 %d/%d" % [n, max_n], C_MAGENTA, 14)
 
 
 # =====================================================================
@@ -2572,6 +2580,11 @@ func on_ball_missed(pos: Vector2, reason: String) -> void:
 	if reason == balls.SETTLE_SEALED:
 		_add_float(at, "封條！沒進站  0", C_BOSS_RED, 17)
 		_add_fx(Vector2(pos.x, G.LAND_Y + 18.0), Vector2.ZERO, 0.45, C_BOSS_RED, 30.0, "ring")
+		return
+	if reason == balls.SETTLE_STUCK:
+		# v4.68：推滿救援還卡住，在小豬原地爆一圈、寫清楚是「卡住」被沒收
+		_add_float(at, "卡住沒收  0", COMIC.RED, 17)
+		_add_fx(pos, Vector2.ZERO, 0.5, COMIC.RED, 28.0, "ring")
 		return
 	_add_float(at, "沒進終點站  0", COMIC.RED, 17)
 

@@ -39,6 +39,9 @@ const LAND_PER_HIT := 0.06
 # 結算原因：只有落進底部終點站格子（SETTLE_LANDED）才計分（v4.50）
 const SETTLE_LANDED := "洞口"
 const SETTLE_SEALED := "封條"   # v4.59：落在封住的終點站格子，跟出界一樣 0 分
+const SETTLE_STUCK := "停止"    # 推滿 MAX_NUDGE 次還卡住：0 分沒收
+# 卡球提示（v4.68）：每次救援後在小豬外畫 STUCK_CUE 秒的格子環（剩幾格＝還能救幾次）；最後一次救援後一直顯示到結算
+const STUCK_CUE := 2.2
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
 const BALL_MASS := 0.8
@@ -241,34 +244,34 @@ func _physics_process(delta: float) -> void:
 			_settle(b, "出界")
 		elif _stuck_check(b, t):
 			# 真的被困住（原地打轉或同兩隻動物之間來回彈）：先推一把救援，推了 MAX_NUDGE 次還困住才判停
-			var n2 := int(b.get_meta("nudge")) + 1
-			b.set_meta("nudge", n2)
 			b.set_meta("trk", [])
 			b.set_meta("hitlog", [])
-			if n2 > MAX_NUDGE:
-				_settle(b, "停止")
-			else:
-				var side := -1.0 if randf() < 0.5 else 1.0
-				b.linear_velocity = Vector2(side * randf_range(220.0, 320.0), -260.0)
-				if host.has_method("on_ball_nudge"):
-					host.on_ball_nudge(b)
+			var side := -1.0 if randf() < 0.5 else 1.0
+			_nudge(b, t, Vector2(side * randf_range(220.0, 320.0), -260.0), true)
 		elif b.linear_velocity.length() < IDLE_SPEED:
 			var idle := float(b.get_meta("idle")) + delta
 			b.set_meta("idle", idle)
 			if idle > IDLE_LIMIT:
 				b.set_meta("idle", 0.0)
-				var n := int(b.get_meta("nudge")) + 1
-				b.set_meta("nudge", n)
-				if n > MAX_NUDGE:
-					_settle(b, "停止")
-				else:
-					b.linear_velocity += Vector2(randf_range(-210, 210), -230.0)
-					if host.has_method("on_ball_nudge"):
-						host.on_ball_nudge(b)
+				_nudge(b, t, Vector2(randf_range(-210, 210), -230.0), false)
 		else:
 			b.set_meta("idle", 0.0)
 		i -= 1
 	queue_redraw()
+
+
+# 卡球救援（v4.58 判定、v4.68 提示）：推一把並記下時間給卡球提示環用；推滿 MAX_NUDGE 次還卡住就判停（0 分）
+# replace＝true 直接改速度（困住），false 疊加在原速度上（靜止）
+func _nudge(b: RigidBody2D, t: float, v: Vector2, replace: bool) -> void:
+	var n := int(b.get_meta("nudge")) + 1
+	b.set_meta("nudge", n)
+	if n > MAX_NUDGE:
+		_settle(b, SETTLE_STUCK)
+		return
+	b.set_meta("nudge_t", t)
+	b.linear_velocity = v if replace else b.linear_velocity + v
+	if host.has_method("on_ball_nudge"):
+		host.on_ball_nudge(b, n, MAX_NUDGE)
 
 
 # 困住偵測（v4.58）：最近 STUCK_WINDOW 秒的軌跡夠小（原地打轉），或一直只撞同一兩隻動物、左右幾乎不動（彈跳迴圈）
@@ -1256,6 +1259,7 @@ func _draw() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	_draw_held()
 	_draw_thorns()
+	_draw_stuck_cue(now)
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
@@ -1300,6 +1304,37 @@ func _draw_thorns() -> void:
 			var ol := tri.duplicate()
 			ol.append(tri[0])
 			draw_polyline(ol, Color("#17142b"), 2.0)
+
+
+# 卡球提示環（v4.68）：墨色粗圈切成 MAX_NUDGE 格，還能救的格子塗洋紅、用掉的留暗色；
+# 最後一次救援後環會閃，提醒「再卡住就 0 分」
+func stuck_cue_on(b) -> bool:
+	if not is_instance_valid(b) or not b.has_meta("nudge_t") or is_held(b):
+		return false
+	var n := int(b.get_meta("nudge"))
+	return n >= MAX_NUDGE or float(b.get_meta("life")) - float(b.get_meta("nudge_t")) < STUCK_CUE
+
+
+func _draw_stuck_cue(now: float) -> void:
+	for b in balls:
+		if not stuck_cue_on(b):
+			continue
+		var n := int(b.get_meta("nudge"))
+		var left := MAX_NUDGE - n
+		var rr := float(b.get_meta("br")) + 8.0
+		var seg := TAU / float(MAX_NUDGE)
+		var gap := 0.22
+		var last := left <= 0
+		var blink := last and fmod(now, 0.5) < 0.25
+		draw_arc(b.position + Vector2(3, 3), rr, 0.0, TAU, 32, Color(0.09, 0.08, 0.17, 0.35), 7.0)
+		for k in MAX_NUDGE:
+			var a0 := -PI * 0.5 + seg * float(k) + gap * 0.5
+			var a1 := a0 + seg - gap
+			draw_arc(b.position, rr, a0, a1, 10, Color("#17142b"), 7.0)
+			var col := Color("#d81b70") if k < left else Color("#4a4560")
+			if last:
+				col = Color("#ff3b30") if blink else Color("#17142b")
+			draw_arc(b.position, rr, a0, a1, 10, col, 4.0)
 
 
 # 被接住的小豬：墨色粗圈＋黃色倒數弧（剩越少弧越短），看得出「被抓著、快要丟出去」
