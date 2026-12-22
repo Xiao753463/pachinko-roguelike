@@ -952,9 +952,15 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	ball.freeze = true
 	ball.linear_velocity = Vector2.ZERO
 	ball.angular_velocity = 0.0
+	# v4.76：帶 kick 的接住型動物（大象象鼻）沿用「衝撞」的加成：象腳印章的 ×(1+N) 與接力 +N
+	var spd := float(d.get("throw", 650.0))
+	var cmb := int(d.get("throw_combo", 0))
+	if d.has("kick"):
+		spd *= (1.0 + charge_mul)
+		cmb += charge_combo
 	ball.set_meta("hold", {
 		"t": 0.0, "dur": float(d.get("hold", 0.25)), "from": ball.position, "to": spot,
-		"vel": dir * float(d.get("throw", 650.0)) * IMPULSE_SCALE + keep, "combo": int(d.get("throw_combo", 0)),
+		"vel": dir * spd * IMPULSE_SCALE + keep, "combo": cmb,
 		"pi": idx, "word": String(d.get("throw_word", "丟！")),
 	})
 	if host.has_method("on_catch"):

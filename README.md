@@ -1396,3 +1396,17 @@ python tests/make_font.py
 - 驗證：`tests/hold_place_test` 擴充到 25 項（新增 13 項盤面 re-grab：抓起不轉、滾輪方向、
   第二次點擊才移動、Esc 放回原位）；`animal_region_test` 的 `tap_rotate` 改成
   「先 tap_grab、抓著時原地再點才轉 45°」；`move_test` 554/554、`stuck_test` 全綠。
+
+## v4.76 大象：象鼻吸球（吸住 → 朝象鼻方向噴出去）＋換成手繪貼圖
+
+- 行為：`eff` 從 `charge` 改成 `catch`（`aim: "facing"`、`hold: 0.22`、`throw: 900`）。
+  小豬撞上大象 → 被「吸」到象鼻口（0.08 秒內滑過去、凍結 0.22 秒）→ 沿象鼻方向以 900 噴出去。
+  佔格（3×2）、碰撞多邊形、`bounce 0.88`、`pts 10`、`combo 2` 全部沒動。
+  象腳印章（`charge_mul`／`charge_combo`）仍然吃得到：接住型動物只要資料帶 `kick` 就套同一組加成。
+- 美術：`art/elephant_idle.png`（待機，鼻子皺皺垂下）與 `art/elephant_fire.png`（噴射，鼻子筆直朝上），
+  兩張由使用者的 SVG 以同一套裁切映射（角色中心 x、腳底 y 對齊）輸出，所以換圖時不會跳位。
+  盤面用 `_draw_sprite_part()` 畫（跟著零件旋轉）、手牌／商店／圖鑑的 `_draw_icon()` 也用同一張貼圖。
+  噴射後 0.42 秒內顯示 fire 那張。
+- 驗證：新增 `tests/elephant_test.tscn`（佔格與碰撞參數不變、吸住凍結、rot 0 朝上噴、rot 90 朝右噴、兩張貼圖都載得到）；
+  `catch_test`、`animal_region_test`、`hold_place_test`、`stuck_test`、`part_fix_test`、`move_test` 554/554 全綠，
+  `sim5` 的 L2 694/770 仍是原本那個未解的平衡問題（與本次改動無關）。

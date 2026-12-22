@@ -2401,6 +2401,17 @@ func on_leap(ball: RigidBody2D, ctr: Vector2) -> void:
 # 動物接住小豬（ball_mgr 的 catch）：浮字＋圈
 func on_catch(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 	var ctr: Vector2 = board.center_of(p)
+	# v4.76 大象：吸球 → 換「噴射」那張圖，停半拍再沿象鼻方向噴出去
+	if String(p.get("id", "")) == "elephant":
+		p["fire_ms"] = Time.get_ticks_msec()
+		_relic_pulse_mod("charge_mul")
+		var dir: Vector2 = balls.face_vec(p, d)
+		_add_sfx(ctr + dir * 34.0, "吸！", COMIC.YEL, 24)
+		_add_fx(ball.position, (ctr - ball.position) * 0.55, 0.24, COMIC.CREAM, 30.0, "speed")
+		_add_fx(ctr + dir * 12.0, dir * 60.0, 0.3, Color("#bfe6ff"), 26.0, "ring")
+		_add_shake(SHAKE_HIT * 0.45)
+		queue_redraw()
+		return
 	if debug and String(d.get("eff", "")) == "carry":
 		print("DUCK_CARRY region=%s" % DB.region_at_row(int(p["cy"])))
 	_add_float(ctr + Vector2(0, -28), "接住！", (d["color"] as Color).lightened(0.3), 14)
@@ -3901,7 +3912,13 @@ func _draw_parts(font: Font) -> void:
 				HAZ.draw(self, board, p, d, t, font)
 				_part_flash(p)
 				continue
-			if shape != "field":
+			if ART.sprite_kind(d) != "":
+				# 貼圖型動物（v4.76 大象）：待機／噴射兩張手繪圖，碰撞形狀仍是原本的多邊形
+				_draw_sprite_part(p, d)
+				_part_flash(p)
+				_part_stack_chip(p, font)
+				continue
+			if shape != "field" and ART.sprite_kind(d) == "":
 				_part_frame(p, d, shape)
 			match shape:
 				"field":
@@ -3924,8 +3941,22 @@ func _draw_parts(font: Font) -> void:
 				_part_stack_chip(p, font)
 
 
+# 貼圖型動物（v4.76 大象）：影子＋手繪圖，圖跟著零件旋轉；噴射後 0.42 秒內換成「鼻子噴出去」那張
+func _draw_sprite_part(p: Dictionary, d: Dictionary) -> void:
+	var r: Rect2 = board.rect_of(p)
+	var ctr := r.get_center()
+	var w := r.size.x * 1.12
+	var firing := Time.get_ticks_msec() - int(p.get("fire_ms", -999999)) < 420
+	draw_circle(ctr + Vector2(w * 0.05, w * 0.06), w * 0.26, Color(0.05, 0.04, 0.08, 0.20))
+	draw_set_transform(ctr, deg_to_rad(float(int(p.get("rot", 0)))), Vector2.ONE)
+	ART.elephant(self, w, firing)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 # 有面向的動物（衝撞、朝面向丟）：畫象鼻或面向箭頭，旋轉時一起轉
 func _part_facing(p: Dictionary, d: Dictionary) -> void:
+	if ART.sprite_kind(d) != "":
+		return  # 貼圖型動物的象鼻已經畫在圖裡
 	var eff := String(d["eff"])
 	var has_face := (eff == "charge" and not bool(d.get("seek", false))) or (eff == "catch" and String(d.get("aim", "")) == "facing")
 	if not has_face:
@@ -4699,6 +4730,10 @@ func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float =
 	var d: Dictionary = DB.def(id)
 	var c: Color = d["color"]
 	ci.draw_set_transform(at, rot, Vector2(sz, sz))
+	if ART.sprite_kind(d) != "":
+		ART.elephant(ci, 30.0, false)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	match String(d["shape"]):
 		"zone":
 			ci.draw_rect(Rect2(Vector2(-16, 1), Vector2(32, 14)), c, true)

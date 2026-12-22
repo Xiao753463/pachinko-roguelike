@@ -238,13 +238,16 @@ const PARTS := {
 		"name": "大象", "tag": "象", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 3, "h": 2, "shape": "poly",
 		"poly": [Vector2(-1, -0.35), Vector2(-0.6, -1), Vector2(0.6, -1), Vector2(1, -0.35),
 			Vector2(1, 0.7), Vector2(0.7, 1), Vector2(-0.7, 1), Vector2(-1, 0.7)],
-		"r": 0.0, "bounce": 0.88, "pts": 10, "combo": 2, "eff": "charge", "p": 1.0,
+		"r": 0.0, "bounce": 0.88, "pts": 10, "combo": 2, "eff": "catch", "p": 1.0,
+		# v4.76 象鼻吸球：撞上 → 球被吸到象鼻口（凍結 0.22 秒）→ 沿象鼻方向 900 噴出去
+		"aim": "facing", "hold": 0.22, "throw": 900.0, "throw_word": "噴！", "keep_mul": 0.0, "spread": 0.0,
 		"kick": 900.0, "face_deg": 0.0, "cone": 0.0,
 		"face_scale": 0.3,
 		"rarity": "epic", "cost": 260, "dp": 4,
 		"color": Color("#9aa7b8"),
 		"look": {"eyes": "dot", "ears": "round", "trunk": true},
-		"desc": "穩重又力氣大的大象（3×2）：不管小豬從哪邊撞上，象鼻朝哪就把牠甩向哪（900）。旋轉決定象鼻方向，+10 聲勢、接力 +2。",
+		"sprite": "elephant",
+		"desc": "象鼻吸球（3×2）：小豬撞上就被吸進象鼻，停半拍後沿象鼻方向 900 噴出去。旋轉決定象鼻往哪噴，+10 聲勢、接力 +2。",
 		"lore": "被逼著用鼻子替遊客噴水拍照，現在鼻子指向哪，小豬就飛向哪",
 	},
 	"giraffe": {

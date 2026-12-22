@@ -25,6 +25,32 @@ const CREAM := Color("#f6f4fb")
 const BEAK := Color("#ffb13d")
 const HORN := Color("#efe6cf")
 
+# ---------- 貼圖型動物（v4.76）：大象用兩張手繪圖，待機／噴射 ----------
+# 兩張圖是同一套裁切映射（角色中心 x、腳底 y 對齊），所以直接疊在同一個框裡不會跳位。
+const SPRITE_BOX := 520.0
+static var _tex_cache := {}
+
+
+static func sprite_kind(d: Dictionary) -> String:
+	return String(d.get("sprite", ""))
+
+
+static func _tex(kind: String) -> Texture2D:
+	if not _tex_cache.has(kind):
+		var path := "res://art/%s.png" % kind
+		_tex_cache[kind] = load(path) if ResourceLoader.exists(path) else null
+	return _tex_cache[kind]
+
+
+# 在「目前這個 draw 變換」的原點畫大象貼圖，w＝畫面上要幾像素寬（會等比縮放）
+static func elephant(ci: CanvasItem, w: float, firing: bool) -> void:
+	var t: Texture2D = _tex("elephant_fire" if firing else "elephant_idle")
+	if t == null:
+		return
+	var s := w / SPRITE_BOX
+	ci.draw_texture_rect(t, Rect2(-SPRITE_BOX * 0.5 * s, -SPRITE_BOX * 0.5 * s,
+		SPRITE_BOX * s, SPRITE_BOX * s), false)
+
 
 # ---------- 本體後面 ----------
 static func back(ci: CanvasItem, look: Dictionary, ctr: Vector2, r: float, col: Color, t: float = 0.0) -> void:
