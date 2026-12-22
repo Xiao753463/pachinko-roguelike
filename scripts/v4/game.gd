@@ -5134,7 +5134,8 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("載著小豬走 %.1f 秒再放手（空↑／陸↔／海↓）" % float(d.get("hold", 0.9)))
 		_:
 			if float(d.get("bounce", 0.0)) > 0.0:
-				parts.append("反彈 %.2f" % float(d["bounce"]))
+				# 顯示實際彈回高度（board.bounce_height），不是資料裡的 bounce
+				parts.append("彈回 %d%%" % roundi(BoardScript.bounce_height(float(d["bounce"])) * 100.0))
 	# 派遣點耗費（v4.53）：卡片的 dp 欄位；場地物件不是卡片，不顯示
 	if not bool(d.get("wild", false)) and d.has("dp"):
 		parts.insert(0, "派遣 %d 點" % int(d["dp"]))
@@ -5148,7 +5149,7 @@ func _hazard_summary(d: Dictionary) -> String:
 		"drain":
 			parts.append("撞到：聲勢 -%d・接力 -%d" % [int(d.get("drain_pts", 30.0)), int(d.get("drain_combo", 2))])
 		"damp":
-			parts.append("撞到：速度 ×%.2f・反彈 %.1f" % [float(d.get("damp_mul", 0.45)), float(d.get("bounce", 0.1))])
+			parts.append("撞到：速度 ×%.2f・幾乎不彈" % float(d.get("damp_mul", 0.45)))
 		"watch":
 			parts.append("進入範圍：倍率 ×%.2f（最低 ×0.5）" % float(d.get("watch_mul", 0.85)))
 		"glue":

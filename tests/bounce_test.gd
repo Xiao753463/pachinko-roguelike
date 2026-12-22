@@ -75,6 +75,10 @@ func _ready() -> void:
 		lo = minf(lo, h2)
 		hi = maxf(hi, h2)
 	_check("same_for_all_balls", hi - lo < 0.01, "%.3f..%.3f" % [lo, hi])
+	# 說明視窗寫的要跟實際彈回高度一致
+	for tip in [["armadillo", "彈回 75%"], ["stone", "彈回 75%"], ["snake", "彈回 95%"], ["pad", "幾乎不彈"]]:
+		var txt: String = game._effect_summary(DB.def(tip[0]))
+		_check("tip_" + String(tip[0]), txt.contains(tip[1]) and not txt.contains("反彈 0"), txt)
 	for sx in [-1.0, 1.0]:
 		game.board.reset()
 		await get_tree().physics_frame
