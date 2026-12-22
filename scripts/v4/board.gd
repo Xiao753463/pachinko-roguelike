@@ -18,11 +18,11 @@ var parts: Array = []
 # v4.57：動物本體的反彈係數全域放大（小豬撞動物彈得更高）；牆壁與底盤不變
 # v4.82：彈回高度（落下高度的幾成，落差 500 px 實測）只分兩級：資料 bounce ≥ BOUNCE_HIGH_AT 是「很彈」，其餘一律 BOUNCE_BASE；
 # 低於 BOUNCE_SOFT_AT 的是專門吸力道的（吸震墊），照資料值不彈
-const BOUNCE_BASE := 0.75
+const BOUNCE_BASE := 0.80        # v4.84：0.75 → 0.80
 const BOUNCE_HIGH := 0.95
 const BOUNCE_HIGH_AT := 0.85
 const BOUNCE_SOFT_AT := 0.30
-const SIDE_WALL_BOUNCE := 0.60   # v4.82：左右牆彈性（正面撞牆後剩幾成速度），原本 0.40
+const SIDE_WALL_BOUNCE := 0.70   # 左右牆彈性（正面撞牆後剩幾成速度）：0.40 → v4.82 0.60 → v4.84 0.70
 const BOUNCE_FULL := 0.985     # 材質彈性 1.0 時實測的彈回高度（少掉的是空氣阻力）
 # 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
 var slot_muls: Array = []

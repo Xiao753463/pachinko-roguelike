@@ -2,13 +2,13 @@ extends Node
 
 # v4.79 彈回高度（headless，真的盤面＋真的小豬）：從動物正上方 500 px 放下，量第一次彈回多高
 #   godot --headless --fixed-fps 120 --path . "res://tests/bounce_test.tscn"
-#   水獺 0.55、刺蝟 0.72、犰狳 0.80 → 75%，青蛙 0.88 → 95%（v4.82）；左右牆正面撞剩 60% 速度（容許 ±2%）；所有球種結果相同
+#   水獺 0.55、刺蝟 0.72、犰狳 0.80 → 80%，青蛙 0.88 → 95%（v4.84）；左右牆正面撞剩 70% 速度（容許 ±2%）；所有球種結果相同
 
 const G = preload("res://scripts/v4/geom.gd")
 const DB = preload("res://scripts/v4/part_db.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
 const DROP := 500.0
-const WANT := {"otter": 0.75, "hedgehog": 0.75, "armadillo": 0.75, "frog": 0.95}
+const WANT := {"otter": 0.80, "hedgehog": 0.80, "armadillo": 0.80, "frog": 0.95}
 
 var game: Node2D = null
 var fails := 0
@@ -76,7 +76,7 @@ func _ready() -> void:
 		hi = maxf(hi, h2)
 	_check("same_for_all_balls", hi - lo < 0.01, "%.3f..%.3f" % [lo, hi])
 	# 說明視窗寫的要跟實際彈回高度一致
-	for tip in [["armadillo", "彈回 75%"], ["stone", "彈回 75%"], ["snake", "彈回 95%"], ["pad", "幾乎不彈"]]:
+	for tip in [["armadillo", "彈回 80%"], ["stone", "彈回 80%"], ["snake", "彈回 95%"], ["pad", "幾乎不彈"]]:
 		var txt: String = game._effect_summary(DB.def(tip[0]))
 		_check("tip_" + String(tip[0]), txt.contains(tip[1]) and not txt.contains("反彈 0"), txt)
 	for sx in [-1.0, 1.0]:
@@ -91,12 +91,13 @@ func _ready() -> void:
 				break
 			before = absf(w.linear_velocity.x)
 		var keep: float = absf(w.linear_velocity.x) / maxf(before, 1.0)
-		_check("wall_%s" % ("left" if sx < 0.0 else "right"), w.linear_velocity.x * sx < 0.0 and absf(keep - 0.60) <= 0.02, "keep=%.3f" % keep)
+		_check("wall_%s" % ("left" if sx < 0.0 else "right"), w.linear_velocity.x * sx < 0.0 and absf(keep - 0.70) <= 0.02, "keep=%.3f" % keep)
 		game.balls.balls.erase(w)
 		w.free()
 	# 空盤真發射：每種力道都要進得了盤面；路線不該隨 BALL_SPEED 改變，時間才會
 	game.balls.set_physics_process(true)
-	for pw in [0.1, 0.3, 0.5, 0.7, 0.85, 1.0]:
+	var land_x: Array = []
+	for pw in [0.1, 0.3, 0.5, 0.7, 0.85, 1.0, 1.0]:
 		game.board.reset()
 		await get_tree().physics_frame
 		game._launch(pw)
@@ -116,10 +117,45 @@ func _ready() -> void:
 			apex = minf(apex, b.position.y)
 			if b.position.x < G.FX1 and b.position.y > G.FY0 + 400.0:
 				ok = true
+				land_x.append(b.position)
 				info = "x=%.0f apex=%.0f t=%.2fs v=%.0f" % [b.position.x, apex, (f - t0) / 120.0, b.linear_velocity.length()]
 				break
 		_check("launch_%.2f" % pw, ok, info)
 		game.balls.clear_all()
 		await get_tree().process_frame
+	# 同一個力道連發兩次，路線要一模一樣（首球決定性）
+	var same: bool = land_x.size() == 7 and (land_x[5] as Vector2).distance_to(land_x[6]) < 0.01
+	_check("launch_repeat", same, str(land_x.slice(5)))
+	# 高速不能穿過薄的碰撞體：以實際量到的最高球速再快三成，正面撞最細的動物、側牆
+	game.balls.set_physics_process(false)
+	for id in ["otter", "hedgehog", "stone", "wall"]:
+		game.board.reset()
+		var tgt := Vector2(G.FX0, 600.0)
+		if id != "wall":
+			var pi := -1
+			for row in range(G.ROWS - 1, -1, -1):
+				if id == "stone":
+					pi = game.board.place_seed(id, 10, 20)
+				elif game.board.can_place(id, 10, row, game.board.foot(id, 0).x, game.board.foot(id, 0).y):
+					pi = game.board.place(id, 10, row, 0)
+				if pi >= 0:
+					break
+			tgt = game.board.raw_center_of(game.board.parts[pi])
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var dir := Vector2.LEFT if id == "wall" else Vector2.DOWN
+		var through := 0
+		for k in 8:
+			var f: RigidBody2D = game.balls.spawn(tgt - dir * (200.0 + 2.3 * k), dir * 2200.0, BDB.tint("basic"), 0, {}, "basic")
+			for c in f.body_entered.get_connections():
+				f.body_entered.disconnect(c["callable"])
+			for i in 30:
+				await get_tree().physics_frame
+				if (f.position - tgt).dot(dir) > 0.0:
+					through += 1
+					break
+			game.balls.balls.erase(f)
+			f.free()
+		_check("no_tunnel_" + String(id), through == 0, "through=%d/8" % through)
 	print("RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])
 	get_tree().quit()
