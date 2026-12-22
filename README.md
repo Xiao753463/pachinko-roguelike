@@ -1410,3 +1410,25 @@ python tests/make_font.py
 - 驗證：新增 `tests/elephant_test.tscn`（佔格與碰撞參數不變、吸住凍結、rot 0 朝上噴、rot 90 朝右噴、兩張貼圖都載得到）；
   `catch_test`、`animal_region_test`、`hold_place_test`、`stuck_test`、`part_fix_test`、`move_test` 554/554 全綠，
   `sim5` 的 L2 694/770 仍是原本那個未解的平衡問題（與本次改動無關）。
+
+## v4.77 斜擺佔格改成「按實際輪廓」（15°/30°/45° 真的放得下去了）
+
+- 症狀：玩家問「為什麼只能轉 90 度」。旋轉本身一直是 15° 一格（`Q`/`E`、滾輪），真正卡住的是**佔格**：
+  `PG.foot()` 用「旋轉後的整格邊界框」，大象這種 3×2（= 6×4 格）斜 45° 就膨脹成 8×8＝64 格，
+  盤上根本找不到這麼大的空地 → 預覽永遠是紅的，實際只剩 0°/90° 能放。
+- 新規則（`PG.cell_mask(def, rot)`）：把每個格子的中心點轉回未旋轉座標，**落在零件實際輪廓內才算佔用**。
+  `circle`/`badge` 用半徑＋0.35 格容差、`poly` 用內縮 2px 的多邊形、`rect`/`arc`/`field`/`zone`/`rotor`
+  與 rot 0 沿用整個邊界框（行為與以前一致）。
+- 接線：`board.cells_free(..., mask)`、`board.can_place(..., rot)`、`board._occupy()/_release()` 都改成 mask 優先；
+  `place()`／`move_to()` 清鐵樁也只清「輪廓真的蓋到」的那幾根（`_clear_seeds_at(..., mask)`）；
+  `seed_in()` 同樣支援 mask，斜擺不會因為邊界框擦到旁邊的圓釘就整個放不下。
+- 順手修掉的視覺 bug：`_draw_sprite_part()` 的圖寬以前取「旋轉後邊界框寬」，斜擺時圖會被放得比零件大；
+  現在固定用未旋轉的佔格寬（`foot(id, 0).x`）。
+- 拖曳預覽（`_draw_ghost`）：有 mask 的零件改畫成**逐格綠／紅格子＋外框**，貼圖型動物（大象）並在落點畫
+  半透明的自己（看得出象鼻朝哪），不再畫幾何外框蓋在貼圖上。
+- 量測（16 個零件的擠盤、大象）：佔格 0° 24 格／15° 19／30° 20／45° 22（改前 45° 是 64）；
+  可放位置 0° 45、15° 49、30° 35、45° 27、60° 32、75° 44、90° 50（改前 45° 只有 2、30° 只有 5）。
+- 驗收截圖：`shots/v4_77_tilt_parts.png`（30° 與 45° 的大象）、`shots/v4_77_tilt_ghost.png`（45° 逐格預覽）。
+- 回歸：`move_test` 440、`hold_place_test` 26、`animal_region_test` 52、`hazard_test` 108、`ball_type_test` 62、
+  `part_fix_test` 19、`catch_test` 19、`elephant_test` 8、`stuck_test` 12、`dispatch_test` 10、`consume_test` 6、
+  `ui_ux_test` 12、`ui_fix_test` 6、`sell_test`、`deck_test` 全綠。

@@ -723,7 +723,7 @@ func _place_hazard(rng: RandomNumberGenerator, id: String, rects: Array) -> bool
 		var cell := Rect2i(cx, cy, fp.x, fp.y)
 		if cell.intersects(launch):
 			continue
-		if not board.can_place(id, cx, cy, fp.x, fp.y):
+		if not board.can_place(id, cx, cy, fp.x, fp.y, -1, rot):
 			continue
 		if _ban_blocked(cx, cy, fp.x, fp.y):
 			continue
@@ -3401,7 +3401,7 @@ func _drag_update(pos: Vector2) -> void:
 	# v4.51／v4.53：派遣點只在「從手牌擺新夥伴」時檢查（剩餘點數 ≥ 該卡耗費）；
 	# 搬動已在盤面上的夥伴不檢查、不扣點
 	var afford := drag_idx < 0 or can_afford(drag_idx)
-	drag_valid = (board.can_place(id, cx, cy, fp.x, fp.y, ignore) and afford
+	drag_valid = (board.can_place(id, cx, cy, fp.x, fp.y, ignore, rot) and afford
 		and not _ban_blocked(cx, cy, fp.x, fp.y))
 	if not afford and message_t <= 0.0:
 		message = "派遣點不夠（剩 %d）——直接發射吧" % place_left
@@ -3503,7 +3503,7 @@ func auto_build(limit := 99) -> void:
 				var fp: Vector2i = board.foot(id, rot)
 				for cy in range(0, G.ROWS - fp.y + 1):
 					for cx in range(0, G.COLS - fp.x + 1):
-						if not board.can_place(id, cx, cy, fp.x, fp.y):
+						if not board.can_place(id, cx, cy, fp.x, fp.y, -1, rot):
 							continue
 						if String(d["shape"]) == "zone" and cy != G.ROWS - fp.y:
 							continue  # 洞口一律貼在結算列，跟拖曳預覽一致
@@ -3538,7 +3538,7 @@ func _cell_on_path(id: String, d: Dictionary) -> Vector2i:
 			var fp: Vector2i = board.foot(id, rot)
 			var cx := cell.x - int((fp.x - 1) / 2)
 			var cy := cell.y - int((fp.y - 1) / 2)
-			if board.can_place(id, cx, cy, fp.x, fp.y):
+			if board.can_place(id, cx, cy, fp.x, fp.y, -1, rot):
 				return Vector2i(cx, cy)
 		k -= step
 	return Vector2i(-1, -1)
@@ -3945,7 +3945,8 @@ func _draw_parts(font: Font) -> void:
 func _draw_sprite_part(p: Dictionary, d: Dictionary) -> void:
 	var r: Rect2 = board.rect_of(p)
 	var ctr := r.get_center()
-	var w := r.size.x * 1.12
+	# 圖的大小跟著「沒旋轉時的佔格」走，斜擺時邊界框會變大，不能拿它當寬度
+	var w := float(board.foot(String(p["id"]), 0).x) * G.CELL * 1.12
 	var firing := Time.get_ticks_msec() - int(p.get("fire_ms", -999999)) < 420
 	draw_circle(ctr + Vector2(w * 0.05, w * 0.06), w * 0.26, Color(0.05, 0.04, 0.08, 0.20))
 	draw_set_transform(ctr, deg_to_rad(float(int(p.get("rot", 0)))), Vector2.ONE)
@@ -5265,50 +5266,68 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 		ci.draw_string(font, Vector2(tr.position.x + 7.0, tr.position.y + 14.0), tag,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COMIC.INK)
 	var c := Color(0.20, 0.85, 0.62, 0.26) if drag_valid else Color(1.0, 0.32, 0.30, 0.26)
-	ci.draw_rect(r, c, true)
-	ci.draw_rect(r, COMIC.INK, false, 4.0)
-	ci.draw_rect(r.grow(-4.0), Color(1.0, 0.98, 0.90, 0.55) if drag_valid else Color(1.0, 0.85, 0.80, 0.5), false, 2.0)
+	# v4.77：斜擺時只把「實際輪廓蓋到的格子」塗色，跟佔格規則一致
+	var mask := PG.cell_mask(d, rot)
+	if mask.is_empty():
+		ci.draw_rect(r, c, true)
+		ci.draw_rect(r, COMIC.INK, false, 4.0)
+		ci.draw_rect(r.grow(-4.0), Color(1.0, 0.98, 0.90, 0.55) if drag_valid else Color(1.0, 0.85, 0.80, 0.5), false, 2.0)
+	else:
+		for o in mask:
+			var cr := Rect2(G.FX0 + float(drag_cell.x + int((o as Vector2i).x)) * G.CELL,
+				G.FY0 + float(drag_cell.y + int((o as Vector2i).y)) * G.CELL, G.CELL, G.CELL)
+			ci.draw_rect(cr, c, true)
+			ci.draw_rect(cr, Color(0.09, 0.08, 0.17, 0.35), false, 1.0)
+		ci.draw_rect(r, COMIC.INK, false, 2.0)
+		# 貼圖型動物（大象）：抓在手上時直接畫半透明的自己，看得出象鼻朝哪
+		if ART.sprite_kind(d) != "":
+			ci.draw_set_transform(r.get_center(), deg_to_rad(float(rot)), Vector2.ONE)
+			ART.elephant(ci, float(board.foot(id, 0).x) * G.CELL * 1.12, false, 0.55)
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var dc: Color = d["color"]
 	var ctr := r.get_center()
 	var fp0: Vector2i = board.foot(id, 0)
 	var h0 := Vector2(float(fp0.x), float(fp0.y)) * G.CELL * 0.5 - Vector2(3.0, 3.0)
 	var ang := deg_to_rad(float(rot))
-	match String(d["shape"]):
-		"rect":
-			var bar_r: float = clampf(float(d.get("bar_r", 11.0)), 4.0, 19.5)
-			var bar_h: float = maxf(float(int(d.get("w", 1))), float(int(d.get("h", 1))) * 1.0) * G.CELL * 0.5 - bar_r
-			var bdir := Vector2(cos(ang), sin(ang))
-			ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h,
-				Color(dc.r * 0.4, dc.g * 0.4, dc.b * 0.45, 0.95), 18.0)
-			ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h, dc, 14.0)
-			ci.draw_circle(ctr - bdir * bar_h, 9.0, dc.darkened(0.3))
-			ci.draw_circle(ctr + bdir * bar_h, 9.0, dc.darkened(0.3))
-		"badge":
-			var brad := minf(r.size.x, r.size.y) * 0.42
-			ci.draw_circle(ctr, brad, Color(dc.r, dc.g, dc.b, 0.55))
-			ci.draw_arc(ctr, brad, 0.0, TAU, 28, Color(dc.lightened(0.35), 0.95), 2.0)
-			ci.draw_circle(ctr, brad * 0.35, Color(1, 1, 1, 0.35))
-		"rotor":
-			for k in 4:
-				var a := ang + float(k) * PI * 0.5
-				ci.draw_line(ctr, ctr + Vector2(cos(a), sin(a)) * minf(r.size.x, r.size.y) * 0.6, dc, 4.0)
-		"poly", "arc":
-			var tp := PackedVector2Array()
-			if String(d["shape"]) == "arc":
-				tp = PG.arc_points(d, ctr, rot, 12)["loop"]
-			else:
-				tp = PG.poly_points(d, ctr, rot)
-			ci.draw_colored_polygon(tp, Color(dc.r * 0.6, dc.g * 0.6, dc.b * 0.7, 0.40))
-			for i in tp.size():
-				ci.draw_line(tp[i], tp[(i + 1) % tp.size()], Color(dc.lightened(0.45), 0.95), 2.0)
-		"field", "zone":
-			var inner := r.grow(-4.0)
-			ci.draw_rect(inner, Color(dc.r, dc.g, dc.b, 0.16), true)
-			ci.draw_rect(inner, Color(dc.lightened(0.3), 0.8), false, 2.0)
-		_:
-			var peg_r := minf(float(d.get("r", 11.5)), minf(r.size.x, r.size.y) * 0.5 - 2.0)
-			ci.draw_circle(ctr, peg_r, Color(dc.r, dc.g, dc.b, 0.72))
-			ci.draw_arc(ctr, peg_r, 0.0, TAU, 18, Color(1, 1, 1, 0.4), 1.2)
+	if ART.sprite_kind(d) != "":
+		pass  # 貼圖型動物上面已經畫過半透明的自己，不再畫幾何外框
+	else:
+		match String(d["shape"]):
+				"rect":
+					var bar_r: float = clampf(float(d.get("bar_r", 11.0)), 4.0, 19.5)
+					var bar_h: float = maxf(float(int(d.get("w", 1))), float(int(d.get("h", 1))) * 1.0) * G.CELL * 0.5 - bar_r
+					var bdir := Vector2(cos(ang), sin(ang))
+					ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h,
+						Color(dc.r * 0.4, dc.g * 0.4, dc.b * 0.45, 0.95), 18.0)
+					ci.draw_line(ctr - bdir * bar_h, ctr + bdir * bar_h, dc, 14.0)
+					ci.draw_circle(ctr - bdir * bar_h, 9.0, dc.darkened(0.3))
+					ci.draw_circle(ctr + bdir * bar_h, 9.0, dc.darkened(0.3))
+				"badge":
+					var brad := minf(r.size.x, r.size.y) * 0.42
+					ci.draw_circle(ctr, brad, Color(dc.r, dc.g, dc.b, 0.55))
+					ci.draw_arc(ctr, brad, 0.0, TAU, 28, Color(dc.lightened(0.35), 0.95), 2.0)
+					ci.draw_circle(ctr, brad * 0.35, Color(1, 1, 1, 0.35))
+				"rotor":
+					for k in 4:
+						var a := ang + float(k) * PI * 0.5
+						ci.draw_line(ctr, ctr + Vector2(cos(a), sin(a)) * minf(r.size.x, r.size.y) * 0.6, dc, 4.0)
+				"poly", "arc":
+					var tp := PackedVector2Array()
+					if String(d["shape"]) == "arc":
+						tp = PG.arc_points(d, ctr, rot, 12)["loop"]
+					else:
+						tp = PG.poly_points(d, ctr, rot)
+					ci.draw_colored_polygon(tp, Color(dc.r * 0.6, dc.g * 0.6, dc.b * 0.7, 0.40))
+					for i in tp.size():
+						ci.draw_line(tp[i], tp[(i + 1) % tp.size()], Color(dc.lightened(0.45), 0.95), 2.0)
+				"field", "zone":
+					var inner := r.grow(-4.0)
+					ci.draw_rect(inner, Color(dc.r, dc.g, dc.b, 0.16), true)
+					ci.draw_rect(inner, Color(dc.lightened(0.3), 0.8), false, 2.0)
+				_:
+					var peg_r := minf(float(d.get("r", 11.5)), minf(r.size.x, r.size.y) * 0.5 - 2.0)
+					ci.draw_circle(ctr, peg_r, Color(dc.r, dc.g, dc.b, 0.72))
+					ci.draw_arc(ctr, peg_r, 0.0, TAU, 18, Color(1, 1, 1, 0.4), 1.2)
 	# 方向箭頭：旋轉零件時一眼看出朝哪個方向（對稱零件也看得出來）
 	var dirv := Vector2(cos(ang - PI * 0.5), sin(ang - PI * 0.5))
 	var ar := minf(r.size.x, r.size.y) * 0.5 - 6.0
