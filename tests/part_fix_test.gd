@@ -68,7 +68,7 @@ func _ready() -> void:
 		"peg=%s target=%s" % [fp_peg, fp_tgt])
 	var fp_p0: Vector2i = PG.foot(DB.def("turtle"), 0)
 	var fp_p90: Vector2i = PG.foot(DB.def("turtle"), 90)
-	_check("foot_rect", fp_p0 == Vector2i(5, 2) and fp_p90 == Vector2i(2, 5), "0=%s 90=%s" % [fp_p0, fp_p90])
+	_check("foot_rect", fp_p0 == Vector2i(6, 2) and fp_p90 == Vector2i(2, 6), "0=%s 90=%s" % [fp_p0, fp_p90])
 
 	# ---- 旋轉方向 ----
 	board.reset()

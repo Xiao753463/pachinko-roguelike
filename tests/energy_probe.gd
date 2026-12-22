@@ -13,7 +13,7 @@ const COOLDOWN := 0.11
 
 var game: Node2D = null
 var runs := 4
-var verbose := false  # verbose=1 逐筆列出撞牆
+var verbose := false  # verbose=1 逐筆列出撞牆與救援現場（最近 8 次撞到誰）
 var recs := {}        # ball -> 這顆的紀錄
 var shots: Array = []
 var hits: Array = []  # {kind, vin, vout, vn_in, vn_out, k(第幾撞), rise}
@@ -104,6 +104,9 @@ func _physics_process(delta: float) -> void:
 		if float(c["t"]) < 0.02:
 			c["entry"] = v.length()
 		c["vmax"] = maxf(float(c["vmax"]), v.length())
+		if verbose and int(b.get_meta("nudge")) > int(c["nudge"]):
+			print("NUDGE 發=%d 第%d次 t=%.2f pos=%s v=%s 最近=%s" % [shots.size(), int(b.get_meta("nudge")), c["t"],
+				str(b.position.round()), str(v.round()), str((c.get("log", []) as Array).slice(-8))])
 		c["nudge"] = int(b.get_meta("nudge"))
 		c["y"] = b.position.y
 		if c["open"] != null:
@@ -135,6 +138,9 @@ func _hit(body: Node, c: Dictionary) -> void:
 	if body.has_meta("pi"):
 		var d: Dictionary = DB.def(String(game.board.parts[int(body.get_meta("pi"))]["id"]))
 		c["n"] = int(c["n"]) + 1
+		if not c.has("log"):
+			c["log"] = []
+		c["log"].append("%.2f %s@%s" % [c["t"], d["name"], str(body.position.round())])
 		kind = "peg" if String(d.get("eff", "")) == "score" and bool(d.get("wild", false)) else ("hi" if float(d["bounce"]) >= 0.85 else "base")
 		if bool(d.get("hazard", false)):
 			kind = "hazard"
@@ -197,8 +203,8 @@ func _report() -> void:
 	var rate := 0.0
 	for c in shots:
 		nd += int(c["nudge"])
-		# 判停那一步小豬已經移除，讀不到第 5 次：改看「推滿 4 次而且沒到底」
-		out += 1 if int(c["nudge"]) >= 4 and float(c["y"]) < G.LAND_Y - 80.0 else 0
+		# 判停那一步小豬已經移除，讀不到最後那次：改看「推滿 MAX_NUDGE 次而且沒到底」
+		out += 1 if int(c["nudge"]) >= game.balls.MAX_NUDGE and float(c["y"]) < G.LAND_Y - 80.0 else 0
 		rate += float(c["vsum"]) / maxf(0.01, float(c["t"]))
 	print("每發：離軌=%.0f 平均速=%.0f 最高速=%.0f 零件撞=%.1f(中位%.0f) 撞牆=%.1f 飛行=%.2fs(中位%.2f) 路程=%.0f 救援=%d 沒收=%d" % [_avg(shots, "entry"),
 		rate / maxf(1, shots.size()), _avg(shots, "vmax"), _avg(shots, "n"), _med(shots, "n"), _avg(shots, "wall"),

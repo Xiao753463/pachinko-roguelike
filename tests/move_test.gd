@@ -90,7 +90,7 @@ func _fits(id: String, cx: int, cy: int, rot: int, ignore := -1) -> bool:
 	var fp := _foot(id, rot)
 	if String(DB.def(id)["shape"]) == "zone" and cy != G.ROWS - fp.y:
 		return false
-	return board.can_place(id, cx, cy, fp.x, fp.y, ignore)
+	return board.can_place(id, cx, cy, fp.x, fp.y, ignore, rot)
 
 
 # 找一個放得下的格子；avoid 內的矩形（格座標）要避開
@@ -116,14 +116,21 @@ func _center(idx: int) -> Vector2:
 
 
 func _target_pos(id: String, cell: Vector2i, rot: int) -> Vector2:
-	var fp := _foot(id, rot)
-	return G.cell_center(float(cell.x), float(cell.y), float(fp.x), float(fp.y))
+	return board.center_at(id, cell.x, cell.y, rot)
 
 
 func _at(idx: int, cell: Vector2i) -> bool:
 	var p: Dictionary = board.parts[idx]
-	return board.alive(p) and int(p["cx"]) == cell.x and int(p["cy"]) == cell.y \
-		and board.occ[int(p["layer"])].get(Vector2i(cell.x, cell.y), -1) == idx
+	if not board.alive(p) or int(p["cx"]) != cell.x or int(p["cy"]) != cell.y:
+		return false
+	# 斜擺時只佔實際輪廓蓋到的格子，邊界框左上角那格可能是空的（v4.77），所以整份佔格都要對上：
+	# 該佔的格子每一格都登記成牠，而且沒有殘留在別的地方
+	var cells: Array = board.cells_of(p)
+	var grid: Dictionary = board.occ[int(p["layer"])]
+	for c in cells:
+		if int(grid.get(c, -1)) != idx:
+			return false
+	return not cells.is_empty() and grid.values().count(idx) == cells.size()
 
 
 # 搬一隻已放好的夥伴到另一個合法位置

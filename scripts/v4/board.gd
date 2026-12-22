@@ -24,6 +24,10 @@ const BOUNCE_HIGH_AT := 0.85
 const BOUNCE_SOFT_AT := 0.30
 const SIDE_WALL_BOUNCE := 0.70   # 左右牆彈性（正面撞牆後剩幾成速度）：0.40 → v4.82 0.60 → v4.84 0.70
 const BOUNCE_FULL := 0.985     # 材質彈性 1.0 時實測的彈回高度（少掉的是空氣阻力）
+# v4.85 固定推力：小豬碰到會碰撞的零件，沿碰撞法線離開的速度至少有這麼快（不夠才補，本來就彈得快的不加）。
+# 分級跟彈回高度同一條線：很彈的推得大力，吸震墊（低於 BOUNCE_SOFT_AT）不推。實際套用在 ball_mgr._push_late
+const PUSH_BASE := 300.0 * G.BALL_SPEED   # 約可彈起 42 px
+const PUSH_HIGH := 420.0 * G.BALL_SPEED   # 約可彈起 82 px
 # 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
 var slot_muls: Array = []
 # 被園方封條封住的終點站格子（v4.59，只在魔王關；slot 索引 → true）
@@ -67,67 +71,210 @@ func blocked_cell(cx: int, cy: int) -> bool:
 
 
 func foot(id: String, rot: int) -> Vector2i:
-	# 自由角度：交給 PartGeom 算旋轉後的邊界框
+	# 自由角度：交給 PartGeom 依實際形狀算外框
 	return PG.foot(DB.def(id), rot)
 
 
-func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1, mask: Array = []) -> bool:
-	if cx < 0 or cy < 0 or cx + w > G.COLS or cy + h > G.ROWS:
-		return false
-	var grid: Dictionary = occ[layer]
-	# v4.77：mask 有內容就只檢查「實際輪廓蓋到的格子」，斜擺的大型零件不再需要一整塊 8×8 空地
-	if not mask.is_empty():
-		for o in mask:
-			var mx := cx + int((o as Vector2i).x)
-			var my := cy + int((o as Vector2i).y)
-			if blocked_cell(mx, my):
-				return false
-			var mk := Vector2i(mx, my)
-			if grid.has(mk) and int(grid[mk]) != ignore:
-				return false
-		return true
-	for x in range(cx, cx + w):
-		for y in range(cy, cy + h):
-			if blocked_cell(x, y):
-				return false
-			var key := Vector2i(x, y)
-			if grid.has(key) and int(grid[key]) != ignore:
-				return false
-	return true
+# 這隻動物放在外框左上角 (cx, cy) 時，形狀中心在哪（像素）。形狀中心不一定在外框正中間
+func center_at(id: String, cx: int, cy: int, rot: int) -> Vector2:
+	var pv := PG.pivot(DB.def(id), rot)
+	return G.cell_center(float(cx) + pv.x, float(cy) + pv.y, 0.0, 0.0)
 
 
 # 這隻動物能不能放在 (cx, cy)：同一本體 layer 的格子要空，佔格的列也要完全落在牠的區域（空／陸／海）裡。
 # v4.54：實體（L_MID）動物不能蓋在園方鐵樁上（鐵樁不能被取代）；光環與穿過型不碰撞，仍可疊在鐵樁上下。
 # v4.77：rot 要一起傳進來，斜擺時佔格改用 PG.cell_mask（實際輪廓），w／h 仍用來算邊界框與區域列。
+# 規則只寫在 place_check 一處；這裡只問「行不行」。
 func can_place(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1, rot: int = 0) -> bool:
-	if not DB.region_fits(id, cy, h):
-		return false
-	var mask := PG.cell_mask(DB.def(id), rot)
-	if DB.layer_of(id) == DB.L_MID and seed_in(cx, cy, w, h, mask):
-		return false
-	return cells_free(DB.layer_of(id), cx, cy, w, h, ignore, mask)
+	return bool(place_check(id, cx, cy, w, h, ignore, rot, [], false)["ok"])
+
+
+# 放置判定的完整結果（給介面說明「為什麼放不下」）。回傳 Dictionary：
+#   ok        能不能放
+#   reason    "" ／ "bounds" 超出盤面 ／ "region" 不在自己的區域 ／ "ban" 禁放區 ／
+#             "hazard" 園方設施 ／ "peg" 園方鐵樁 ／ "animal" 別的夥伴
+#   idx       擋路的零件索引（parts 的索引；不是被零件擋住時是 -1）。擋住多個時取蓋到最多格的那個
+#   blockers  所有擋路零件的索引（只有 hazard／peg／animal 有內容）
+#   cells     出問題的格子（Array[Vector2i]，盤面座標；bounds 時會有盤面外的格子）
+# bans 傳 game.ban_rects 才會檢查禁放區（禁放區是關卡規則，盤面自己不知道）。派遣點也由 game 判斷。
+# 原因依上面的順序只回報第一個。full = false 時找到第一個擋路物件就停，cells 不完整（can_place 用）。
+func place_check(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1, rot: int = 0,
+		bans: Array = [], full: bool = true) -> Dictionary:
+	var res := {"ok": false, "reason": "", "idx": -1, "blockers": [], "cells": []}
+	var in_board := cx >= 0 and cy >= 0 and cx + w <= G.COLS and cy + h <= G.ROWS
+	var in_region := DB.region_fits(id, cy, h)
+	if not full and not (in_board and in_region):
+		res["reason"] = "region" if in_board else "bounds"
+		return res
+	var cells := cells_at(cx, cy, w, h, PG.cell_mask(DB.def(id), rot))
+	if not in_board:
+		# 邊界看的是整個邊界框，所以格子也列邊界框的
+		res["reason"] = "bounds"
+		res["cells"] = cells_at(cx, cy, w, h).filter(func(c): return blocked_cell(c.x, c.y))
+		return res
+	if not in_region:
+		res["reason"] = "region"
+		res["cells"] = _out_of_region(id, cells_at(cx, cy, w, h))
+		return res
+	# 禁放區只看真正佔用的格子：斜放時邊界框的空角碰到沒關係
+	var banned := cells.filter(func(c): return ban_hit(bans, c.x, c.y, 1, 1)) if not bans.is_empty() else []
+	if not banned.is_empty():
+		res["reason"] = "ban"
+		res["cells"] = banned
+		return res
+	var hits := _blockers(DB.layer_of(id), cells, ignore, not full)
+	if DB.layer_of(id) == DB.L_MID and (full or hits.is_empty()):
+		_shape_blockers(hits, id, cx, cy, w, h, rot, ignore, not full)
+	if hits.is_empty():
+		res["ok"] = true
+		return res
+	var best := -1
+	for i in hits:
+		res["blockers"].append(i)
+		for c in hits[i]:
+			if not res["cells"].has(c):
+				res["cells"].append(c)
+		if best < 0 or (hits[i] as Array).size() > (hits[best] as Array).size():
+			best = i
+	res["idx"] = best
+	var bp: Dictionary = parts[best]
+	res["reason"] = "hazard" if bool(bp.get("hazard", false)) else ("peg" if bool(bp.get("seed", false)) else "animal")
+	return res
+
+
+# 佔格清單：有 mask 就是輪廓蓋到的格子，沒有就是整個邊界框
+func cells_at(cx: int, cy: int, w: int, h: int, mask: Array = []) -> Array:
+	var out: Array = []
+	if not mask.is_empty():
+		for o in mask:
+			out.append(Vector2i(cx, cy) + (o as Vector2i))
+		return out
+	for y in h:
+		for x in w:
+			out.append(Vector2i(cx + x, cy + y))
+	return out
+
+
+# 盤面上的零件實際佔用的格子
+func cells_of(p: Dictionary) -> Array:
+	return cells_at(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]),
+		PG.cell_mask(DB.def(String(p["id"])), int(p["rot"])))
+
+
+# 這個像素位置是不是落在零件實際佔用的格子上（斜擺時邊界框的空角不算）
+func covers_point(p: Dictionary, pos: Vector2) -> bool:
+	var c := ((pos - Vector2(G.FX0, G.FY0)) / G.CELL).floor()
+	return cells_of(p).has(Vector2i(c))
+
+
+# 禁放區（格子座標的 Rect2 陣列）有沒有碰到這塊矩形
+static func ban_hit(bans: Array, cx: int, cy: int, w: int, h: int) -> bool:
+	var area := Rect2(float(cx), float(cy), float(w), float(h))
+	for b in bans:
+		if area.intersects(b as Rect2):
+			return true
+	return false
+
+
+# 落在區域外的格子；多區域動物（鴨子）跨界時，以包住最多格的那一區為準
+func _out_of_region(id: String, cells: Array) -> Array:
+	var best: Array = cells
+	for rg in DB.regions_of(id):
+		var rr := DB.region_rows_of(String(rg))
+		var out := cells.filter(func(c): return c.y < rr.x or c.y >= rr.y)
+		if out.size() < best.size():
+			best = out
+	return best
+
+
+# 這些格子被誰擋住：{零件索引: [格子…]}。
+# 佔格的零件（動物、園方設施）直接查 occ；鐵樁不登記在 occ，另外逐顆比對格子，而且只擋實體層。
+# 全部用整數格子比，不比像素矩形：剛好相鄰的邊界會因為浮點誤差被當成重疊。
+func _blockers(layer: int, cells: Array, ignore: int = -1, first_only: bool = false) -> Dictionary:
+	var out: Dictionary = {}
+	var grid: Dictionary = occ[layer]
+	for c in cells:
+		if grid.has(c) and int(grid[c]) != ignore:
+			_add_hit(out, int(grid[c]), c)
+			if first_only:
+				return out
+	if layer != DB.L_MID:
+		return out
+	for p in parts:
+		if not _is_peg(p):
+			continue
+		var pr := Rect2i(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]))
+		for c in cells:
+			if pr.has_point(c):
+				_add_hit(out, int(p["idx"]), c)
+				if first_only:
+					return out
+	return out
+
+
+# 斜放的長條與多邊形再比一次真正的碰撞體（理由見 PG.OVERLAP_TOL）：這次要放的、或盤面上的有一方是才比。
+# 結果併進 hits；沒有共用格子但碰撞體插在一起時，格子列兩者重疊處碰到的格子。
+func _shape_blockers(hits: Dictionary, id: String, cx: int, cy: int, w: int, h: int, rot: int,
+		ignore: int, first_only: bool) -> void:
+	var d: Dictionary = DB.def(id)
+	var mine := PG.tilted_bar(d, rot)
+	var ctr := center_at(id, cx, cy, rot)
+	var polys: Array = []
+	# 碰撞體可能比佔格框多伸出一點，粗篩時往外放一格
+	var near := G.cell_rect(cx, cy, w, h).grow(G.CELL)
+	for p in parts:
+		var i := int(p["idx"])
+		if not alive(p) or int(p["layer"]) != DB.L_MID or i == ignore or hits.has(i):
+			continue
+		var pd: Dictionary = DB.def(String(p["id"]))
+		if not (mine or PG.tilted_bar(pd, int(p["rot"]))) or not near.intersects(raw_rect_of(p)):
+			continue
+		if polys.is_empty():
+			polys = PG.collider_polys(d, w, h, rot)
+		var other := PG.collider_polys(pd, int(p["cw"]), int(p["ch"]), int(p["rot"]))
+		if PG.overlap_depth(polys, other, raw_center_of(p) - ctr) <= PG.OVERLAP_TOL:
+			continue
+		hits[i] = [] if first_only else _overlap_cells(polys, ctr, other, raw_center_of(p))
+		if first_only:
+			return
+
+
+# 兩組碰撞體重疊的區域碰到哪些格子
+func _overlap_cells(a: Array, ca: Vector2, b: Array, cb: Vector2) -> Array:
+	var out: Array = []
+	for pa in a:
+		for pb in b:
+			for q in Geometry2D.intersect_polygons(Transform2D(0.0, ca) * (pa as PackedVector2Array),
+					Transform2D(0.0, cb) * (pb as PackedVector2Array)):
+				var box := Rect2(q[0], Vector2.ZERO)
+				for v in q:
+					box = box.expand(v)
+				var c0 := Vector2i(((box.position - Vector2(G.FX0, G.FY0)) / G.CELL).floor())
+				var c1 := Vector2i(((box.end - Vector2(G.FX0, G.FY0)) / G.CELL).floor())
+				for y in range(c0.y, c1.y + 1):
+					for x in range(c0.x, c1.x + 1):
+						var c := Vector2i(x, y)
+						if not blocked_cell(x, y) and not out.has(c):
+							out.append(c)
+	return out
+
+
+func _add_hit(hits: Dictionary, idx: int, c: Vector2i) -> void:
+	if not hits.has(idx):
+		hits[idx] = []
+	hits[idx].append(c)
+
+
+# 活著的園方鐵樁（不含園方設施）
+func _is_peg(p: Dictionary) -> bool:
+	return alive(p) and bool(p.get("seed", false)) and not bool(p.get("hazard", false))
 
 
 # 這塊格子範圍裡有沒有還沒被撞碎的園方實體物件（鐵樁、v4.59 起也包含電擊柵欄、吸震墊、監視器機身）。
-# 只看實體層：穿過型設施（黏鼠板、逆風扇）只擋同一層，由佔格 cells_free 處理。
-# v4.77：有 mask 時只看「實際輪廓蓋到的格子」，斜擺的大型零件不會因為邊界框擦到鐵樁就整個放不下。
+# 只看實體層：穿過型設施（黏鼠板、逆風扇）只擋同一層。
 func seed_in(cx: int, cy: int, w: int, h: int, mask: Array = []) -> bool:
-	if not mask.is_empty():
-		var cells := {}
-		for o in mask:
-			cells[Vector2i(cx + int((o as Vector2i).x), cy + int((o as Vector2i).y))] = true
-		for p in parts:
-			if not (alive(p) and bool(p.get("seed", false)) and int(p["layer"]) == DB.L_MID):
-				continue
-			for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
-				for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
-					if cells.has(Vector2i(x, y)):
-						return true
-		return false
-	var area := G.cell_rect(cx, cy, w, h)
-	for p in parts:
-		if alive(p) and bool(p.get("seed", false)) and int(p["layer"]) == DB.L_MID \
-				and _overlap(raw_rect_of(p), area):
+	for i in _blockers(DB.L_MID, cells_at(cx, cy, w, h, mask)):
+		if bool(parts[i].get("seed", false)):
 			return true
 	return false
 
@@ -147,8 +294,9 @@ func raw_rect_of(p: Dictionary) -> Rect2:
 	return G.cell_rect(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]))
 
 
+# 形狀中心（碰撞體與繪圖的原點）；三角形、弧形的中心不在外框正中間，見 PG.pivot
 func raw_center_of(p: Dictionary) -> Vector2:
-	return G.cell_center(float(p["cx"]), float(p["cy"]), float(p["cw"]), float(p["ch"]))
+	return center_at(String(p["id"]), int(p["cx"]), int(p["cy"]), int(p["rot"]))
 
 
 func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
@@ -238,28 +386,12 @@ func damage_peg(idx: int, amount: int) -> int:
 	return int(p["hp"])
 
 
+# 清掉這些格子上的鐵樁；園方設施佔格，can_place 會先擋下，這裡不能把它清掉
 func _clear_seeds_at(cx: int, cy: int, w: int, h: int, mask: Array = []) -> void:
-	if not mask.is_empty():
-		# v4.77：斜擺時只清「輪廓真的蓋到」的鐵樁
-		var cells := {}
-		for o in mask:
-			cells[Vector2i(cx + int((o as Vector2i).x), cy + int((o as Vector2i).y))] = true
-		for p in parts:
-			if not (alive(p) and bool(p.get("seed", false)) and not bool(p.get("hazard", false))):
-				continue
-			for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
-				for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
-					if cells.has(Vector2i(x, y)):
-						remove_idx(int(p["idx"]))
-						break
-		return
-	var area := G.cell_rect(cx, cy, w, h)
-	for p in parts:
-		# 只清鐵樁；園方設施佔格，can_place 會先擋下，這裡不能把它清掉
-		if not alive(p) or not bool(p.get("seed", false)) or bool(p.get("hazard", false)):
-			continue
-		if _overlap(raw_rect_of(p), area):
-			remove_idx(int(p["idx"]))
+	var hits := _blockers(DB.L_MID, cells_at(cx, cy, w, h, mask))
+	for i in hits:
+		if _is_peg(parts[i]):
+			remove_idx(i)
 
 
 func remove_idx(idx: int) -> void:
@@ -274,7 +406,8 @@ func remove_idx(idx: int) -> void:
 	recalc_boost()
 
 
-func move_to(idx: int, cx: int, cy: int, rot: int) -> bool:
+# 玩家搬動或轉向時要傳 bans（game.ban_rects），禁放區才會擋；用原角度放回原位時不用傳
+func move_to(idx: int, cx: int, cy: int, rot: int, bans: Array = []) -> bool:
 	if idx < 0 or idx >= parts.size():
 		return false
 	var p: Dictionary = parts[idx]
@@ -282,7 +415,7 @@ func move_to(idx: int, cx: int, cy: int, rot: int) -> bool:
 		return false
 	var layer := int(p["layer"])
 	var fp := foot(String(p["id"]), rot)
-	if not can_place(String(p["id"]), cx, cy, fp.x, fp.y, idx, rot):
+	if not bool(place_check(String(p["id"]), cx, cy, fp.x, fp.y, idx, rot, bans, false)["ok"]):
 		return false
 	_release(idx, p)
 	_free_body(idx)
@@ -314,30 +447,15 @@ func place_unoccupy(idx: int) -> void:
 
 func _occupy(idx: int, p: Dictionary) -> void:
 	var grid: Dictionary = occ[int(p["layer"])]
-	var mask := PG.cell_mask(DB.def(String(p["id"])), int(p["rot"]))
-	if not mask.is_empty():
-		for o in mask:
-			grid[Vector2i(int(p["cx"]) + int((o as Vector2i).x), int(p["cy"]) + int((o as Vector2i).y))] = idx
-		return
-	for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
-		for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
-			grid[Vector2i(x, y)] = idx
+	for c in cells_of(p):
+		grid[c] = idx
 
 
 func _release(idx: int, p: Dictionary) -> void:
 	var grid: Dictionary = occ[int(p["layer"])]
-	var mask := PG.cell_mask(DB.def(String(p["id"])), int(p["rot"]))
-	if not mask.is_empty():
-		for o in mask:
-			var mk := Vector2i(int(p["cx"]) + int((o as Vector2i).x), int(p["cy"]) + int((o as Vector2i).y))
-			if grid.has(mk) and int(grid[mk]) == idx:
-				grid.erase(mk)
-		return
-	for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
-		for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
-			var key := Vector2i(x, y)
-			if grid.has(key) and int(grid[key]) == idx:
-				grid.erase(key)
+	for c in cells_of(p):
+		if grid.has(c) and int(grid[c]) == idx:
+			grid.erase(c)
 
 
 func _free_body(idx: int) -> void:
@@ -356,6 +474,13 @@ static func bounce_height(b: float) -> float:
 	if b < BOUNCE_SOFT_AT:
 		return b * b
 	return BOUNCE_HIGH if b >= BOUNCE_HIGH_AT else BOUNCE_BASE
+
+
+# 資料 bounce 對應的固定推力（最低離開速度，px/s；0＝不推）
+static func push_speed(b: float) -> float:
+	if b < BOUNCE_SOFT_AT:
+		return 0.0
+	return PUSH_HIGH if b >= BOUNCE_HIGH_AT else PUSH_BASE
 
 
 # 物理材質要填的彈性：彈回高度跟反彈速度的平方成正比
@@ -387,12 +512,11 @@ func _spawn_body(idx: int) -> void:
 		# 葉片長度用資料尺寸的長邊（不隨旋轉後的佔格框變長），
 		# 膠囊預設沿 Y 軸，一律轉 90 度改沿本體 X 軸，跟 _draw_rotor_part 畫的葉片同方向
 		var blades := int(d.get("blades", 1))
-		var long_cells := maxi(int(d["w"]), int(d["h"]))
 		for k in blades:
 			var csr := CollisionShape2D.new()
 			var capr := CapsuleShape2D.new()
-			capr.radius = minf(float(d.get("bar_r", 9.0)), 19.5)
-			capr.height = maxf(2.0 * capr.radius + 4.0, float(long_cells - 1) * G.CELL + G.CELL * 0.72)
+			capr.radius = PG.rotor_radius(d)
+			capr.height = PG.rotor_height(d)
 			csr.rotation = PI * 0.5 + PI * float(k) / float(blades)
 			csr.shape = capr
 			rb.add_child(csr)
@@ -513,8 +637,10 @@ func _recalc_flock() -> void:
 		p["flock_add"] = float(d.get("flock_step", 2.0)) * float(n - 1)
 
 
+# 兩個格線矩形有沒有真的重疊。往內縮半個像素再比：只是邊貼邊的兩塊，
+# 換算成像素會差 0.00006 左右，直接 intersects 會時準時不準
 func _overlap(a: Rect2, b: Rect2) -> bool:
-	return a.intersects(b)
+	return a.grow(-0.5).intersects(b)
 
 
 # =====================================================================

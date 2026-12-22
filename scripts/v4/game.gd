@@ -32,11 +32,11 @@ const LEVELS := 9
 const BOSS_EVERY := 3            # 每兩關之後的第三關是魔王關（3／6／9）
 # v4.55：一般關卡目標提高（550 → 620）；魔王倍率同步下修，魔王關的絕對目標維持 v4.54 的數字
 const BOSS_TARGET_MUL := 1.065   # 魔王關目標分數倍率（620×1.065 ≈ 舊版 550×1.20）
-const TARGET_BASE := 700.0   # v4.59：620 → 700（起始調高）
-const TARGET_GROW := 1.10   # v4.61：改回 1.10（v4.59 曾試 1.075）
-const CURFEW_TARGET_MUL := 0.9   # v4.61：宵禁（只剩 3 隻小豬）突破線再 ×0.9
-# v4.65：每打倒一個魔王，之後一般關卡的突破線多一階（×(1 + ACT_STEP × 已過的魔王數)）；魔王關不吃
-const ACT_STEP := 0.12
+const TARGET_BASE := 6000.0   # 分數改成接力×聲勢後重新校準（舊公式為 700）
+const TARGET_GROW := 1.15   # 每關成長（舊值 1.10）
+const CURFEW_TARGET_MUL := 0.7   # 宵禁（只剩 3 隻小豬）突破線再 ×0.7（舊值 0.9）
+# 每打倒一個魔王進入新章節，之後所有關卡（含魔王關）的基礎再 ×ACT_MUL，逐章累乘
+const ACT_MUL := 1.2
 # 園方設施（v4.59）：第 N 關撒幾個（第 1 關在索引 0），種類依 part_db 的 unlock 關卡解鎖、weight 加權抽
 const HAZARD_COUNT := [0, 0, 1, 1, 2, 2, 2, 3, 3]
 const HAZARD_SEED_BASE := 7700
@@ -92,6 +92,7 @@ const TILE_H := 74.0
 const BTN_MAIN := Rect2(250, 1236, 220, 50)
 const INFO_BOX := Rect2(40, 1236, 196, 50)
 const SCORE_BOX := Rect2(484, 1236, 196, 50)
+const SHOT_BAR := Rect2(40, 1300, 640, 100)   # 算式條（接力 × 聲勢 ＝ 這投分數）：運行與結算時固定在畫面底部
 # 商店版面（v4.13）
 const SHOP_CARD_W := 300.0
 const SHOP_CARD_H := 148.0
@@ -112,6 +113,15 @@ const SHELF_BTN := Rect2(446, 858, 234, 44)
 const LOOT_SKIP := Rect2(190, 1010, 340, 60)
 const HUD_RELIC_SZ := 32.0       # HUD 道具架徽章
 const HUD_RELIC_STEP := 38.0
+const HUD_RELIC_AT := Vector2(158, 99)        # 第 1 格左上角（「代幣」膠囊右邊）
+# 頂部介面由上往下三列：資訊列 → 代幣＋道具架 → 魔王橫幅，再下面才是訊息膠囊。
+# 右緣一律不超過 HUD_RIGHT：發射軌道的出口（含青色警示嘴與軌道上的小豬）最左到 x≈592，要留給它
+const HUD_RIGHT := 584.0
+const HUD_LEFT := 26.0
+const HUD_BAR := Rect2(24, 14, 396, 76)       # v4.73：左側窄卡，右上留給球飛
+const HUD_COIN := Rect2(26, 100, 122, 30)
+const BOSS_BAR := Rect2(26, 138, 558, 74)     # 魔王橫幅（園方反撲＋突破線＋園方手段）
+const BOSS_CHIP_X := 208.0                    # 橫幅內「園方手段」欄的起點
 # 失敗／全破畫面的按鈕（v4.40）
 const PRO_SKIP := Rect2(90, 1060, 240, 60)
 const PRO_NEXT := Rect2(390, 1060, 240, 60)
@@ -126,10 +136,12 @@ const CDX_X := 26.0
 const CDX_Y := 200.0
 const CDX_GAP := 4.0
 const CDX_OPEN := Rect2(226, 792, 268, 46)
-const CDX_TAB_PARTS := Rect2(28, 1126, 154, 50)
-const CDX_TAB_BALLS := Rect2(192, 1126, 154, 50)
-const CDX_TAB_RELICS := Rect2(356, 1126, 154, 50)   # v4.67 抗爭道具頁
-const CDX_BACK := Rect2(520, 1126, 172, 50)
+const CDX_BOTTOM := 1312.0  # 卡片區下緣：畫面加高到 1430 後往下用滿，39 張排 10 列也不必壓矮
+const CDX_TAB_PARTS := Rect2(28, 1326, 154, 50)
+const CDX_TAB_BALLS := Rect2(192, 1326, 154, 50)
+const CDX_TAB_RELICS := Rect2(356, 1326, 154, 50)   # v4.67 抗爭道具頁
+const CDX_BACK := Rect2(520, 1326, 172, 50)
+const CDX_FOOT_Y := 1406.0
 
 # 發射力道只有 10 個刻度（1～10 格），拉把會吸附到格子，比 0～100 好控制
 const POWER_STEPS := 10
@@ -180,8 +192,12 @@ var loot_items: Array = []       # 魔王戰利品三選一（id）
 var relic_fx := {}               # 觸發回饋：id → {t, text}
 var relic_shot := {}             # v4.67 每投只觸發一次的道具（接力棒、全家福）：id → true（每隻小豬清空）
 var miss_total := 0              # v4.67 本場沒進終點站的小豬數（傷疤徽章）
-var relic_used := {}             # 每關只觸發一次的事件型道具：id → true（換關清空）
+var relic_used := {}             # 每關限次的事件型道具：id → 已用次數（換關清空）
+var eq_relay := 0                # 算式條上次顯示的接力（變了就彈一下）
+var eq_relay_ms := 0
+var relic_last_combo := 0        # 上一隻小豬結束時的接力（夜班交接簿；換關歸零）
 var relic_sell_pick := -1        # 點了一下準備賣的道具架索引（再點一次才賣）
+var relic_sell_note := ""        # 選取當下的「再點一次賣出」提示；提示消失或被別的訊息蓋掉，選取就失效
 var hover_relic := ""            # 游標下的道具："held:i"／"shop:i"／"loot:i"
 var relic_tip_pos := Vector2(-1, -1)   # 截圖測試用：指定道具說明視窗的錨點
 
@@ -226,10 +242,10 @@ func _roll_boss() -> void:
 				boss_mods.append({"id": id, "name": "封鎖線", "desc": "園方拉起封鎖線：紅色斜線區塊內不能擺夥伴"})
 			"fewballs":
 				balls_max = 3 + extra_balls
-				boss_mods.append({"id": id, "name": "宵禁", "desc": "宵禁：本關只有 %d 隻小豬能出擊（突破線 -10%%）" % balls_max})
+				boss_mods.append({"id": id, "name": "宵禁", "desc": "宵禁：本關只有 %d 隻小豬能出擊（突破線 -30%%）" % balls_max})
 			"tax":
 				score_tax = 0.85
-				boss_mods.append({"id": id, "name": "管理費", "desc": "園方抽管理費：本關所有聲勢 -15%"})
+				boss_mods.append({"id": id, "name": "管理費", "desc": "園方抽管理費：本關所有分數 -15%"})
 			"pegs":
 				peg_extra = 8
 				boss_mods.append({"id": id, "name": "加裝鐵樁", "desc": "園方連夜加裝鐵樁：起始鐵樁多 8 根"})
@@ -350,6 +366,12 @@ var drag_rot := 0
 var drag_cell := Vector2i(-1, -1)
 var drag_valid := false
 var drag_region_ok := true      # 拖曳中的動物是否在自己的區域（空／陸／海）裡
+# 放不下的說明：拖曳中每次重算；放開／轉向失敗後把標記多留一下（block_hint），手指移開才看得到
+var drag_check := {}            # board.place_check() 的結果（ok／reason／idx／blockers／cells）
+var drag_quiet := false         # 指標在手牌那一帶（要放回去）→ 不算放不下，不顯示原因
+var block_hint := {}            # {check, rect, text}
+var block_hint_t := 0.0
+const BLOCK_HINT_LEN := 1.8
 # v4.74：新增「點一下抓起、再點一下放下」的擺放方式（跟原本按住拖曳並存）
 var drag_tap_ok := false        # 手牌按著還沒移動 → 放開就進入抓著模式
 var drag_press_pos := Vector2.ZERO
@@ -419,6 +441,9 @@ const BALL_COST := {
 var confetti_marks: Array = [] # 彩帶 {p, used, life, fx}
 var ember_marks: Array = []    # 火痕 {p, used, life, fx}
 var web_shots: Array = []      # 蜘蛛絲殘影 {a, b, t}
+var zaps: Array = []           # 電擊柵欄的放電（純畫面，HAZ.zap 畫）：{ball, idx, …}，每隻小豬最多一個
+const ZAP_MAX := 6             # 同時最多幾個；超過 ZAP_FULL 個時全部改畫簡化版
+const ZAP_FULL := 2
 var hover_ball := -1           # 游標停在 HUD 球數列上（顯示球種說明）
 var hover_btn := ""            # 游標下可按的按鈕（v4.40）："fire"、"shop:2"、"retry"…；停用的按鈕不算
 var hover_shop := -1           # 游標下的商店零件卡索引（給說明視窗用）
@@ -528,6 +553,7 @@ func _start_level() -> void:
 	confetti_marks.clear()
 	ember_marks.clear()
 	web_shots.clear()
+	zaps.clear()
 	# 魔王關：先決定本關的限制，再撒釘子與金幣
 	_roll_boss()
 	intro_len = INTRO_TIME_BOSS if boss else INTRO_TIME
@@ -538,6 +564,7 @@ func _start_level() -> void:
 	_seed_hazards()
 	_seed_coins()
 	relic_used.clear()
+	relic_last_combo = 0
 	_sync_relics()
 	# 抗爭道具的開局事件（油漆桶）：放在封條之後，封條的抽選不受道具影響
 	_relic_event("level_start")
@@ -553,17 +580,17 @@ func _start_level() -> void:
 
 
 # 突破線（v4.65）：TARGET_BASE × TARGET_GROW^(關-1)；
-#   魔王關 ×BOSS_TARGET_MUL（宵禁再 ×CURFEW_TARGET_MUL），一般關卡 ×(1 + ACT_STEP × 已打倒的魔王數)
+#   每過一個章節基礎再 ×ACT_MUL；魔王關另外 ×BOSS_TARGET_MUL（宵禁再 ×CURFEW_TARGET_MUL）
 func level_target(lv: int, is_boss: bool, curfew: bool = false) -> float:
-	var base_t := TARGET_BASE * pow(TARGET_GROW, float(lv - 1))
+	var base_t := TARGET_BASE * pow(TARGET_GROW, float(lv - 1)) * act_mul(lv)
 	if is_boss:
 		return roundf(base_t * BOSS_TARGET_MUL * (CURFEW_TARGET_MUL if curfew else 1.0))
-	return roundf(base_t * act_mul(lv))
+	return roundf(base_t)
 
 
-# 一般關卡的難度階：前面已經打倒幾個魔王
+# 章節倍率：前面每打倒一個魔王 ×ACT_MUL
 func act_mul(lv: int) -> float:
-	return 1.0 + ACT_STEP * float((lv - 1) / BOSS_EVERY)
+	return pow(ACT_MUL, float((lv - 1) / BOSS_EVERY))
 
 
 func _has_boss_mod(id: String) -> bool:
@@ -718,9 +745,11 @@ func _place_hazard(rng: RandomNumberGenerator, id: String, rects: Array) -> bool
 		var fp: Vector2i = board.foot(id, rot)
 		if r_hi - fp.y < r_lo:
 			return false
-		var cx := rng.randi_range(0, G.COLS - fp.x)
+		# 平放的長條外框修正後多一格；抽籤範圍與間距照原本的寬度算，既有關卡的設施才會留在原處（只差半格）
+		var flat := 1 if String(d["shape"]) == "rect" and rot % 180 == 0 else 0
+		var cx := mini(rng.randi_range(0, G.COLS - fp.x + flat), G.COLS - fp.x)
 		var cy := rng.randi_range(r_lo, r_hi - fp.y)
-		var cell := Rect2i(cx, cy, fp.x, fp.y)
+		var cell := Rect2i(cx, cy, fp.x - flat, fp.y)
 		if cell.intersects(launch):
 			continue
 		if not board.can_place(id, cx, cy, fp.x, fp.y, -1, rot):
@@ -728,7 +757,7 @@ func _place_hazard(rng: RandomNumberGenerator, id: String, rects: Array) -> bool
 		if _ban_blocked(cx, cy, fp.x, fp.y):
 			continue
 		# 鐵樁不佔格：穿過型設施也不要壓在鐵樁上（看起來像同一格兩樣東西）
-		if _stone_near(cx - 1, cy - 1, fp.x + 2, fp.y + 2):
+		if _stone_near(cx - 1, cy - 1, fp.x - flat + 2, fp.y + 2):
 			continue
 		var ok := true
 		for q in rects:
@@ -774,7 +803,7 @@ func place_cap() -> int:
 func _dispatch_for_ball() -> int:
 	if ball_index == 0:
 		return mini(place_cap(), DB.dispatch_start_of(school) + place_extra + int(relic_mod("dispatch_start")))
-	return mini(place_cap(), place_left + DB.dispatch_gain_of(school))
+	return mini(place_cap(), place_left + DB.dispatch_gain_of(school) + int(relic_mod("dispatch_gain")))
 
 
 # 手牌第 i 張是否還能擺：沒擺過、而且耗費不超過剩下的派遣點
@@ -839,6 +868,13 @@ func _slot_text(m: float) -> String:
 	if is_equal_approx(m * 10.0, roundf(m * 10.0)):
 		return "×%.1f" % m
 	return "×%.2f" % m
+
+
+# 說明視窗的尺寸：照沒轉時的實際佔格換算成設計格，有半格才顯示小數
+static func _size_text(d: Dictionary) -> String:
+	var s := Vector2(PG.foot(d, 0)) / float(G.GS)
+	var fmt := func(v: float) -> String: return "%d" % int(v) if is_equal_approx(v, roundf(v)) else "%.1f" % v
+	return "%s×%s格" % [fmt.call(s.x), fmt.call(s.y)]
 
 
 func _slot_color(m: float) -> Color:
@@ -1001,6 +1037,8 @@ func _begin_ball() -> void:
 	# v4.17：每回合從牌庫抽 4 張（不足 4 張就抽剩下的，再把棄牌洗回牌庫供下回合）
 	_refill_hand()
 	place_left = _dispatch_for_ball()
+	if ball_index > 0:
+		_relic_pulse_mod("dispatch_gain")
 	score.begin_shot()
 	# 抗爭道具：每隻小豬的起始接力（哨子）與起始倍率（紙糊皇冠）
 	score.add_combo(int(relic_mod("combo_start")))
@@ -1129,19 +1167,28 @@ func _launch(power: float) -> void:
 	ball.set_meta("gspeed", 3200.0)
 
 
+# 魔王關的管理費：整投分數最後才打折
+func _taxed(v: float) -> float:
+	return roundf(v * score_tax) if score_tax < 0.999 else v
+
+
 func _after_shot() -> void:
-	var shot := roundf(score.shot_total)
-	if score_tax < 0.999:
-		shot = roundf(shot * score_tax)
+	# 全部小豬都結算完才算：有效接力 × 已進站聲勢
+	var shot := _taxed(score.shot_score(score.hype_pool))
+	if debug:
+		print("SHOT level=%d combo=%d relay=%d hype=%d shot=%d" % [level, score.combo, score.relay(), int(score.hype_pool), int(shot)])
 	level_score += shot
 	ball_scores.append(shot)
 	ball_index += 1
+	relic_last_combo = int(score.combo)
 	score.begin_shot()
 	# 只要這顆球結算完就已經達到門檻，直接過關，不用把 5 顆球打完
 	if level_score >= target or ball_index >= balls_max:
 		_finish_level()
 	else:
 		_begin_ball()
+		# 算式條收起後，乘完的分數從累計牌旁邊飄出來
+		_add_float(Vector2(505, 62), "+%d 分" % int(shot), COMIC.YEL if shot > 0.0 else Color("#b9b6cf"), 18)
 
 
 func _finish_level() -> void:
@@ -1506,8 +1553,6 @@ func relic_full() -> bool:
 # 把數值型道具寫進計分與小豬管理（持有清單一改就呼叫）
 func _sync_relics() -> void:
 	if score != null:
-		score.combo_cap = minf(maxf(ScoreScript.COMBO_CAP, RDB.COMBO_CAP_LIMIT),
-			ScoreScript.COMBO_CAP + relic_mod("combo_cap"))
 		var rp := {}
 		for rg in DB.REGION_ORDER:
 			var v := relic_mod("pts_" + String(rg))
@@ -1516,11 +1561,13 @@ func _sync_relics() -> void:
 		score.region_pts = rp
 		score.mult_cap = ScoreScript.BALL_MULT_CAP + relic_mod("mult_cap")
 		score.pts_mul = 1.0 + relic_mod("pts_mul")
+		score.combo_hit = int(relic_mod("combo_hit"))
 		var hd: Array = []
 		for id in relics:
 			var d: Dictionary = RDB.def(String(id))
 			if String(d.get("eff", "")) == "herd_pts":
-				hd.append({"region": String(d.get("region", "land")), "min": int(d.get("min", 6)), "val": float(d.get("val", 0.0))})
+				var hr := String(d.get("region", "land"))
+				hd.append({"id": String(id), "region": hr, "need": d.get("need", [hr]), "min": int(d.get("min", 1)), "val": float(d.get("val", 0.0))})
 		score.herd = hd
 		if board != null:
 			score.region_count = Callable(board, "region_counts")
@@ -1531,6 +1578,7 @@ func _sync_relics() -> void:
 		balls.charge_combo = int(relic_mod("charge_combo"))
 		balls.split_decay_add = relic_mod("split_decay")
 		balls.no_drain_pts = relic_mod("no_drain_pts") > 0.0
+		balls.haz_break_pts = relic_mod("haz_break_pts")
 
 
 # 拿到一件道具：不重複、架子滿了拿不到
@@ -1543,7 +1591,7 @@ func add_relic(id: String) -> bool:
 	return true
 
 
-# 賣掉道具架第 i 件：拿回買價一半，回傳拿到的代幣（-1＝沒賣）
+# 賣掉道具架第 i 件：拿回買價的 1/3，回傳拿到的代幣（-1＝沒賣）
 func sell_relic(i: int) -> int:
 	if i < 0 or i >= relics.size():
 		return -1
@@ -1624,14 +1672,35 @@ func buy_relic(i: int) -> bool:
 	return true
 
 
-# 道具架上點一下：第一次選起來（顯示賣價），再點一次才賣（防手滑）
+# 第 i 件是不是還在等「再點一次」：選取跟提示綁在一起，提示不在了就要重新問
+func _relic_sell_armed(i: int) -> bool:
+	return i >= 0 and i == relic_sell_pick and i < relics.size() and state in ["shop", "loot"] \
+		and shop_note_t > 0.0 and shop_note == relic_sell_note
+
+
+# 取消選取，還在顯示的「再點一次賣出」提示一起收掉
+func _relic_sell_cancel() -> void:
+	if relic_sell_pick >= 0 and shop_note == relic_sell_note:
+		shop_note = ""
+		shop_note_t = 0.0
+	# 阿撿那句「再點一次」也要收回，不然畫面還在叫玩家點
+	if racc_line == RACC_RELIC_SELL_ASK:
+		racc_line = RACC_OPEN
+	relic_sell_pick = -1
+	queue_redraw()
+
+
+# 道具架上點一下：第一次選起來（顯示賣價），提示還在時再點一次才賣（防手滑）；逾時再點只會重新詢問
 func _relic_sell_click(i: int) -> void:
 	if i < 0 or i >= relics.size():
 		return
-	if relic_sell_pick != i:
+	if not _relic_sell_armed(i):
 		relic_sell_pick = i
 		var id := String(relics[i])
 		shop_note = "再點一次賣出「%s」+%d 代幣" % [String(RDB.def(id)["name"]), RDB.sell_price(id)]
+		if RDB.is_loot(id):
+			shop_note += "，賣掉就買不回來"
+		relic_sell_note = shop_note
 		shop_note_t = 2.4
 		_racc_say(RACC_RELIC_SELL_ASK)
 		queue_redraw()
@@ -1642,36 +1711,59 @@ func _relic_sell_click(i: int) -> void:
 		_shop_say("%s賣回給阿撿 +%d 代幣" % [nm, got], RACC_RELIC_SELL % got)
 
 
-# 事件型道具：on ＝ level_start／level_clear（落地走 relic_land_bonus）
+# 事件型道具：on ＝ level_start／ball_begin／level_clear（落地走 relic_land_bonus）
+#   照資料的 ord 由小到大處理（同 ord 的效果彼此可交換），結果跟取得順序無關
 func _relic_event(on: String) -> void:
-	for id in relics:
+	var order: Array = relics.duplicate()
+	order.sort_custom(func(a, b) -> bool:
+		return int(RDB.def(String(a)).get("ord", 0)) < int(RDB.def(String(b)).get("ord", 0)))
+	for id in order:
 		var d: Dictionary = RDB.def(String(id))
 		if String(d.get("on", "")) != on:
 			continue
 		match String(d.get("eff", "")):
 			"paint_low":
-				# 倍率最低的那一格（同倍率取最左邊）漆成 val；已經 ≥ val 就不用漆
+				# 倍率最低的 n 格（同倍率取最左邊）漆成 val；已經 ≥ val 就不用漆
 				var arr: Array = board.slot_muls
-				var lo := -1
-				for k in arr.size():
-					if lo < 0 or float(arr[k]) < float(arr[lo]) - 0.001:
-						lo = k
-				if lo >= 0 and float(arr[lo]) < float(d.get("val", 1.0)):
+				var painted := false
+				for k in int(d.get("n", 1)):
+					var lo := -1
+					for j in arr.size():
+						if lo < 0 or float(arr[j]) < float(arr[lo]) - 0.001:
+							lo = j
+					if lo < 0 or float(arr[lo]) >= float(d.get("val", 1.0)):
+						break
 					arr[lo] = float(d.get("val", 1.0))
+					painted = true
+				if painted:
 					board.slot_muls = arr
 					relic_pulse(String(id), String(d.get("pop", "")))
 			"paint_high":
-				var arr2: Array = board.slot_muls
-				var hi := -1
-				for k in arr2.size():
-					if board.slot_seals.has(k):
-						continue
-					if hi < 0 or float(arr2[k]) > float(arr2[hi]) + 0.001:
-						hi = k
+				var hi := _best_slot()
 				if hi >= 0:
+					var arr2: Array = board.slot_muls
 					arr2[hi] = float(arr2[hi]) + float(d.get("val", 0.5))
 					board.slot_muls = arr2
 					relic_pulse(String(id), String(d.get("pop", "")))
+			"paint_spread":
+				var mid := _best_slot()
+				if mid >= 0:
+					var arr3: Array = board.slot_muls
+					for k in [mid - 1, mid + 1]:
+						if k >= 0 and k < arr3.size():
+							arr3[k] = maxf(float(arr3[k]), float(arr3[mid]))
+					board.slot_muls = arr3
+					relic_pulse(String(id), String(d.get("pop", "")))
+			"combo_keep":
+				var kept := mini(int(d.get("cap", 15)), int(float(relic_last_combo) * float(d.get("val", 0.5))))
+				if kept > 0:
+					score.add_combo(kept)
+					relic_pulse(String(id), "接力 +%d" % kept)
+			"ball_ramp":
+				if ball_index > 0:
+					var ramp := float(d.get("val", 0.1)) * float(ball_index)
+					score.ball_mult = minf(score.mult_cap, score.ball_mult + ramp)
+					relic_pulse(String(id), "倍率 +%.2f" % ramp)
 			"last_mult":
 				if ball_index == balls_max - 1:
 					score.ball_mult = minf(score.mult_cap, score.ball_mult * (1.0 + float(d.get("val", 0.25))))
@@ -1685,6 +1777,18 @@ func _relic_event(on: String) -> void:
 					relic_pulse(String(id), "+%d 代幣" % got)
 
 
+# 倍率最高、沒被封條封住的終點站格子（同倍率取最左邊；-1＝沒有）
+func _best_slot() -> int:
+	var arr: Array = board.slot_muls
+	var hi := -1
+	for k in arr.size():
+		if board.slot_seals.has(k):
+			continue
+		if hi < 0 or float(arr[k]) > float(arr[hi]) + 0.001:
+			hi = k
+	return hi
+
+
 # 落地加成（ball_mgr._settle 呼叫，回傳加進 extra 的聲勢）：開幕彩帶＝每關第 1 隻小豬第一次進站
 func relic_land_bonus(ball: RigidBody2D) -> float:
 	var add := 0.0
@@ -1695,12 +1799,14 @@ func relic_land_bonus(ball: RigidBody2D) -> float:
 		match String(d.get("eff", "")):
 			"first_land_pts":
 				if ball_index == 0 and not relic_used.has(String(id)):
-					relic_used[String(id)] = true
+					relic_used[String(id)] = 1
 					add += float(d.get("val", 0.0))
 					relic_pulse(String(id), String(d.get("pop", "")))
-			"land_pts":
-				add += float(d.get("val", 0.0))
-				relic_pulse(String(id), String(d.get("pop", "")))
+			"land_combo_pts":
+				var shout := minf(float(d.get("cap", 150)), float(d.get("val", 0.0)) * float(score.combo))
+				if shout > 0.0:
+					add += shout
+					relic_pulse(String(id), "+%d" % int(shout))
 	return add
 
 
@@ -1716,13 +1822,16 @@ func relic_land_mul() -> float:
 	return m
 
 
-# v4.67 救生圈（miss_save）：每關 1 次，沒進站的小豬改算 ×val 格；回傳 0＝不救
+# v4.67 救生圈（miss_save）：每關 uses 次，沒進站的小豬改算 ×val 格；回傳 0＝不救
 func relic_miss_save(_ball: RigidBody2D) -> float:
 	for id in relics:
 		var d: Dictionary = RDB.def(String(id))
-		if String(d.get("eff", "")) != "miss_save" or relic_used.has(String(id)):
+		if String(d.get("eff", "")) != "miss_save":
 			continue
-		relic_used[String(id)] = true
+		var used := int(relic_used.get(String(id), 0))
+		if used >= int(d.get("uses", 1)):
+			continue
+		relic_used[String(id)] = used + 1
 		relic_pulse(String(id), String(d.get("pop", "")))
 		return float(d.get("val", 0.5))
 	return 0.0
@@ -1746,21 +1855,22 @@ func _relic_flat_pts() -> float:
 
 # 這次撞擊有吃到 flat／herd 加成的道具都彈一下
 func _relic_pulse_flat(d: Dictionary) -> void:
+	for h in score.herd:
+		if score.herd_active(h, String(d.get("region", ""))):
+			relic_pulse(String(h["id"]))
 	for id in relics:
 		var rd: Dictionary = RDB.def(String(id))
 		if String(rd.get("on", "")) != "flat":
 			continue
 		match String(rd.get("eff", "")):
-			"herd_pts":
-				if String(rd.get("region", "")) == String(d.get("region", "")) and score.herd_active(d):
-					relic_pulse(String(id))
 			"thin_deck_pts", "scar_pts":
 				if score.flat_pts > 0.0:
 					relic_pulse(String(id))
 
 
-# v4.67 撞擊事件（on = hit）：接力棒＝一投的接力達 min 時倍率 ×(1+val)，每投一次
-func _relic_hit_event(ball: RigidBody2D) -> void:
+# v4.67 撞擊事件（on = hit）：接力棒＝一投的接力達 min 時倍率 ×(1+val)，每投一次；
+#   影印機＝第一次撞到夥伴（鐵樁不算）時分裂 1 隻援軍，每投一次
+func _relic_hit_event(ball: RigidBody2D, p: Dictionary = {}) -> void:
 	for id in relics:
 		var d: Dictionary = RDB.def(String(id))
 		if String(d.get("on", "")) != "hit" or relic_shot.has(String(id)):
@@ -1772,6 +1882,12 @@ func _relic_hit_event(ball: RigidBody2D) -> void:
 					score.ball_mult = minf(score.mult_cap, score.ball_mult * (1.0 + float(d.get("val", 0.2))))
 					relic_pulse(String(id), String(d.get("pop", "")))
 					on_ball_mult(ball, score.ball_mult)
+			"hit_split":
+				if not bool(p.get("seed", false)) and balls.balls.size() < balls.MAX_BALLS and int(ball.get_meta("splits")) < 2:
+					relic_shot[String(id)] = true
+					# 物理回呼裡不能新增節點，延後一幀（跟兔子分裂同一條路）
+					balls.call_deferred("_split_late", ball)
+					relic_pulse(String(id), String(d.get("pop", "")))
 
 
 # v4.67 分身事件（on = split）：全家福＝機台上同時 ≥ min 隻小豬時每隻 +val 聲勢，每投一次
@@ -1850,7 +1966,7 @@ func _after_clear() -> void:
 
 
 func _open_loot() -> void:
-	loot_items = RDB.roll_loot(level, relics, BOSS_EVERY)
+	loot_items = RDB.roll_loot(level, relics, BOSS_EVERY, school)
 	if loot_items.is_empty():
 		_open_shop()
 		return
@@ -1902,8 +2018,15 @@ func _boss_who(lv: int) -> String:
 # =====================================================================
 func _process(delta: float) -> void:
 	message_t = maxf(0.0, message_t - delta)
+	block_hint_t = maxf(0.0, block_hint_t - delta)
 	intro_t = maxf(0.0, intro_t - delta)
 	racc_t = maxf(0.0, racc_t - delta)
+	if shop_note_t > 0.0:
+		shop_note_t = maxf(0.0, shop_note_t - delta)
+		if shop_note_t <= 0.0:
+			queue_redraw()
+	if relic_sell_pick >= 0 and not _relic_sell_armed(relic_sell_pick):
+		_relic_sell_cancel()
 	state_t += delta
 	_update_hit_stop()
 	_update_knockback(delta)
@@ -1982,7 +2105,7 @@ func _update_floaters(delta: float) -> void:
 		if float(q["t"]) >= float(q["life"]):
 			floaters.remove_at(i)
 		else:
-			q["p"] = (q["p"] as Vector2) + Vector2(0, -36.0 * delta)
+			q["p"] = (q["p"] as Vector2) + Vector2(0, float(q.get("vy", -36.0)) * delta)
 		i -= 1
 
 
@@ -2016,7 +2139,9 @@ func _update_fx(delta: float) -> void:
 			w["p"] = (w["p"] as Vector2) + Vector2(0, -46.0 * delta)
 		j -= 1
 	if fx_layer != null:
+		_update_zaps(delta)
 		fx_layer.items = fx
+		fx_layer.zaps = zaps
 		fx_layer.queue_redraw()
 
 
@@ -2205,8 +2330,10 @@ func _draw_flight_score(font: Font) -> void:
 	# 小標籤「本關累計／目標」貼在牌子右側，避免和上方提示列打架
 	var cfs := maxi(5, int(round(11.0 * u)))
 	if not gate:
-		COMIC.text(self, font, Vector2(r.end.x + 10.0 * u, r.position.y + r.size.y * 0.5 + cfs * 0.36),
-			"聲勢　/ %d" % int(target), cfs, Color(1, 1, 1, 0.9), 2.2 * u)
+		var lx := r.end.x + 10.0 * u
+		var my := r.position.y + r.size.y * 0.5
+		COMIC.text(self, font, Vector2(lx, my - 4.0 * u), "本關累計", cfs, Color(1, 1, 1, 0.9), 2.2 * u)
+		COMIC.text(self, font, Vector2(lx, my + 13.0 * u), "突破線 %d" % int(target), cfs, COMIC.YEL, 2.2 * u)
 	# 分數本體：黑字不加外框（加了會糊），紅字才上黑外框
 	var tpos := Vector2(r.position.x + pad, r.position.y + float(fs) * 1.22)
 	var ow := 0.0 if ink_col == C_INK else 2.4 * u
@@ -2274,7 +2401,9 @@ func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -
 			_relic_pulse_flat(d)
 		if not bool(p.get("seed", false)):
 			_relic_pulse_mod("pts_mul")
-		_relic_hit_event(ball)
+		if not bool(p.get("seed", false)):
+			_relic_pulse_mod("combo_hit")
+		_relic_hit_event(ball, p)
 	var col: Color = d["color"]
 	# 零件被擊退：往球飛來的方向彈開幾像素，之後彈回原位
 	var kick := ball.linear_velocity.normalized()
@@ -2317,7 +2446,7 @@ func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -
 
 
 func on_ball_mult(ball: RigidBody2D, mult: float) -> void:
-	_add_float(ball.position + Vector2(0, -16), "×%.1f" % mult, C_WARM, 17)
+	_add_float(ball.position + Vector2(0, -16), "聲勢 ×%.2f" % mult, C_WARM, 17)
 	_add_fx(ball.position, Vector2.ZERO, 0.45, C_WARM, 30.0, "ring")
 	_add_shake(SHAKE_BIG)
 
@@ -2340,7 +2469,7 @@ func on_field_trigger(ball: RigidBody2D, ctr: Vector2, d: Dictionary) -> void:
 
 
 # 卡球救援（v4.68 提示）：浮字寫第幾次救援；最後一次另外在 HUD 警告「再卡住就 0 分」
-func on_ball_nudge(ball: RigidBody2D, n: int = 1, max_n: int = 4) -> void:
+func on_ball_nudge(ball: RigidBody2D, n: int = 1, max_n: int = BallScript.MAX_NUDGE) -> void:
 	_add_fx(ball.position, Vector2.ZERO, 0.3, C_MAGENTA, 16.0, "ring")
 	var at := ball.position + Vector2(0, -float(ball.get_meta("br", 17.0)) - 26.0)
 	if n >= max_n:
@@ -2559,6 +2688,100 @@ func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> vo
 # =====================================================================
 # 園方設施的回饋（v4.59）
 # =====================================================================
+# 電擊柵欄放電：每次觸電（on_hazard_effect）播一次；同一隻小豬又觸電就把舊的換掉重播，不會疊出兩份
+func _add_zap(ball: RigidBody2D, p: Dictionary, block: bool) -> void:
+	for i in range(zaps.size() - 1, -1, -1):
+		if zaps[i]["ball"] == ball:
+			zaps.remove_at(i)
+	if zaps.size() >= ZAP_MAX:
+		zaps.remove_at(0)
+	zaps.append({"ball": ball, "idx": int(p["idx"]), "t": 0.0, "block": block,
+		"life": HAZ.ZAP_BLOCK_LIFE if block else HAZ.ZAP_LIFE,
+		"key": fposmod(ball.position.x * 3.7 + ball.position.y * 1.3, 997.0)})
+	_sync_zaps()
+
+
+# 小豬不見就收掉；柵欄被拆掉（或小豬飛遠了）就只剩小豬身上的電，不再從柵欄拉電弧
+const ZAP_REACH := 150.0
+func _update_zaps(delta: float) -> void:
+	for i in range(zaps.size() - 1, -1, -1):
+		var z: Dictionary = zaps[i]
+		z["t"] = float(z["t"]) + delta
+		if float(z["t"]) >= float(z["life"]) or not is_instance_valid(z["ball"]) or bool(z["ball"].get_meta("settled", false)):
+			zaps.remove_at(i)
+	_sync_zaps()
+
+
+func _sync_zaps() -> void:
+	for z in zaps:
+		if not is_instance_valid(z["ball"]):
+			continue
+		z["c"] = z["ball"].position
+		z["r"] = float(z["ball"].get_meta("br", G.BALL_R))
+		z["lite"] = zaps.size() > ZAP_FULL
+		var p: Dictionary = board.parts[int(z["idx"])] if int(z["idx"]) < board.parts.size() else {}
+		var alive: bool = not p.is_empty() and board.alive(p)
+		if alive:
+			var ax := Vector2(PG.bar_half(DB.def(String(p["id"]))), 0).rotated(PG.rot_rad(int(p["rot"])))
+			z["a"] = board.center_of(p) - ax
+			z["b"] = board.center_of(p) + ax
+		elif not z.has("a"):
+			z["a"] = z["c"]
+			z["b"] = z["c"]
+		z["linked"] = alive and (z["c"] as Vector2).distance_to(((z["a"] as Vector2) + (z["b"] as Vector2)) * 0.5) < ZAP_REACH
+
+
+# 觸電飄字：固定在柵欄「小豬的另一側」不飄動，不蓋住小豬的臉，也避開柵欄上方往上飄的耐久／拆除字。
+# 同一隻又觸電 → 原地換新；不同小豬同時觸電 → 往外一行一行排，最多 SHOCK_ROWS 行，滿了換掉最舊的
+const SHOCK_ROWS := 3
+const SHOCK_ROW_H := 23.0
+func _add_shock_float(ball: RigidBody2D, p: Dictionary, text: String) -> void:
+	var idx := int(p["idx"])
+	var ctr: Vector2 = board.raw_center_of(p)
+	var dir := 1.0 if ball.position.y <= ctr.y else -1.0
+	var used_rows := {}
+	var oldest := -1
+	for i in range(floaters.size() - 1, -1, -1):
+		var q: Dictionary = floaters[i]
+		if int(q.get("shock", -1)) != idx:
+			continue
+		if is_same(q["ball"], ball):
+			floaters.remove_at(i)
+			oldest -= 1 if oldest > i else 0
+		elif float(q["dir"]) == dir:
+			used_rows[int(q["row"])] = true
+			if oldest < 0 or float(q["t"]) > float(floaters[oldest]["t"]):
+				oldest = i
+	var row := 0
+	while used_rows.has(row):
+		row += 1
+	if row >= SHOCK_ROWS:
+		row = int(floaters[oldest]["row"])
+		floaters.remove_at(oldest)
+	var half: float = board.raw_rect_of(p).size.y * 0.5
+	var y := ctr.y + dir * (half + (32.0 if dir > 0.0 else 50.0) + SHOCK_ROW_H * float(row))
+	var hw := _get_ui_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5 + 8.0
+	floaters.append({"p": Vector2(clampf(ctr.x, G.FX0 + hw, G.FX1 - hw), y), "text": text, "c": Color("#ff6b6b"), "s": 15,
+		"t": 0.0, "life": 0.9, "vy": 0.0, "shock": idx, "ball": ball, "dir": dir, "row": row})
+
+
+# 這座設施現在還會不會對場上的小豬起作用（會才跳電弧）。資料有 every_hit：每撞一次都電，所以一直有效到被拆掉；
+# 沒有的：每隻只作用一次，飛行中每一隻都碰過了（used）就停，下一隻小豬再恢復
+func _hazard_live(p: Dictionary) -> bool:
+	if not board.alive(p):
+		return false
+	if bool(DB.def(String(p["id"])).get("every_hit", false)):
+		return true
+	var seen := false
+	for b in balls.balls:
+		if not is_instance_valid(b) or bool(b.get_meta("settled", false)):
+			continue
+		seen = true
+		if not (b.get_meta("used", {}) as Dictionary).has(int(p["idx"])):
+			return true
+	return not seen
+
+
 func on_hazard_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, info: Dictionary) -> void:
 	var at: Vector2 = ball.position + Vector2(0, -22)
 	var label := String(d["name"])
@@ -2570,20 +2793,24 @@ func on_hazard_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, info: Dic
 				_relic_pulse_mod("no_drain_pts")
 			if int(info.get("combo", 0)) > 0:
 				label += "・接力 -%d" % int(info["combo"])
-			_add_fx(ball.position, Vector2.ZERO, 0.30, HAZ.YEL, 22.0, "ring")
+			var block := bool(info.get("immune", false))
+			_add_zap(ball, p, block)
+			# 這四顆火花用全域亂數，數量固定（改了會動到飛行中的亂數序列）
 			for i in 4:
 				_add_fx(ball.position, Vector2(randf_range(-70, 70), randf_range(-70, 30)), 0.2, HAZ.YEL, 3.5, "spark")
-			_add_shake(SHAKE_HIT * 0.6)
+			_add_shake(SHAKE_HIT * (0.25 if block else 0.6))
+			_add_shock_float(ball, p, label)
+			return
 		"damp":
 			label = "吸震！"
 			if bool(info.get("resist", false)):
 				label = "吸震！止滑"
 				_relic_pulse_mod("slow_resist")
 		"watch":
-			label = "被拍到 ×%.2f" % float(info.get("mult", 0.85))
+			label = "被拍到！聲勢 ×%.2f" % float(info.get("mult", 0.85))
 			_add_fx(board.raw_center_of(p), Vector2.ZERO, 0.4, C_BOSS_RED, 40.0, "ring")
 		"glue":
-			label = "黏住！接力歸零" if int(info.get("combo", 0)) > 0 else "黏住！"
+			label = "黏住！接力 %d→%d" % [int(info["before"]), int(info["after"])] if int(info.get("combo", 0)) > 0 else "黏住！"
 			if bool(info.get("resist", false)):
 				_relic_pulse_mod("slow_resist")
 		"fan":
@@ -2602,6 +2829,7 @@ func on_hazard_chip(ball: RigidBody2D, ctr: Vector2, d: Dictionary, hp: int) -> 
 
 # 拆掉設施：這隻小豬的聲勢獎勵已由 ball_mgr 加進 raw；這裡給代幣（走 coin_total，跟撿代幣一樣）
 func on_hazard_broken(ball: RigidBody2D, ctr: Vector2, d: Dictionary, bonus: float) -> void:
+	_relic_pulse_mod("haz_break_pts")
 	var coins_got := int(d.get("break_coins", 0))
 	coin_total += coins_got
 	coin_taken += coins_got
@@ -2640,7 +2868,7 @@ func on_ball_returned() -> void:
 
 func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float) -> void:
 	var col := C_NEON
-	var label := "%s  +%d" % [_slot_text(pmul), int(total)]
+	var label := "聲勢 +%d（%s）" % [int(total), _slot_text(snappedf(pmul, 0.01))]
 	if pmul >= 1.49:
 		col = _slot_color(pmul)
 	elif pmul < 0.99:
@@ -2648,7 +2876,6 @@ func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float)
 	if not pocket.is_empty():
 		var pd: Dictionary = DB.def(String(pocket["id"]))
 		col = pd["color"]
-		label = "終點站 ×%.1f  +%d" % [pmul, int(total)]
 		_add_fx(Vector2(pos.x, G.LAND_Y - 12.0), Vector2.ZERO, 0.55, col, 34.0, "ring")
 		_add_shake(SHAKE_BIG)
 	_add_float(Vector2(pos.x, G.LAND_Y - 40.0), label, col, 17)
@@ -2848,10 +3075,9 @@ func _update_hover(pos: Vector2) -> void:
 		hr = "shop:" + hbtn.substr(6)
 	elif hbtn.begins_with("held:"):
 		hr = hbtn
-	elif _hud_relic_visible() and not _hud_relic_zoomed():
+	elif _hud_relic_visible() and not _hud_relic_zoomed() and drag_idx < 0 and move_idx < 0:
 		for i in relics.size():
-			var c := _hud_relic_center(i)
-			if Rect2(c - Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ) * 0.5, Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ)).grow(3.0).has_point(pos):
+			if _hud_relic_rect(i).grow(3.0).has_point(pos):
 				hr = "hud:%d" % i
 	if hr != hover_relic:
 		hover_relic = hr
@@ -3013,6 +3239,9 @@ func _on_press(pos: Vector2) -> void:
 		# 達標畫面：點任意位置直接進商店（魔王關先到戰利品三選一；不點的話 2.2 秒後也會自動進）
 		_after_clear()
 		return
+	# 賣出確認中點了道具架以外的地方＝取消
+	if relic_sell_pick >= 0 and state in ["shop", "loot"] and not _held_rect(relic_sell_pick, _held_y()).has_point(pos):
+		_relic_sell_cancel()
 	if state == "loot":
 		_loot_press(pos)
 		return
@@ -3072,7 +3301,7 @@ func _on_press(pos: Vector2) -> void:
 			return
 		if drag_valid and _place_held():
 			return
-		message = "這裡放不下——換個位置（滾輪旋轉、Esc 放回）"
+		message = "點盤面放下，點手牌放回" if drag_quiet else "放不下：%s（滾輪旋轉、Esc 放回）" % _drag_block_text()
 		message_t = 1.6
 		queue_redraw()
 		return
@@ -3095,14 +3324,16 @@ func _on_press(pos: Vector2) -> void:
 			queue_redraw()
 			return
 		var mp: Dictionary = board.parts[move_idx]
-		if drag_cell == move_origin and posmod(move_rot - move_rot0, 360) == 0:
+		# 形狀中心不一定落在身體上（三角形、弧形），所以點在身體任何地方、手指沒移開也算原地
+		if (drag_cell == move_origin or pos.distance_to(move_press_pos) <= TAP_MAX_DIST) \
+				and posmod(move_rot - move_rot0, 360) == 0:
 			# 原地點一下：轉 45°（手機沒有滾輪也能轉）
 			_tap_rotate(move_idx)
 			move_hold = false
 			move_idx = -1
 			queue_redraw()
 			return
-		if drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot):
+		if drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot, ban_rects):
 			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]),
 				int(mp["cw"]), int(mp["ch"]))
 			message = "%s 移到 (%d,%d)" % [String(DB.def(String(mp["id"]))["name"]), drag_cell.x, drag_cell.y]
@@ -3112,7 +3343,7 @@ func _on_press(pos: Vector2) -> void:
 			drag_valid = false
 			queue_redraw()
 			return
-		message = "這裡放不下——換個位置（滾輪旋轉、Esc 放回原位）"
+		message = "點盤面放下，按 Esc 放回原位" if drag_quiet else "放不下：%s（滾輪旋轉、Esc 放回原位）" % _drag_block_text()
 		message_t = 1.6
 		queue_redraw()
 		return
@@ -3286,6 +3517,8 @@ func _on_release(pos: Vector2) -> void:
 		drag_tap_ok = false
 		if drag_valid:
 			_place_held()
+		elif not drag_quiet:
+			_block_hint_from_drag("放回手牌")
 		drag_idx = -1
 		drag_valid = false
 		drag_hold = false
@@ -3309,13 +3542,17 @@ func _on_release(pos: Vector2) -> void:
 			return_to_hand(move_idx)
 			message = "收回%s，派遣點剩 %d/%d" % [String(DB.def(rid)["name"]), place_left, place_cap()]
 			message_t = 1.6
-		elif drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot):
+		elif drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot, ban_rects):
 			var mp: Dictionary = board.parts[move_idx]
 			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]), int(mp["cw"]), int(mp["ch"]))
-		elif not board.move_to(move_idx, move_origin.x, move_origin.y, move_rot):
+		else:
+			if not drag_valid and not drag_quiet:
+				_block_hint_from_drag("放回原位")
 			# v4.51：搬動中按 Q／E 轉了角度又放在不合法的位置 → 新角度塞不回原位時，
 			# 舊版 move_to 失敗後夥伴就卡在 cx = -99（消失、沒有碰撞、再也點不到）；改成用原角度放回
-			board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
+			# 新角度會伸進禁放區也算塞不回去
+			if not board.move_to(move_idx, move_origin.x, move_origin.y, move_rot, ban_rects):
+				board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
 		move_idx = -1
 		move_hold = false
 		drag_valid = false
@@ -3326,21 +3563,28 @@ func _on_release(pos: Vector2) -> void:
 func _tap_rotate(idx: int) -> void:
 	var p: Dictionary = board.parts[idx]
 	var id := String(p["id"])
-	var old_fp: Vector2i = board.foot(id, move_rot)
 	var nr := posmod(move_rot + TAP_ROT_STEP, 360)
 	var nf: Vector2i = board.foot(id, nr)
-	var cx := move_origin.x + int(floor(float(old_fp.x - nf.x) * 0.5))
-	var cy := move_origin.y + int(floor(float(old_fp.y - nf.y) * 0.5))
+	# 形狀中心留在原地。中心一下對齊格線、一下對齊格子中央時會差半格，
+	# 去程往左上、回程往右下，連點幾下才不會越跑越遠
+	var pv := PG.pivot(DB.def(id), move_rot)
+	var dp := pv - PG.pivot(DB.def(id), nr)
+	var cx := move_origin.x + int(floor(dp.x) if is_equal_approx(pv.x, floor(pv.x)) else ceil(dp.x))
+	var cy := move_origin.y + int(floor(dp.y) if is_equal_approx(pv.y, floor(pv.y)) else ceil(dp.y))
 	cx = clampi(cx, 0, G.COLS - nf.x)
 	cy = clampi(cy, 0, G.ROWS - nf.y)
-	if board.move_to(idx, cx, cy, nr) or board.move_to(idx, move_origin.x, move_origin.y, nr):
+	if board.move_to(idx, cx, cy, nr, ban_rects) or board.move_to(idx, move_origin.x, move_origin.y, nr, ban_rects):
 		_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.3, DB.region_color(id), 20.0, "ring")
 		var mp: Dictionary = board.parts[idx]
 		_relocate_coins_under(int(mp["cx"]), int(mp["cy"]), int(mp["cw"]), int(mp["ch"]))
 		message = "%s 轉到 %d°（點一下轉 45°）" % [String(DB.def(id)["name"]), nr]
 	else:
+		# 要在放回原位之前查（這時牠自己不佔格）
+		var why: Dictionary = board.place_check(id, cx, cy, nf.x, nf.y, idx, nr, ban_rects)
 		board.move_to(idx, move_origin.x, move_origin.y, move_rot)
-		message = "這裡轉不過去：會撞到別的夥伴或超出%s區" % DB.region_label(id)
+		message = "這裡轉不過去：%s" % _block_text(id, why)
+		_set_block_hint(why, Rect2(G.FX0 + float(cx) * G.CELL, G.FY0 + float(cy) * G.CELL,
+			float(nf.x) * G.CELL, float(nf.y) * G.CELL), _block_text(id, why))
 	message_t = 1.6
 
 
@@ -3369,14 +3613,9 @@ func _rotate_step(dir: int) -> void:
 
 
 func _ban_blocked(cx: int, cy: int, w: int, h: int) -> bool:
-	# 魔王關禁放區判定：零件的佔格矩形只要碰到禁區就不能放
-	if ban_rects.is_empty():
-		return false
-	var shape := Rect2(float(cx), float(cy), float(w), float(h))
-	for rr in ban_rects:
-		if shape.intersects(rr as Rect2):
-			return true
-	return false
+	# 開局撒園方設施、金幣用：整個矩形都要避開禁放區。
+	# 夥伴的放置走 board.place_check（同一個 ban_hit，但只看真正佔用的格子）
+	return board.ban_hit(ban_rects, cx, cy, w, h)
 
 
 func _drag_update(pos: Vector2) -> void:
@@ -3392,8 +3631,10 @@ func _drag_update(pos: Vector2) -> void:
 		rot = move_rot
 	var d: Dictionary = DB.def(id)
 	var fp: Vector2i = board.foot(id, rot)
-	var cx := int(floor((pos.x - G.FX0) / G.CELL - float(fp.x) * 0.5 + 0.5))
-	var cy := int(floor((pos.y - G.FY0) / G.CELL - float(fp.y) * 0.5 + 0.5))
+	# 指標抓著形狀中心（不是外框中心），轉動時形狀才不會跳
+	var pv := PG.pivot(d, rot)
+	var cx := int(floor((pos.x - G.FX0) / G.CELL - pv.x + 0.5))
+	var cy := int(floor((pos.y - G.FY0) / G.CELL - pv.y + 0.5))
 	if String(d["shape"]) == "zone":
 		cy = G.ROWS - fp.y  # 洞口一律貼在結算列
 	drag_cell = Vector2i(cx, cy)
@@ -3402,19 +3643,72 @@ func _drag_update(pos: Vector2) -> void:
 	# v4.51／v4.53：派遣點只在「從手牌擺新夥伴」時檢查（剩餘點數 ≥ 該卡耗費）；
 	# 搬動已在盤面上的夥伴不檢查、不扣點
 	var afford := drag_idx < 0 or can_afford(drag_idx)
-	drag_valid = (board.can_place(id, cx, cy, fp.x, fp.y, ignore, rot) and afford
-		and not _ban_blocked(cx, cy, fp.x, fp.y))
+	drag_check = board.place_check(id, cx, cy, fp.x, fp.y, ignore, rot, ban_rects)
+	drag_quiet = pos.y >= _hand_panel().position.y
+	# 指標在手牌那一帶＝要放回去。終點站動物的落點固定貼底列，不擋的話在手牌區放開會直接擺下去
+	drag_valid = bool(drag_check["ok"]) and afford and not drag_quiet
+	block_hint_t = 0.0
 	if not afford and message_t <= 0.0:
 		message = "派遣點不夠（剩 %d）——直接發射吧" % place_left
 		message_t = 1.6
 	elif move_idx >= 0 and _hand_owner(move_idx) >= 0 and _hand_panel().has_point(pos) and message_t <= 0.0:
 		message = "放開＝收回手牌，退 %d 派遣點" % int(hand[_hand_owner(move_idx)].get("spent", 0))
 		message_t = 0.8
-	elif not drag_region_ok and message_t <= 0.0:
-		# 放到別區：提示這隻動物只能待在自己的區域
-		message = "%s只能放在%s區" % [String(d["name"]), DB.region_label(id)]
-		message_t = 1.2
 	queue_redraw()
+
+
+# 放不下的原因（一句話）：判定結果來自 board.place_check，名稱從資料拿
+func _block_text(id: String, chk: Dictionary) -> String:
+	match String(chk.get("reason", "")):
+		"bounds":
+			return "超出盤面"
+		"region":
+			return "%s只能放在%s區" % [String(DB.def(id)["name"]), DB.region_label(id)]
+		"ban":
+			return "封鎖線內禁放夥伴"
+		"hazard", "peg", "animal":
+			var bid := String(board.parts[int(chk["idx"])]["id"])
+			var who := String(DB.def(bid)["name"])
+			var n := (chk["blockers"] as Array).size()
+			if n > 1:
+				who += "等 %d 個" % n
+			if String(chk["reason"]) != "animal":
+				return "被%s擋住" % who
+			# 上層／底層是光環與地帶，不會真的相撞
+			return ("會撞到%s" if DB.layer_of(bid) == DB.L_MID else "跟%s重疊") % who
+	return ""
+
+
+# 正在拖的動物為什麼放不下；放得下或正要放回手牌時是空字串
+func _drag_block_text() -> String:
+	if drag_valid or drag_quiet or (drag_idx < 0 and move_idx < 0):
+		return ""
+	if drag_idx >= 0 and not can_afford(drag_idx):
+		return "派遣點不夠（剩 %d）" % place_left
+	return _block_text(String(hand[drag_idx]["id"]) if drag_idx >= 0 else String(board.parts[move_idx]["id"]), drag_check)
+
+
+# 拖曳中的動物佔的方框（螢幕座標）
+func _drag_rect() -> Rect2:
+	var fp: Vector2i = board.foot(String(hand[drag_idx]["id"]), drag_rot) if drag_idx >= 0 \
+		else board.foot(String(board.parts[move_idx]["id"]), move_rot)
+	return Rect2(G.FX0 + float(drag_cell.x) * G.CELL, G.FY0 + float(drag_cell.y) * G.CELL,
+		float(fp.x) * G.CELL, float(fp.y) * G.CELL)
+
+
+func _set_block_hint(chk: Dictionary, r: Rect2, text: String) -> void:
+	block_hint = {"check": chk, "rect": r, "text": text}
+	block_hint_t = BLOCK_HINT_LEN
+
+
+# 拖著放開但放不下：說原因，盤面上的標記多留一下
+func _block_hint_from_drag(back: String) -> void:
+	var why := _drag_block_text()
+	if why == "":
+		return
+	_set_block_hint(drag_check, _drag_rect(), why)
+	message = "放不下：%s，%s" % [why, back]
+	message_t = BLOCK_HINT_LEN
 
 
 func _hand_at(pos: Vector2) -> int:
@@ -3437,10 +3731,13 @@ func _part_at(pos: Vector2) -> int:
 		var p: Dictionary = board.parts[i]
 		if not board.alive(p) or int(p["cx"]) < 0:
 			continue
-		if not board.raw_rect_of(p).has_point(pos):
+		# 蛇、斜放的犀牛形狀中心在外框邊上，點中心附近（字牌的位置）也算點到
+		if not board.raw_rect_of(p).has_point(pos) and board.raw_center_of(p).distance_to(pos) > G.CELL * 0.5:
 			continue
 		# 排序鍵：鐵樁 → 面積 → 圖層（上層數值大，取反）；小的贏，同分保留先找到的（後放的）
-		var key := (1 if bool(p.get("seed", false)) else 0) * 1000000 \
+		# 斜放的零件邊界框有空角，角落可以站別的夥伴；真正蓋到這格的一律優先，空角只當備用
+		var key := (0 if board.covers_point(p, pos) else 1) * 10000000 \
+			+ (1 if bool(p.get("seed", false)) else 0) * 1000000 \
 			+ int(p["cw"]) * int(p["ch"]) * 10 + (DB.L_TOP - int(p["layer"]))
 		if best < 0 or key < best_key:
 			best = i
@@ -3559,7 +3856,6 @@ func _draw() -> void:
 	_draw_field()
 	if state != "select":
 		_draw_ban_zones(font)
-		_draw_boss_chips(font)
 	_draw_prev_paths(font)
 	# 還沒開局（從封面開圖鑑）時沒有牌庫與盤面資料，不畫對局 UI
 	if state != "select" and deck != null:
@@ -3572,6 +3868,7 @@ func _draw() -> void:
 		# 發射中：鏡頭放大追球，UI（含球種托盤）先收起來，讓彈跳看得清楚；
 		# 鏡頭縮回原本尺寸（<1.05 倍）後 UI 才回來，結算畫面不會被放大裁掉
 		if state != "flying" and cam_zoom < 1.05:
+			_draw_boss_chips(font)
 			_draw_hud(font)
 			_draw_hand(font)
 			_draw_status(font)
@@ -3648,7 +3945,7 @@ func _draw_ban_zones(font: Font) -> void:
 			Color(1, 0.55, 0.58), 0.0)
 
 
-# 魔王關限制列：畫在盤面上方（HUD 下方的空位），一眼看到有哪些規則
+# 魔王關限制列：畫在盤面上方的空位（代幣列下方），一眼看到有哪些規則
 func _draw_boss_chips(font: Font) -> void:
 	if not boss:
 		return
@@ -3657,7 +3954,7 @@ func _draw_boss_chips(font: Font) -> void:
 		return
 	var now := float(Time.get_ticks_msec()) * 0.001
 	var pulse := 0.5 + 0.5 * sin(now * 3.2)
-	var rr := Rect2(152.0, 90.0, 544.0, 74.0)
+	var rr := BOSS_BAR
 	COMIC.rrect(self, Rect2(rr.position + Vector2(0, 5), rr.size), 16.0, Color(0.03, 0.01, 0.03, 0.58))
 	COMIC.rrect(self, rr, 16.0, Color(0.26, 0.03, 0.09, 0.96))
 	COMIC.rrect_outline(self, rr, 16.0, C_INK, 4.5)
@@ -3674,33 +3971,43 @@ func _draw_boss_chips(font: Font) -> void:
 	# 目標分數
 	COMIC.text(self, font, Vector2(rr.position.x + 118.0, rr.position.y + 28.0), "突破線", 10, Color(1, 0.72, 0.74), 0.0)
 	COMIC.text(self, font, Vector2(rr.position.x + 118.0, rr.position.y + 54.0), "%d" % int(target), 20, COMIC.YEL, 3.0)
-	# 右側：限制清單（一句話寫清楚效果，自動換行最多三列）
-	var area_x := rr.position.x + 208.0
-	var area_w := rr.end.x - 10.0 - area_x
-	COMIC.text(self, font, Vector2(area_x, rr.position.y + 18.0), "園方手段", 10, Color(1, 0.74, 0.76), 0.0)
-	var cx := area_x
-	var cy := rr.position.y + 22.0
-	# v4.59：第 9 關手段最多 6 項（加裝設施、終點站封條），超過 4 項時字縮小、列距收緊，三列放得下
-	var dense := boss_mods.size() > 4
-	var fs := 11 if dense else 12
-	var step := 16.0 if dense else 18.0
-	var ch := 15.0 if dense else 16.0
-	for m in boss_mods:
-		var label := _boss_chip_text(m)
-		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var cw := tw + 24.0
-		if cx + cw > area_x + area_w:
-			cx = area_x
-			cy += step
-			if cy > rr.position.y + 56.0:
-				break
-		var chip := Rect2(cx, cy, cw, ch)
+	# 右側：限制清單（一句話寫清楚效果）
+	COMIC.text(self, font, Vector2(rr.position.x + BOSS_CHIP_X, rr.position.y + 18.0), "園方手段", 10, Color(1, 0.74, 0.76), 0.0)
+	var fs := _boss_chip_fs()
+	var rects := _boss_chip_rects(font)
+	for i in rects.size():
+		var chip: Rect2 = rects[i]
 		COMIC.rrect(self, chip, 7.5, Color(0.08, 0.02, 0.05, 0.94))
 		COMIC.rrect_outline(self, chip, 7.5, Color(0.95, 0.30, 0.34, 0.9), 1.6)
 		draw_circle(Vector2(chip.position.x + 8.0, chip.get_center().y), 3.0, C_BOSS_RED)
-		COMIC.text(self, font, Vector2(chip.position.x + 14.0, chip.position.y + ch - 4.5), label, fs,
+		COMIC.text(self, font, Vector2(chip.position.x + 14.0, chip.end.y - 4.5), _boss_chip_text(boss_mods[i]), fs,
 			Color(1, 0.92, 0.92), 0.0)
+
+
+# v4.59：第 9 關手段最多 6 項（加裝設施、終點站封條），超過 4 項時字縮小、列距收緊，三列放得下
+func _boss_chip_fs() -> int:
+	return 11 if boss_mods.size() > 4 else 12
+
+
+# 橫幅裡每一項園方手段的膠囊方框：自動換行，最多三列
+func _boss_chip_rects(font: Font) -> Array:
+	var out: Array = []
+	var dense := boss_mods.size() > 4
+	var step := 16.0 if dense else 18.0
+	var ch := 15.0 if dense else 16.0
+	var x0 := BOSS_BAR.position.x + BOSS_CHIP_X
+	var cx := x0
+	var cy := BOSS_BAR.position.y + 22.0
+	for m in boss_mods:
+		var cw := font.get_string_size(_boss_chip_text(m), HORIZONTAL_ALIGNMENT_LEFT, -1, _boss_chip_fs()).x + 24.0
+		if cx + cw > BOSS_BAR.end.x - 10.0:
+			cx = x0
+			cy += step
+			if cy > BOSS_BAR.position.y + 56.0:
+				break
+		out.append(Rect2(cx, cy, cw, ch))
 		cx += cw + 5.0
+	return out
 
 
 # 限制的短句：直接寫出「這條規則做什麼」，不要只給名稱
@@ -3711,7 +4018,7 @@ func _boss_chip_text(m: Dictionary) -> String:
 		"fewballs":
 			return "宵禁・只有 %d 隻小豬" % balls_max
 		"tax":
-			return "管理費・聲勢 ×%.2f" % score_tax
+			return "管理費・分數 ×%.2f" % score_tax
 		"pegs":
 			return "加裝鐵樁・多 %d 根" % peg_extra
 		"hazards":
@@ -3910,7 +4217,7 @@ func _draw_parts(font: Font) -> void:
 			var shape := String(d["shape"])
 			if bool(d.get("hazard", false)):
 				# 園方設施（v4.59）：自己的畫法（紅色機身＋警示斜紋），不套動物的外框與特徵
-				HAZ.draw(self, board, p, d, t, font)
+				HAZ.draw(self, board, p, d, t, font, _hazard_live(p))
 				_part_flash(p)
 				continue
 			if ART.sprite_kind(d) != "":
@@ -3944,8 +4251,7 @@ func _draw_parts(font: Font) -> void:
 
 # 貼圖型動物（v4.76 大象）：影子＋手繪圖，圖跟著零件旋轉；噴射後 0.42 秒內換成「鼻子噴出去」那張
 func _draw_sprite_part(p: Dictionary, d: Dictionary) -> void:
-	var r: Rect2 = board.rect_of(p)
-	var ctr := r.get_center()
+	var ctr: Vector2 = board.center_of(p)
 	# 圖的大小跟著「沒旋轉時的佔格」走，斜擺時邊界框會變大，不能拿它當寬度
 	var w := float(board.foot(String(p["id"]), 0).x) * G.CELL * 1.12
 	var firing := Time.get_ticks_msec() - int(p.get("fire_ms", -999999)) < 420
@@ -4113,12 +4419,11 @@ func _draw_peg(p: Dictionary, d: Dictionary, font: Font) -> void:
 
 # 桿狀零件：像彈珠台裡的長條 bumper（兩端有鉚釘的厚金屬桿）
 func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
-	var r: Rect2 = board.rect_of(p).grow(-3.0)
 	var c: Color = d["color"]
 	# 桿長與桿厚跟碰撞膠囊同一個來源（PartGeom.bar_half／bar_radius）
 	var radius: float = PG.bar_radius(d)
 	var half := PG.bar_half(d)
-	var ctr := r.get_center()
+	var ctr: Vector2 = board.center_of(p)
 	# 360 度自由旋轉：整根桿子繞中心轉（角度 15 度為單位）
 	draw_set_transform(ctr, deg_to_rad(float(int(p["rot"]))), Vector2.ONE)
 	var a := Vector2(-half, 0)
@@ -4207,7 +4512,7 @@ func _draw_badge(p: Dictionary, d: Dictionary, font: Font) -> void:
 func _badge_label(d: Dictionary) -> String:
 	match String(d["eff"]):
 		"mult":
-			return "倍率 ×%.2f" % float(d.get("mult_step", 1.18))
+			return "聲勢 ×%.2f" % float(d.get("mult_step", 1.18))
 		"split":
 			return "援軍"
 		"kick":
@@ -4232,12 +4537,14 @@ func _badge_label(d: Dictionary) -> String:
 func _draw_poly_part(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var r: Rect2 = board.rect_of(p)
 	var c: Color = d["color"]
-	var ctr := r.get_center()
+	var ctr: Vector2 = board.center_of(p)
 	var pts := PG.poly_points(d, ctr, int(p["rot"]))
 	var inner := PackedVector2Array()
 	for q in pts:
 		inner.append(ctr + (q - ctr) * 0.80)
-	var socket := minf(r.size.x, r.size.y) * 0.5 + 1.0
+	# 臉與光圈用資料尺寸，外框隨角度變動時大小才不會跟著變
+	var short := float(mini(int(d["w"]), int(d["h"]))) * G.CELL
+	var socket := short * 0.5 + 1.0
 	# 奶油底板：沿零件形狀外擴的漫畫底座（不是圓形，才看得出三角／弧形）
 	var base := COMIC.inflated(pts, 5.0)
 	draw_colored_polygon(base, COMIC.CREAM)
@@ -4253,12 +4560,12 @@ func _draw_poly_part(p: Dictionary, d: Dictionary, font: Font) -> void:
 		pc += q
 	pc /= float(pts.size())
 	var look: Dictionary = d.get("look", {})
-	var fr := minf(r.size.x, r.size.y) * float(d.get("face_scale", 0.16))
+	var fr := short * float(d.get("face_scale", 0.16))
 	ART.back(self, look, pc, fr, c)
 	ART.front(self, look, pc, fr, c)
 	var tag := String(d["tag"])
 	var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
-	var tr := Rect2(ctr.x - tw * 0.5, ctr.y + socket + 4.0, tw, 16.0)
+	var tr := Rect2(ctr.x - tw * 0.5, r.end.y + 5.0, tw, 16.0)
 	draw_rect(Rect2(tr.position + Vector2(3, 3), tr.size), Color(0.04, 0.03, 0.06, 0.35), true)
 	draw_rect(tr, COMIC.CREAM, true)
 	draw_rect(tr, COMIC.INK, false, 2.0)
@@ -4269,9 +4576,8 @@ func _draw_poly_part(p: Dictionary, d: Dictionary, font: Font) -> void:
 
 # 弧形板：圓弧導板（凹面朝外，球的走向由 rot 決定）
 func _draw_arc_part(p: Dictionary, d: Dictionary, font: Font) -> void:
-	var r: Rect2 = board.rect_of(p)
 	var c: Color = d["color"]
-	var ctr := r.get_center()
+	var ctr: Vector2 = board.center_of(p)
 	var g := PG.arc_points(d, ctr, int(p["rot"]), 12)
 	var loop: PackedVector2Array = g["loop"]
 	var outer: PackedVector2Array = g["outer"]
@@ -4320,7 +4626,7 @@ func _draw_arc_part(p: Dictionary, d: Dictionary, font: Font) -> void:
 	draw_rect(Rect2(ctr.x - tw2 * 0.5, ctr.y - 8.0, tw2, 16.0), COMIC.INK, false, 2.0)
 	COMIC.ctext(self, font, ctr.x, ctr.y + 3.5, tag2, 11, COMIC.INK, 0.0)
 	if float(p["boost"]) > 1.001:
-		draw_arc(ctr, minf(r.size.x, r.size.y) * 0.5 + 3.0, 0.0, TAU, 30, C_WARM, 3.0)
+		draw_arc(ctr, float(mini(int(d["w"]), int(d["h"]))) * G.CELL * 0.5 + 3.0, 0.0, TAU, 30, C_WARM, 3.0)
 
 
 func _draw_rotor_part(p: Dictionary, d: Dictionary, idx: int) -> void:
@@ -4611,7 +4917,7 @@ func _draw_rail(font: Font) -> void:
 
 func _draw_hud(font: Font) -> void:
 	# 頂部資訊列：霧白圓角板（提案的白色 HUD）＋單層硬陰影
-	var bar := Rect2(24, 14, 396, 76)   # v4.73：縮成左側窄卡，右上留給球飛
+	var bar := HUD_BAR
 	COMIC.rrect(self, Rect2(bar.position + Vector2(0, 8), bar.size), 20.0, Color(0.03, 0.02, 0.06, 0.60))
 	COMIC.rrect(self, bar, 20.0, C_WHITE)
 	COMIC.rrect_outline(self, bar, 20.0, C_BOSS_RED if boss else C_INK, 5.0)
@@ -4620,7 +4926,7 @@ func _draw_hud(font: Font) -> void:
 	COMIC.text(self, font, Vector2(46, 74), str(level), 26, C_BOSS_RED if boss else C_INK, 0.0)
 	# 累計進度
 	var frac := clampf(level_score / maxf(1.0, target), 0.0, 1.0)
-	COMIC.text(self, font, Vector2(120, 44), "聲勢", 11, C_SLATE, 0.0)
+	COMIC.text(self, font, Vector2(120, 44), "本關分數", 11, C_SLATE, 0.0)
 	# 標籤右側：還差幾分／已達標（v4.40）
 	var need := ceili(target - level_score)
 	var need_s := "已突破" if need <= 0 else "離突破線 %d" % need
@@ -4631,20 +4937,24 @@ func _draw_hud(font: Font) -> void:
 	COMIC.rrect(self, Rect2(track.position, Vector2(maxf(6.0, track.size.x * frac), track.size.y)), 5.0, COMIC.RED)
 	# 分數：大字在右、目標小字在上
 	var s := "%d" % int(level_score)
-	var sw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-	COMIC.text(self, font, Vector2(404 - sw, 72), s, 30, C_INK, 0.0)
+	# 位數很多時縮字，不壓到左邊的進度條
+	var sfs := 30
+	while sfs > 14 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x > 100.0:
+		sfs -= 1
+	var sw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+	COMIC.text(self, font, Vector2(404 - sw, 72), s, sfs, C_INK, 0.0)
 	var tw := font.get_string_size("/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	COMIC.text(self, font, Vector2(404 - tw, 42), "/ %d" % int(target), 12, C_BOSS_RED if boss else C_SLATE, 0.0)
 	# 得分稅提示（魔王關）
 	if score_tax < 0.999:
-		COMIC.text(self, font, Vector2(120, 84), "管理費・聲勢 ×%.2f" % score_tax, 12, COMIC.RED, 0.0)
+		COMIC.text(self, font, Vector2(120, 84), "管理費・分數 ×%.2f" % score_tax, 12, COMIC.RED, 0.0)
 	# 彈珠進度文字（球種圖示改畫在發射處左側，見 _draw_ball_row）
 	# v4.73：右上留給球飛，小豬進度改看下方待命托盤的圓點
 	# 金幣存量：HUD 下方的小金幣膠囊
-	COMIC.rrect(self, Rect2(26, 96, 122, 30), 15.0, Color("#ffe066"))
-	COMIC.rrect_outline(self, Rect2(26, 96, 122, 30), 15.0, C_INK, 3.0)
-	COMIC.disc(self, Vector2(44, 111), 8.5, COMIC.YEL, 2.0)
-	COMIC.text(self, font, Vector2(58, 117), "代幣 %d" % coin_total, 13, C_INK, 0.0)
+	COMIC.rrect(self, HUD_COIN, 15.0, Color("#ffe066"))
+	COMIC.rrect_outline(self, HUD_COIN, 15.0, C_INK, 3.0)
+	COMIC.disc(self, HUD_COIN.position + Vector2(18, 15), 8.5, COMIC.YEL, 2.0)
+	COMIC.text(self, font, HUD_COIN.position + Vector2(32, 21), "代幣 %d" % coin_total, 13, C_INK, 0.0)
 	if hover_ball >= 0:
 		_draw_ball_tip(font)
 
@@ -4897,22 +5207,19 @@ func _draw_status(font: Font) -> void:
 	COMIC.rrect(self, SCORE_BOX, 14.0, C_WHITE)
 	COMIC.rrect_outline(self, SCORE_BOX, 14.0, C_INK, 4.0)
 	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 18.0,
-		"上一隻聲勢" if state == "build" else "這隻聲勢（暫計）", 10, C_SLATE, 0.0)
+		"這投分數" if state == "settle" else "上一投分數", 10, C_SLATE, 0.0)
 	var shown: float = _live_shot()
-	if state == "build":
+	if state != "settle":
 		shown = ball_scores[ball_scores.size() - 1] if ball_scores.size() > 0 else 0.0
 	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 41.0, "%d" % int(shown), 20, C_INK, 0.0)
-	COMIC.ctext(self, font, 360, 1312, "每關 %d 隻小豬　聲勢過突破線就解放園區　同關機台保留" % balls_max, 10, Color(1, 1, 1, 0.55), 1.2)
+	# 結算時這個位置是算式條
+	if state != "settle":
+		COMIC.ctext(self, font, 360, 1312, "每關 %d 隻小豬　分數過突破線就解放園區　同關機台保留" % balls_max, 10, Color(1, 1, 1, 0.55), 1.2)
 
 
-# 即時分數：已結算 + 場上每顆彈珠「現在落在沒有洞口的位置」會拿到的分數（與落地結算同一個公式）
+# 即時分數：這一投現在結算會拿到的分數（接力 × 目前聲勢，扣完管理費；跟 _after_shot 同一套函式）
 func _live_shot() -> float:
-	var v: float = float(score.shot_total)
-	for b in balls.balls:
-		if not is_instance_valid(b) or bool(b.get_meta("settled")):
-			continue
-		v += balls.ball_value(b, 0.0, 1.0)
-	return v
+	return _taxed(float(balls.shot_state()["total"]))
 
 
 # =====================================================================
@@ -4921,7 +5228,7 @@ func _live_shot() -> float:
 func paint_overlay(ci: CanvasItem) -> void:
 	var font := _get_ui_font()
 	_draw_ghost(ci, font)
-	_draw_combo(ci, font)
+	_draw_shot_bar(ci, font)
 	_draw_floaters(ci, font)
 	_draw_sfx(ci, font)
 	_draw_relic_hud(ci, font)
@@ -5033,7 +5340,7 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 		rlbl = String(DB.region_info(DB.region_of(id))["name"])
 	var sub := "%s・%s・%s・%s" % [rlbl,
 		DB.LAYER_NAME[int(d["layer"])], _shape_name(String(d["shape"]), d),
-		"%d×%d格" % [int(int(d["w"]) / G.GS), int(int(d["h"]) / G.GS)]]
+		_size_text(d)]
 	if String(d["shape"]) == "seal":
 		sub = "底部終點站・封住 1 格・魔王關限定"
 	elif bool(d.get("hazard", false)) and float(d.get("aura_r", 0.0)) > 0.0:
@@ -5068,7 +5375,7 @@ func _effect_summary(d: Dictionary) -> String:
 		"mult":
 			parts.append("聲勢 ×%.2f" % float(d.get("mult_step", 1.18)))
 		"boost":
-			parts.append("經過 ×%.2f" % float(d.get("mult_step", 1.10)))
+			parts.append("經過：聲勢 ×%.2f" % float(d.get("mult_step", 1.10)))
 		"split":
 			parts.append("援軍 %d%%" % int(float(d.get("p", 0.6)) * 100.0))
 		"kick":
@@ -5111,13 +5418,13 @@ func _effect_summary(d: Dictionary) -> String:
 		"magnet":
 			parts.append("引力場")
 		"focus":
-			parts.append("重疊動物 ×%.1f" % float(d.get("p", 1.8)))
+			parts.append("重疊動物聲勢 ×%.1f" % float(d.get("p", 1.8)))
 		"pocket":
-			parts.append("終點站 ×%.1f" % float(d.get("pocket_mult", 1.0)))
+			parts.append("進站：聲勢 ×%.1f" % float(d.get("pocket_mult", 1.0)))
 		"pocket_copy":
 			parts.append("進站複製分身")
 		"pocket_chain":
-			parts.append("進站 ×1.5・接力+6")
+			parts.append("進站：聲勢 ×1.5・接力 +6")
 		"croc":
 			parts.append("陸：咬住翻滾甩 %d" % int(d.get("throw", 850.0)))
 			parts.append("海：斜坡 ×%.2f 往上導 %d°" % [float(d.get("ramp_mul", 1.35)), int(absf(float(d.get("ramp_deg", -15.0))))])
@@ -5151,9 +5458,9 @@ func _hazard_summary(d: Dictionary) -> String:
 		"damp":
 			parts.append("撞到：速度 ×%.2f・幾乎不彈" % float(d.get("damp_mul", 0.45)))
 		"watch":
-			parts.append("進入範圍：倍率 ×%.2f（最低 ×0.5）" % float(d.get("watch_mul", 0.85)))
+			parts.append("進入範圍：聲勢 ×%.2f（最低 ×0.5）" % float(d.get("watch_mul", 0.85)))
 		"glue":
-			parts.append("穿過：速度 ×%.1f・接力歸零" % float(d.get("glue_mul", 0.5)))
+			parts.append("穿過：速度 ×%.1f・接力 ×%.1f" % [float(d.get("glue_mul", 0.5)), float(d.get("glue_combo_mul", 0.5))])
 		"fan":
 			parts.append("穿過：往上吹 %.1f 秒" % float(d.get("fan_t", 0.6)))
 		"seal":
@@ -5235,6 +5542,10 @@ func _shape_name(shape: String, d: Dictionary) -> String:
 
 func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	if drag_idx < 0 and move_idx < 0:
+		# 剛放失敗：動物已經回去了，標記與原因再留一下
+		if block_hint_t > 0.0 and state == "build":
+			_draw_block_marks(ci, block_hint["check"], block_hint["rect"])
+			_draw_block_tag(ci, font, block_hint["rect"], String(block_hint["text"]))
 		return
 	var id := ""
 	var rot := 0
@@ -5246,6 +5557,7 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 		rot = move_rot
 	var d: Dictionary = DB.def(id)
 	var fp: Vector2i = board.foot(id, rot)
+	var why := _drag_block_text()
 	var r := Rect2(G.FX0 + float(drag_cell.x) * G.CELL, G.FY0 + float(drag_cell.y) * G.CELL,
 		float(fp.x) * G.CELL, float(fp.y) * G.CELL)
 	# 這隻動物能放的區域：區域色粗虛線框（放錯區時更醒目）；多區域動物每區都畫一條
@@ -5268,6 +5580,8 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 		ci.draw_string(font, Vector2(tr.position.x + 7.0, tr.position.y + 14.0), tag,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COMIC.INK)
 	var c := Color(0.20, 0.85, 0.62, 0.26) if drag_valid else Color(1.0, 0.32, 0.30, 0.26)
+	if drag_quiet:
+		c = Color(1, 1, 1, 0.16)
 	# v4.77：斜擺時只把「實際輪廓蓋到的格子」塗色，跟佔格規則一致
 	var mask := PG.cell_mask(d, rot)
 	if mask.is_empty():
@@ -5283,11 +5597,12 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 		ci.draw_rect(r, COMIC.INK, false, 2.0)
 		# 貼圖型動物（大象）：抓在手上時直接畫半透明的自己，看得出象鼻朝哪
 		if ART.sprite_kind(d) != "":
-			ci.draw_set_transform(r.get_center(), deg_to_rad(float(rot)), Vector2.ONE)
+			ci.draw_set_transform(board.center_at(id, drag_cell.x, drag_cell.y, rot), deg_to_rad(float(rot)), Vector2.ONE)
 			ART.elephant(ci, float(board.foot(id, 0).x) * G.CELL * 1.12, false, 0.55)
 			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var dc: Color = d["color"]
-	var ctr := r.get_center()
+	var ctr: Vector2 = board.center_at(id, drag_cell.x, drag_cell.y, rot)
+	var short := float(mini(int(d["w"]), int(d["h"]))) * G.CELL   # 不隨外框變動的短邊
 	var fp0: Vector2i = board.foot(id, 0)
 	var h0 := Vector2(float(fp0.x), float(fp0.y)) * G.CELL * 0.5 - Vector2(3.0, 3.0)
 	var ang := deg_to_rad(float(rot))
@@ -5312,7 +5627,7 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 				"rotor":
 					for k in 4:
 						var a := ang + float(k) * PI * 0.5
-						ci.draw_line(ctr, ctr + Vector2(cos(a), sin(a)) * minf(r.size.x, r.size.y) * 0.6, dc, 4.0)
+						ci.draw_line(ctr, ctr + Vector2(cos(a), sin(a)) * short * 0.6, dc, 4.0)
 				"poly", "arc":
 					var tp := PackedVector2Array()
 					if String(d["shape"]) == "arc":
@@ -5332,15 +5647,18 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 					ci.draw_arc(ctr, peg_r, 0.0, TAU, 18, Color(1, 1, 1, 0.4), 1.2)
 	# 方向箭頭：旋轉零件時一眼看出朝哪個方向（對稱零件也看得出來）
 	var dirv := Vector2(cos(ang - PI * 0.5), sin(ang - PI * 0.5))
-	var ar := minf(r.size.x, r.size.y) * 0.5 - 6.0
+	var ar := short * 0.5 - 6.0
 	var perp := Vector2(-dirv.y, dirv.x)
 	var atip := ctr + dirv * ar
-	ci.draw_colored_polygon(PackedVector2Array([atip, atip - dirv * 12.0 + perp * 7.0,
-		atip - dirv * 12.0 - perp * 7.0]), COMIC.RED)
+	# 黃底墨框：紅色留給「放不下」，方向箭頭不會被看成警告
+	COMIC.poly(ci, PackedVector2Array([atip, atip - dirv * 12.0 + perp * 7.0,
+		atip - dirv * 12.0 - perp * 7.0]), COMIC.YEL, 2.0)
 	# 名稱小標：奶油底黑字
 	var gl := "%s %d°" % [String(d["name"]), rot]
 	var gw := font.get_string_size(gl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 12.0
-	var gr := Rect2(r.position.x, r.position.y - 19.0, gw, 17.0)
+	var gr := Rect2(clampf(r.position.x, HUD_LEFT, BLOCK_AREA.end.x - gw), r.position.y - 19.0, gw, 17.0)
+	if gr.position.y < BLOCK_AREA.position.y:
+		gr.position.y = r.end.y + 2.0   # 貼著盤面頂端：改放下面，不碰魔王橫幅
 	ci.draw_rect(gr, COMIC.CREAM, true)
 	ci.draw_rect(gr, COMIC.INK, false, 2.0)
 	ci.draw_string(font, Vector2(gr.position.x + 6.0, gr.position.y + 12.0), gl,
@@ -5348,6 +5666,109 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	if String(d["shape"]) == "zone":
 		ci.draw_rect(Rect2(r.position.x, G.LAND_Y, r.size.x, G.LAND_H), Color(c.r, c.g, c.b, 0.40), true)
 		ci.draw_rect(Rect2(r.position.x, G.LAND_Y, r.size.x, G.LAND_H), COMIC.INK, false, 2.5)
+	# 放不下：畫在動物本體之上，才不會被蓋住
+	if why != "":
+		_draw_block_marks(ci, drag_check, r)
+		_draw_block_tag(ci, font, r, why)
+
+
+# 放不下的標記可以畫的範圍：上不碰頂部介面、右不碰發射軌道、下不碰終點站
+const BLOCK_AREA := Rect2(26, 216, 606, 868)
+
+
+# 放不下的標記：擋路物件描黃框、真正卡住的格子蓋紅底＋白叉、超出盤面時把那一側的盤面邊描紅
+func _draw_block_marks(ci: CanvasItem, chk: Dictionary, r: Rect2) -> void:
+	var bad: Array = []
+	for q in chk.get("cells", []):
+		var cr := Rect2(Vector2(G.FX0, G.FY0) + Vector2(q) * G.CELL, Vector2(G.CELL, G.CELL)).intersection(BLOCK_AREA)
+		if cr.size.x < 2.0 or cr.size.y < 2.0:
+			continue
+		# 半透明：底下的動物與擋路物件還看得出來
+		ci.draw_rect(cr, Color(0.91, 0.16, 0.23, 0.55), true)
+		ci.draw_rect(cr, C_INK, false, 2.0)
+		if minf(cr.size.x, cr.size.y) >= 14.0:
+			bad.append(cr)
+	for i in chk.get("blockers", []):
+		if int(i) >= board.parts.size() or not board.alive(board.parts[int(i)]):
+			continue
+		var set_of := {}
+		for q in board.cells_of(board.parts[int(i)]):
+			set_of[q] = true
+		for pass_i in 2:
+			for q in set_of:
+				var o := Vector2(G.FX0, G.FY0) + Vector2(q) * G.CELL
+				for e in [[Vector2i(0, -1), Vector2(0, 0), Vector2(1, 0)], [Vector2i(0, 1), Vector2(0, 1), Vector2(1, 1)],
+						[Vector2i(-1, 0), Vector2(0, 0), Vector2(0, 1)], [Vector2i(1, 0), Vector2(1, 0), Vector2(1, 1)]]:
+					if set_of.has((q as Vector2i) + (e[0] as Vector2i)):
+						continue
+					var a: Vector2 = o + (e[1] as Vector2) * G.CELL
+					var b: Vector2 = o + (e[2] as Vector2) * G.CELL
+					var ext := (b - a).normalized() * (3.5 if pass_i == 0 else 2.0)
+					ci.draw_line(a - ext, b + ext, C_INK if pass_i == 0 else COMIC.YEL, 7.5 if pass_i == 0 else 4.0)
+	for cr in bad:
+		var x: Rect2 = (cr as Rect2).grow(-5.0)
+		for w in [5.5, 2.8]:
+			var col := C_INK if w > 5.0 else COMIC.CREAM
+			ci.draw_line(x.position, x.end, col, w)
+			ci.draw_line(Vector2(x.end.x, x.position.y), Vector2(x.position.x, x.end.y), col, w)
+	if String(chk.get("reason", "")) == "bounds":
+		var f := Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0)
+		var y0 := clampf(r.position.y - 20.0, f.position.y, f.end.y - 60.0)
+		var y1 := clampf(r.end.y + 20.0, f.position.y + 60.0, f.end.y)
+		var x0 := clampf(r.position.x - 20.0, f.position.x, f.end.x - 60.0)
+		var x1 := clampf(r.end.x + 20.0, f.position.x + 60.0, f.end.x)
+		if r.position.x < f.position.x - 1.0:
+			_block_edge(ci, Vector2(f.position.x, y0), Vector2(f.position.x, y1))
+		if r.end.x > f.end.x + 1.0:
+			_block_edge(ci, Vector2(f.end.x, y0), Vector2(f.end.x, y1))
+		if r.position.y < f.position.y - 1.0:
+			_block_edge(ci, Vector2(x0, f.position.y), Vector2(x1, f.position.y))
+		if r.end.y > f.end.y + 1.0:
+			_block_edge(ci, Vector2(x0, f.end.y), Vector2(x1, f.end.y))
+
+
+func _block_edge(ci: CanvasItem, a: Vector2, b: Vector2) -> void:
+	ci.draw_line(a, b, C_INK, 11.0)
+	ci.draw_line(a, b, COMIC.CREAM, 7.0)
+	ci.draw_dashed_line(a, b, C_BOSS_RED, 7.0, 9.0)
+
+
+# 原因小牌的位置：優先放在動物上方（手指與手掌擋不到）；上面沒空間就改到左右，
+# 永遠留在盤面範圍裡，不碰頂部介面、訊息膠囊、發射軌道、待命小豬與手牌
+func _block_tag_rect(font: Font, r: Rect2, text: String) -> Rect2:
+	var size := Vector2(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 48.0, 34.0)
+	var top := 252.0 if boss else 194.0   # 訊息膠囊下緣
+	var lo_x := BLOCK_AREA.position.x + 3.0
+	var hi_x := BLOCK_AREA.end.x - size.x - 3.0
+	var x := clampf(r.get_center().x - size.x * 0.5, lo_x, hi_x)
+	# 動物上方再留 26 px（名稱小標＋間隔），而且離指尖至少 50 px
+	var y := minf(r.position.y - 26.0, r.get_center().y - 50.0) - size.y
+	if y < top:
+		y = maxf(top, r.position.y)
+		var half := maxf(r.size.x * 0.5, 40.0) + 16.0
+		if r.get_center().x + half + size.x <= BLOCK_AREA.end.x - 3.0:
+			x = maxf(lo_x, r.get_center().x + half)
+		else:
+			x = minf(hi_x, r.get_center().x - half - size.x)
+			if x < lo_x:
+				# 兩邊都塞不下（字很長）：放到下方，離指尖遠一點
+				x = clampf(r.get_center().x - size.x * 0.5, lo_x, hi_x)
+				y = maxf(r.end.y, r.get_center().y + 60.0) + 20.0
+	return Rect2(Vector2(x, clampf(y, top, 958.0 - size.y)), size)
+
+
+# 原因小牌：紅底白字＋禁止圖示，不用只靠顏色分辨
+func _draw_block_tag(ci: CanvasItem, font: Font, r: Rect2, text: String) -> void:
+	var t := _block_tag_rect(font, r, text)
+	COMIC.rrect(ci, Rect2(t.position + Vector2(0, 5), t.size), 12.0, Color(0.03, 0.02, 0.06, 0.6))
+	COMIC.rrect(ci, t, 12.0, C_BOSS_RED)
+	COMIC.rrect_outline(ci, t, 12.0, C_INK, 4.0)
+	var ic := Vector2(t.position.x + 20.0, t.get_center().y)
+	ci.draw_circle(ic, 11.0, COMIC.CREAM)
+	ci.draw_arc(ic, 8.0, 0.0, TAU, 24, C_INK, 3.0)
+	ci.draw_line(ic + Vector2(-5.5, -5.5), ic + Vector2(5.5, 5.5), C_INK, 3.0)
+	ci.draw_string(font, Vector2(t.position.x + 37.0, t.position.y + 23.5), text,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
 
 
 # 虛線矩形（拖曳時的可放區域框）
@@ -5368,60 +5789,117 @@ func _dash_rect(ci: CanvasItem, r: Rect2, col: Color, wd: float) -> void:
 		y += seg + gap
 
 
-func _draw_combo(ci: CanvasItem, font: Font) -> void:
-	if state == "select" or score.combo < 2 or state == "build" or state == "shop" or state == "levelclear" or state == "over" or state == "clear":
+# 整投算式條要顯示的數字（接力 × 聲勢（× 管理費）＝ 這投分數）。資料來自 ball_mgr.shot_state()，分數走 _live_shot()。
+# 聲勢平常有小數，直接取整會讓「32 × 1234」跟分數對不上，所以只在需要時多寫幾位小數，保證照著乘就等於分數
+func _shot_eq() -> Dictionary:
+	var st: Dictionary = balls.shot_state()
+	st["score"] = _live_shot()
+	st["hype_s"] = _eq_hype(float(st["hype"]), int(st["relay"]), score_tax, float(st["score"]))
+	return st
+
+
+static func _eq_hype(hype: float, relay: int, tax: float, total: float) -> String:
+	for fmt in ["%.0f", "%.1f", "%.2f", "%.3f", "%.4f"]:
+		var s: String = fmt % hype
+		if roundf(s.to_float() * float(relay) * tax) == total:   # 不用 is_equal_approx：數字大時會放過差十幾分
+			return s
+	# 管理費會取整兩次，極少數差 1：改由分數回推
+	return "%.4f" % (total / (float(relay) * tax))
+
+
+# 字太寬就縮小，最小到 lo
+func _fit_fs(font: Font, s: String, w: float, fs: int, lo: int = 8) -> int:
+	while fs > lo and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+		fs -= 1
+	return fs
+
+
+# 小豬運行中與結算時的算式條：固定在畫面最底下（鏡頭放大時也是），
+# 鏡頭跟著第一隻小豬，牠永遠在這條上面；魔王橫幅、發射軌道出口也都在別處
+func _draw_shot_bar(ci: CanvasItem, font: Font) -> void:
+	if state != "flying" and state != "settle":
 		return
-	var t := Time.get_ticks_msec() / 1000.0
-	var grow := clampf(float(score.combo) / 40.0, 0.0, 1.0)
-	var col: Color = COMIC.YEL
-	if score.combo >= 20:
-		col = COMIC.ORANGE
-	if score.combo >= 30:
-		col = COMIC.RED
-	# 鏡頭放大時：連擊牌固定在放大視窗右上角，跟球一起移動（跟分數牌對稱）
-	if cam_zoom >= 1.05:
-			var u := 1.0 / maxf(cam_zoom, 0.01)
-			var sz := maxi(6, int(round((22.0 + 16.0 * grow) * u)))
-			var s2 := maxi(5, int(round(13.0 * u)))
-			var t1 := "接力 %d" % score.combo
-			var t2 := "×%.2f" % score.combo_mul()
-			var w1 := font.get_string_size(t1, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
-			var w2 := font.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, s2).x
-			var pad := 15.0 * u
-			var pw := maxf(w1, w2) + pad * 2.0
-			var ph := float(sz) * 1.5 + float(s2) * 1.35
-			var top := _flight_topleft()
-			var right := top.x + G.VIEW_W * u - 16.0 * u
-			var plate := Rect2(right - pw, top.y + 40.0 * u, pw, ph)
-			var pc := plate.get_center()
-			# 20 連以上加一層旋轉星形爆閃
-			if score.combo >= 20:
-				var pts := COMIC.burst(Vector2.ZERO, maxf(pw, ph) * 0.72, 12, 0.6, 0.08)
-				ci.draw_set_transform(pc, sin(t * 1.6) * 0.15, Vector2.ONE)
-				ci.draw_colored_polygon(pts, Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, 0.28))
-			ci.draw_set_transform(Vector2.ZERO)
-			COMIC.rrect(ci, Rect2(plate.position + Vector2(0, 6.0) * u, plate.size), 12.0 * u, Color(0.04, 0.03, 0.06, 0.5))
-			COMIC.rrect(ci, plate, 12.0 * u, col)
-			COMIC.rrect_outline(ci, plate, 12.0 * u, COMIC.INK, 3.0 * u)
-			COMIC.ctext(ci, font, pc.x, plate.position.y + float(sz) * 0.98, t1, sz, COMIC.CREAM, 2.6 * u)
-			COMIC.ctext(ci, font, pc.x, plate.end.y - float(s2) * 0.42, t2, s2, COMIC.CREAM, 2.0 * u)
-			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			return
-	var sz := int(round(16.0 + 20.0 * grow))
-	var cx := 486.0
-	var cy := 200.0
-	# 爆炸底＋旋轉
-	var spin := sin(t * 2.0) * 0.12
-	ci.draw_set_transform(Vector2(cx, cy), spin, Vector2.ONE)
-	var pts := COMIC.burst(Vector2.ZERO, 52.0 + 16.0 * grow, 10, 0.60, 0.08)
-	ci.draw_set_transform(Vector2(cx + 6, cy + 6), spin, Vector2.ONE)
-	ci.draw_colored_polygon(pts, Color(0.04, 0.03, 0.06, 0.45))
-	ci.draw_set_transform(Vector2(cx, cy), spin, Vector2.ONE)
-	COMIC.poly(ci, pts, col, 4.0)
-	COMIC.ctext(ci, font, 0, 4.0, "接力 %d" % score.combo, sz, COMIC.CREAM, maxf(2.5, float(sz) * 0.14))
-	COMIC.ctext(ci, font, 0, float(sz) * 0.6 + 16.0, "×%.2f" % score.combo_mul(),
-		maxi(11, int(float(sz) * 0.42)), COMIC.INK, 0.0)
+	var eq := _shot_eq()
+	var settling := state == "settle"
+	var u := 1.0 / maxf(cam_zoom, 0.01)
+	ci.draw_set_transform(cam_focus - Vector2(G.VIEW_W, G.VIEW_H) * 0.5 * u, 0.0, Vector2(u, u))
+	COMIC.rrect(ci, Rect2(SHOT_BAR.position + Vector2(0, 6), SHOT_BAR.size), 18.0, Color(0.03, 0.02, 0.06, 0.60))
+	COMIC.rrect(ci, SHOT_BAR, 18.0, C_WHITE)
+	COMIC.rrect_outline(ci, SHOT_BAR, 18.0, C_INK, 5.0)
+	var taxed := score_tax < 0.999
+	var ws: Array = [118.0, 158.0, 88.0, 178.0] if taxed else [130.0, 200.0, 230.0]
+	var gap := 26.0 if taxed else 30.0
+	var cells: Array = []
+	var x := SHOT_BAR.position.x + 10.0
+	for w in ws:
+		cells.append(Rect2(x, SHOT_BAR.position.y + 9.0, w, SHOT_BAR.size.y - 18.0))
+		x += float(w) + gap
+	for i in cells.size() - 1:
+		COMIC.ctext(ci, font, (cells[i] as Rect2).end.x + gap * 0.5, SHOT_BAR.position.y + 59.0,
+			"＝" if i == cells.size() - 2 else "×", 22, C_INK, 0.0)
+	# 接力：數字變了就彈一下
+	var relay := int(eq["relay"])
+	var combo := int(eq["combo"])
+	var now := Time.get_ticks_msec()
+	if relay != eq_relay:
+		eq_relay = relay
+		eq_relay_ms = now
+	var pop := 1.0 + 0.22 * clampf(1.0 - float(now - eq_relay_ms) / 160.0, 0.0, 1.0)
+	var rcol: Color = COMIC.RED if relay >= 30 else (COMIC.ORANGE if relay >= 20 else Color("#ffe066"))
+	var rsub := "整投共用" if combo >= 1 else "還沒接到，算 1"
+	_shot_cell(ci, font, cells[0], rcol, COMIC.CREAM if relay >= 30 else C_INK, "接力", str(relay), rsub, 32, pop)
+	# 聲勢：已進站＋場上小豬
+	var hsub := ""
+	var live: int = balls.alive_count()
+	if settling:
+		hsub = "進站合計" if float(eq["hype"]) > 0.0 else "沒進站，沒聲勢"
+	elif float(eq["banked"]) > 0.0:
+		hsub = "已進站 %d・場上 %d 隻" % [roundi(float(eq["banked"])), live]
+	else:
+		hsub = "場上 %d 隻・進站才算" % live
+	_shot_cell(ci, font, cells[1], COMIC.PAPER, C_INK, "聲勢", String(eq["hype_s"]), hsub, 30)
+	if taxed:
+		_shot_cell(ci, font, cells[2], C_BOSS_RED, COMIC.CREAM, "管理費", "×%.2f" % score_tax, "園方抽成", 22)
+	# 分數：結算時從聲勢往上跑到乘完的數字，再蓋章彈一下
+	var got := float(eq["score"])
+	var shown := got
+	var tpop := 1.0
+	if settling:
+		var k := clampf((state_t - 0.10) / 0.35, 0.0, 1.0)
+		shown = lerpf(minf(float(eq["hype"]), got), got, k * k)
+		tpop = 1.0 + 0.25 * clampf(1.0 - (state_t - 0.45) / 0.18, 0.0, 1.0) if k >= 1.0 else 1.0
+	var enough := level_score + got >= target
+	var tsub := "暫計・還沒乘終點站"
+	if settling:
+		tsub = "乘上接力…" if state_t < 0.45 else ("突破！" if enough else "加進本關累計")
+		if got <= 0.0:
+			tsub = "沒有分數"
+	elif enough:
+		tsub = "照這樣就能突破！"
+	_shot_cell(ci, font, cells.back(), COMIC.YEL if enough else Color("#fff0c2"), C_INK, "這投分數", "%d" % int(shown), tsub, 36, tpop)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 算式條的一格：標籤／大數字（小數縮小）／補充小字
+func _shot_cell(ci: CanvasItem, font: Font, r: Rect2, fill: Color, ink: Color, label: String, num: String,
+		sub: String, fs: int, pop: float = 1.0) -> void:
+	COMIC.rrect(ci, r, 11.0, fill)
+	COMIC.rrect_outline(ci, r, 11.0, C_INK, 3.0)
+	var cx := r.get_center().x
+	COMIC.ctext(ci, font, cx, r.position.y + 17.0, label, 13, ink, 0.0)
+	var dot := num.find(".") if not num.begins_with("×") else -1
+	var a := num if dot < 0 else num.substr(0, dot)
+	var b := "" if dot < 0 else num.substr(dot)
+	fs = _fit_fs(font, a, r.size.x - 14.0 - (float(b.length()) * 9.0), fs, 14)
+	fs = int(round(float(fs) * pop))
+	var fb := maxi(11, int(float(fs) * 0.5))
+	var wa := font.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var wb := font.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, fb).x if b != "" else 0.0
+	var x := cx - (wa + wb) * 0.5
+	COMIC.text(ci, font, Vector2(x, r.position.y + 51.0), a, fs, ink, 0.0)
+	if b != "":
+		COMIC.text(ci, font, Vector2(x + wa, r.position.y + 51.0), b, fb, ink, 0.0)
+	COMIC.ctext(ci, font, cx, r.position.y + 72.0, sub, _fit_fs(font, sub, r.size.x - 10.0, 12), ink, 0.0)
 
 
 func _draw_floaters(ci: CanvasItem, font: Font) -> void:
@@ -5624,19 +6102,33 @@ func _prologue_art(ci: CanvasItem, font: Font, page: int, art: Rect2) -> void:
 func _draw_message(ci: CanvasItem, font: Font) -> void:
 	if message == "" or message_t <= 0.0:
 		return
-	# 魔王關：上方是常駐的限制列（y 90～164），訊息膠囊改畫在它下方，不再整個隱藏
-	var my := 112.0
-	if boss and state != "flying" and cam_zoom < 1.05:
-		my = 172.0
-	elif _hud_relic_visible() and not _hud_relic_zoomed():
-		# v4.65：「代幣」右邊是道具架，訊息膠囊往下讓開
-		my = 160.0
-	var mw := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	var r := Rect2(G.VIEW_W * 0.5 - mw * 0.5 - 16.0, my, mw + 32.0, 28)
+	var fs := 12
+	var r := _message_rect(font, message, fs)
+	while fs > 9 and r.size.x > HUD_RIGHT - HUD_LEFT:
+		fs -= 1
+		r = _message_rect(font, message, fs)
+	# 抓著的動物就在膠囊底下而且放不下：讓開，原因小牌已經寫了
+	if _drag_block_text() != "" and _drag_rect().grow(12.0).intersects(r):
+		return
+	# 發射中鏡頭放大：跟分數牌、道具架一樣貼著畫面左上角，排在道具架的觸發飄字下面
+	var zoomed := _hud_relic_zoomed()
+	if zoomed:
+		var u := 1.0 / maxf(cam_zoom, 0.01)
+		ci.draw_set_transform(_flight_topleft() + Vector2(0, 184.0) * u, 0.0, Vector2(u, u))
+		r.position = Vector2.ZERO
 	COMIC.rrect(ci, Rect2(r.position + Vector2(0, 5), r.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, r, 14.0, COMIC.SKY)
 	COMIC.rrect_outline(ci, r, 14.0, COMIC.INK, 4.0)
-	COMIC.ctext(ci, font, r.get_center().x, r.position.y + 19.0, message, 12, COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, r.get_center().x, r.position.y + 19.0, message, fs, COMIC.INK, 0.0)
+	if zoomed:
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 訊息膠囊（沒縮放鏡頭時）：在代幣列／魔王橫幅下面，原則上置中，太長就往左讓開發射軌道
+func _message_rect(font: Font, s: String, fs: int) -> Rect2:
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 32.0
+	var x := maxf(HUD_LEFT, minf(G.VIEW_W * 0.5 - w * 0.5, HUD_RIGHT - w))
+	return Rect2(x, 218.0 if boss else 160.0, w, 28.0)
 
 
 func _draw_select(ci: CanvasItem, font: Font) -> void:
@@ -5719,7 +6211,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect(ci, note, 18.0, C_WHITE)
 	COMIC.rrect_outline(ci, note, 18.0, COMIC.INK, 5.0)
 	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 花派遣點派夥伴 → 其餘進棄牌區 → 發射；牌庫不足 %d 張時把棄牌洗回" % [DRAW_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, 904, "聲勢過突破線就解放園區（不用打完 %d 隻），到地下補給站招募夥伴，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
+	COMIC.ctext(ci, font, 360, 904, "分數（接力×聲勢）過突破線就解放園區（不用打完 %d 隻），到地下補給站招募夥伴，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "機台分成 鳥園／草原區／水族館：夥伴只能放在自己的區域，終點站都在水族館", 11, COMIC.RED, 0.0)
 	COMIC.ctext(ci, font, 360, 952, "點手牌／點夥伴抓起再點一次放下（或按住拖曳）　滾輪↑順時針／↓逆時針　Q／E 15°　抓著原地點＝轉 45°　C 名冊", 11, C_SLATE, 0.0)
 	# 圖鑑入口：霧白按鈕＋粗框（放在卡片與說明便條之間）
@@ -5945,11 +6437,10 @@ func _loot_rect(i: int) -> Rect2:
 	return Rect2(70.0, 262.0 + float(i) * 172.0, 580.0, 156.0)
 
 
-# HUD 道具架的徽章位置（螢幕座標）。一般關卡在「代幣」膠囊右邊；魔王關那一列被園方手段面板佔走，改到盤面下方的空白列
-func _hud_relic_center(i: int) -> Vector2:
-	if boss:
-		return Vector2(150.0 + HUD_RELIC_SZ * 0.5 + float(i) * HUD_RELIC_STEP, 1204.0)
-	return Vector2(158.0 + HUD_RELIC_SZ * 0.5 + float(i) * HUD_RELIC_STEP, 111.0)
+# HUD 道具架第 i 件的徽章方框（螢幕座標，沒縮放鏡頭時）：繪圖、hover／點擊、說明視窗都用這一份。
+# 一般關、魔王關同一個位置（魔王橫幅讓到下一列，道具架不再搬到手牌那邊）
+func _hud_relic_rect(i: int) -> Rect2:
+	return Rect2(HUD_RELIC_AT + Vector2(float(i) * HUD_RELIC_STEP, 0), Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ))
 
 
 func _hud_relic_visible() -> bool:
@@ -5969,11 +6460,9 @@ func _draw_relic_hud(ci: CanvasItem, font: Font) -> void:
 	var base := _flight_topleft() + Vector2(0, 112.0) * u if zoomed else Vector2.ZERO
 	ci.draw_set_transform(base, 0.0, Vector2(u, u))
 	var sz := 28.0 if zoomed else HUD_RELIC_SZ
-	if not zoomed and boss:
-		COMIC.text(ci, font, Vector2(64, 1210), "道具架", 13, Color(1, 1, 1, 0.75), 1.4)
 	for i in relics.size():
 		var id := String(relics[i])
-		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_center(i)
+		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_rect(i).get_center()
 		RART.badge(ci, c, sz, id, _relic_scale(id))
 		if not zoomed and hover_relic == "hud:%d" % i:
 			COMIC.rrect_outline(ci, Rect2(c - Vector2(sz, sz) * 0.5, Vector2(sz, sz)).grow(3.0), sz * 0.25, COMIC.YEL, 2.5)
@@ -5983,16 +6472,39 @@ func _draw_relic_hud(ci: CanvasItem, font: Font) -> void:
 		var f: Dictionary = relic_fx.get(id, {})
 		if f.is_empty() or String(f.get("text", "")) == "":
 			continue
-		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_center(i)
+		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_rect(i).get_center()
 		var t := float(f["t"])
 		var a := clampf(1.0 - (t - 0.5) / 0.4, 0.0, 1.0)
 		# 相鄰兩件同時觸發（哨子＋皇冠）時上下錯開，字不會疊在一起
 		var stag := 15.0 * float(i % 2)
 		var y := c.y + sz * 0.5 + 18.0 + stag - 10.0 * t
-		if not zoomed and boss:
-			y = c.y - sz * 0.5 - 6.0 - stag - 10.0 * t
 		COMIC.ctext(ci, font, c.x, y, String(f["text"]), 14, Color(1.0, 0.86, 0.25, a), 3.0 * a)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 稀有度膠囊：平塗稀有度色＋墨框；桃紅底用霧白字，其餘用墨色字。回傳寬度
+func _rar_chip_w(font: Font, fs: int, rr: String) -> float:
+	return font.get_string_size(String(RDB.RAR_NAME.get(rr, "")), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + float(fs) * 1.2
+
+
+func _rar_chip(ci: CanvasItem, font: Font, at: Vector2, h: float, fs: int, rr: String) -> float:
+	var r := Rect2(at, Vector2(_rar_chip_w(font, fs, rr), h))
+	COMIC.rrect(ci, r, h * 0.5, RDB.RAR_COLOR.get(rr, COMIC.SILVER))
+	COMIC.rrect_outline(ci, r, h * 0.5, COMIC.INK, 2.5 if h > 18.0 else 1.6)
+	COMIC.ctext(ci, font, r.get_center().x, r.get_center().y + float(fs) * 0.38, String(RDB.RAR_NAME.get(rr, "")), fs,
+		COMIC.CREAM if rr == "rare" else COMIC.INK, 0.0)
+	return r.size.x
+
+
+# 道具卡底板：補給站買得到的是白卡；魔王戰利品（專屬／傳說）整張換成淡色底＋稀有度色內框
+func _relic_card_bg(ci: CanvasItem, r: Rect2, rad: float, rr: String, w: float) -> void:
+	if RDB.LOOT_WEIGHT.has(rr):
+		var b := w * 0.5 + (4.0 if rad > 16.0 else 2.5)
+		COMIC.rrect(ci, r, rad, RDB.RAR_COLOR[rr])
+		COMIC.rrect(ci, r.grow(-b), rad - b, RART.loot_tint(rr))
+	else:
+		COMIC.rrect(ci, r, rad, C_WHITE)
+	COMIC.rrect_outline(ci, r, rad, COMIC.INK, w)
 
 
 # 補給站道具貨架：2 張橫卡（徽章＋名稱＋稀有度＋效果＋價錢）
@@ -6016,10 +6528,11 @@ func _draw_relic_shop(ci: CanvasItem, font: Font) -> void:
 		var fs := 17
 		while fs > 11 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 164.0:
 			fs -= 1
-		ci.draw_string(font, Vector2(r.position.x + 76, r.position.y + 36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COMIC.INK)
-		ci.draw_string(font, Vector2(r.position.x + 76, r.position.y + 52), "抗爭道具・%s" % String(RDB.RAR_NAME[String(d["rar"])]),
+		ci.draw_string(font, Vector2(r.position.x + 76, r.position.y + 32), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COMIC.INK)
+		var chw := _rar_chip(ci, font, r.position + Vector2(76, 36), 14.0, 9, String(d["rar"]))
+		ci.draw_string(font, Vector2(r.position.x + 82 + chw, r.position.y + 47), "抗爭道具",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, C_SLATE)
-		_wrap_ci(ci, font, String(d["desc"]), Rect2(r.position.x + 76, r.position.y + 52, r.size.x - 88, 32), 9, COMIC.INK)
+		_wrap_tidy(ci, font, String(d["desc"]), Rect2(r.position.x + 76, r.position.y + 49, r.size.x - 88, 32), 9, COMIC.INK)
 		var pr := Rect2(r.end.x - 80, r.position.y + 16, 68, 24)
 		COMIC.rrect(ci, pr, 12.0, COMIC.YEL if (afford and not sold) else Color("#d9c6cf"))
 		COMIC.rrect_outline(ci, pr, 12.0, COMIC.INK, 2.5)
@@ -6086,7 +6599,7 @@ func _draw_loot(ci: CanvasItem, font: Font) -> void:
 	var strip := Rect2(170, 204, 380, 30)
 	COMIC.rrect(ci, strip, 15.0, COMIC.CREAM)
 	COMIC.rrect_outline(ci, strip, 15.0, COMIC.INK, 3.0)
-	COMIC.ctext(ci, font, 360, strip.position.y + 21.0, "挑 1 件帶走，其他的留給阿撿去賣", 14, COMIC.RED, 0.0)
+	COMIC.ctext(ci, font, 360, strip.position.y + 21.0, "挑 1 件帶走：魔王專屬，補給站買不到", 14, COMIC.RED, 0.0)
 	for i in loot_items.size():
 		var id := String(loot_items[i])
 		var d: Dictionary = RDB.def(id)
@@ -6094,22 +6607,15 @@ func _draw_loot(ci: CanvasItem, font: Font) -> void:
 		var hov := hover_btn == "loot:%d" % i
 		var r := Rect2(r0.position + Vector2(0, -4.0 if hov else 0.0), r0.size)
 		ci.draw_rect(Rect2(r0.position + Vector2(7, 8), r0.size), Color(0.04, 0.03, 0.06, 0.5), true)
-		COMIC.rrect(ci, r, 20.0, C_WHITE)
-		COMIC.rrect_outline(ci, r, 20.0, COMIC.INK, 6.5 if hov else 5.0)
 		var rr := String(d["rar"])
+		_relic_card_bg(ci, r, 20.0, rr, 6.5 if hov else 5.0)
 		var rc: Color = RDB.RAR_COLOR.get(rr, COMIC.SILVER)
 		ci.draw_rect(Rect2(r.position + Vector2(16, 12), Vector2(r.size.x - 32, 7)), rc, true)
 		RART.badge(ci, Vector2(r.position.x + 74, r.position.y + 82), 92.0, id)
 		ci.draw_string(font, Vector2(r.position.x + 140, r.position.y + 54), String(d["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, COMIC.INK)
-		# 稀有度膠囊
-		var rn := String(RDB.RAR_NAME[rr])
-		var cw := font.get_string_size(rn, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 22.0
-		var chip := Rect2(r.end.x - cw - 18.0, r.position.y + 30.0, cw, 24.0)
-		COMIC.rrect(ci, chip, 12.0, rc)
-		COMIC.rrect_outline(ci, chip, 12.0, COMIC.INK, 2.5)
-		COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 18.0, rn, 14, COMIC.INK, 0.0)
-		_wrap_ci(ci, font, String(d["desc"]), Rect2(r.position.x + 140, r.position.y + 64, r.size.x - 160, 46), 16, COMIC.RED)
-		_wrap_ci(ci, font, String(d["line"]), Rect2(r.position.x + 140, r.position.y + 108, r.size.x - 160, 40), 13, C_SLATE)
+		_rar_chip(ci, font, Vector2(r.end.x - _rar_chip_w(font, 14, rr) - 18.0, r.position.y + 30.0), 24.0, 14, rr)
+		_wrap_tidy(ci, font, String(d["desc"]), Rect2(r.position.x + 140, r.position.y + 64, r.size.x - 160, 46), 16, COMIC.INK)
+		_wrap_ci(ci, font, String(d["line"]), Rect2(r.position.x + 140, r.position.y + 113, r.size.x - 160, 40), 13, C_SLATE)
 		if relic_full():
 			ci.draw_colored_polygon(COMIC.rrect_loop(r, 20.0), Color(0.09, 0.07, 0.17, 0.30))
 	_draw_held_row(ci, font, LOOT_HELD_Y)
@@ -6149,9 +6655,9 @@ func _draw_relic_tip(ci: CanvasItem, font: Font) -> void:
 			if i >= relics.size() or not _hud_relic_visible() or _hud_relic_zoomed():
 				return
 			id = String(relics[i])
-			anchor = _hud_relic_center(i)
-			below = not boss
-			anchor.y += (HUD_RELIC_SZ * 0.5 + 4.0) if below else -(HUD_RELIC_SZ * 0.5 + 4.0)
+			var br := _hud_relic_rect(i)
+			below = true
+			anchor = Vector2(br.get_center().x, br.end.y + 4.0)
 		"held":
 			if i >= relics.size():
 				return
@@ -6184,10 +6690,12 @@ func _draw_relic_tip(ci: CanvasItem, font: Font) -> void:
 	var extra := ""
 	if kind == "held" or (kind == "hud" and state == "shop"):
 		extra = "賣回給阿撿 +%d 代幣（點兩下）" % RDB.sell_price(id)
+		if RDB.is_loot(id):
+			extra += "，賣掉就買不回來"
 	elif kind == "shop":
 		extra = "買價 %d 代幣・賣回 %d" % [RDB.price(id), RDB.sell_price(id)]
-	var dl := _count_lines(font, desc, box_w - 30.0, 17)
-	var ll := _count_lines(font, line, box_w - 30.0, 15)
+	var dl := _tidy_lines(font, desc, box_w - 30.0, 17).size()
+	var ll := _tidy_lines(font, line, box_w - 30.0, 15).size()
 	var box_h := 76.0 + float(dl) * 22.0 + 12.0 + float(ll) * 20.0 + (26.0 if extra != "" else 6.0)
 	var x := clampf(anchor.x - box_w * 0.5, 8.0, G.VIEW_W - box_w - 8.0)
 	var y := anchor.y + 14.0 if below else anchor.y - box_h - 14.0
@@ -6206,18 +6714,14 @@ func _draw_relic_tip(ci: CanvasItem, font: Font) -> void:
 	var title_col: Color = COMIC.INK if lum > 0.62 else COMIC.CREAM
 	RART.badge(ci, Vector2(hd.position.x + 19, hd.get_center().y), 26.0, id)
 	COMIC.text(ci, font, Vector2(hd.position.x + 40, r.position.y + 31), String(d["name"]), 19, title_col, 0.0 if lum > 0.62 else 3.0)
-	var rn := String(RDB.RAR_NAME[String(d["rar"])])
-	var cw := font.get_string_size(rn, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 22.0
-	var chip := Rect2(r.end.x - cw - 12.0, r.position.y + 10.0, cw, 24.0)
-	COMIC.rrect(ci, chip, 11.0, RDB.RAR_COLOR.get(String(d["rar"]), COMIC.SILVER))
-	COMIC.rrect_outline(ci, chip, 11.0, COMIC.INK, 2.5)
-	COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 18.0, rn, 14, COMIC.INK, 0.0)
+	var rr := String(d["rar"])
+	_rar_chip(ci, font, Vector2(r.end.x - _rar_chip_w(font, 14, rr) - 12.0, r.position.y + 10.0), 24.0, 14, rr)
 	COMIC.text(ci, font, r.position + Vector2(15, 60), sub, 14, C_SLATE, 0.0)
 	var ey := r.position.y + 66.0
-	_wrap_ci(ci, font, desc, Rect2(r.position.x + 15.0, ey, r.size.x - 30.0, float(dl) * 22.0 + 4.0), 17, COMIC.RED)
+	_wrap_tidy(ci, font, desc, Rect2(r.position.x + 15.0, ey, r.size.x - 30.0, float(dl) * 22.0 + 4.0), 17, COMIC.RED)
 	var ly := ey + float(dl) * 22.0 + 10.0
 	ci.draw_line(Vector2(r.position.x + 15.0, ly), Vector2(r.end.x - 15.0, ly), Color(0.09, 0.08, 0.17, 0.3), 2.0)
-	_wrap_ci(ci, font, line, Rect2(r.position.x + 15.0, ly, r.size.x - 30.0, float(ll) * 20.0 + 4.0), 15, COMIC.INK)
+	_wrap_tidy(ci, font, line, Rect2(r.position.x + 15.0, ly, r.size.x - 30.0, float(ll) * 20.0 + 4.0), 15, COMIC.INK)
 	if extra != "":
 		COMIC.text(ci, font, Vector2(r.position.x + 15.0, r.end.y - 10.0), extra, 13, C_SLATE, 0.0)
 
@@ -6339,10 +6843,11 @@ func _result_popup(ci: CanvasItem, font: Font, box: Rect2, title: String, accent
 func _draw_levelclear(ci: CanvasItem, font: Font) -> void:
 	_page_bg(ci)
 	var ip := _result_popup(ci, font, Rect2(110, 390, 500, 280), "%s解放！" % area_name(level), COMIC.RED, 26)
-	COMIC.ctext(ci, font, 360, ip.position.y + 38, "%d ／ %d" % [int(level_score), int(target)],
-		22, C_INK, 1.2)
-	COMIC.ctext(ci, font, 360, ip.position.y + 66, "%d 隻小豬：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 94, "最高接力 %d" % score.combo_best, 15, COMIC.RED, 1.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 38, "本關分數 %d ／ %d" % [int(level_score), int(target)],
+		22, C_INK, 0.0)
+	var bs_s := "%d 隻小豬：%s" % [ball_scores.size(), _scores_text()]
+	COMIC.ctext(ci, font, 360, ip.position.y + 66, bs_s, _fit_fs(font, bs_s, ip.size.x - 20.0, 12), COMIC.INK, 0.0)
+	COMIC.ctext(ci, font, 360, ip.position.y + 94, "最高接力 %d" % score.combo_best, 15, COMIC.RED, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 120, "本關搶回 %d 代幣・持有 %d" % [coin_taken, coin_total],
 		13, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 146, "點畫面繼續", 12, C_SLATE, 0.0)
@@ -6358,10 +6863,12 @@ func _draw_over(ci: CanvasItem, font: Font) -> void:
 	_page_bg(ci)
 	var ip := _result_popup(ci, font, Rect2(90, 390, 540, 290), "起 義 失 敗", COMIC.RED, 28)
 	COMIC.ctext(ci, font, 360, ip.position.y + 38, ENDING_LOSE, 17, COMIC.RED, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 76, "第 %d 關 %s　聲勢 %d ／ %d" % [level, area_name(level), int(level_score), int(target)],
+	COMIC.ctext(ci, font, 360, ip.position.y + 76, "第 %d 關 %s　分數 %d ／ %d" % [level, area_name(level), int(level_score), int(target)],
 		16, C_INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 108, "%d 隻小豬：%s" % [ball_scores.size(), _scores_text()], 12, COMIC.INK, 0.0)
-	COMIC.ctext(ci, font, 360, ip.position.y + 140, "歷關聲勢 %s" % _levels_text(), 11, C_SLATE, 0.0)
+	var bs_s := "%d 隻小豬：%s" % [ball_scores.size(), _scores_text()]
+	COMIC.ctext(ci, font, 360, ip.position.y + 108, bs_s, _fit_fs(font, bs_s, ip.size.x - 20.0, 12), COMIC.INK, 0.0)
+	var lv_s := "歷關分數 %s" % _levels_text()
+	COMIC.ctext(ci, font, 360, ip.position.y + 140, lv_s, _fit_fs(font, lv_s, ip.size.x - 20.0, 11, 7), C_SLATE, 0.0)
 	COMIC.ctext(ci, font, 360, ip.position.y + 166, "小豬被抓回農場了……", 12, C_SLATE, 0.0)
 	_draw_result_buttons(ci, "再起義一次")
 
@@ -6381,7 +6888,8 @@ func _draw_allclear(ci: CanvasItem, font: Font) -> void:
 	ci.draw_line(Vector2(ip.position.x + 30, ly - 6.0), Vector2(ip.end.x - 30, ly - 6.0), Color(0.09, 0.08, 0.17, 0.3), 2.0)
 	COMIC.ctext(ci, font, 360, ly + 22.0, "%d 關全破　最高接力 %d　牌庫 %d 張" % [LEVELS, score.combo_best,
 		deck.draw_pile.size() + deck.discard_pile.size()], 13, C_SLATE, 0.0)
-	COMIC.ctext(ci, font, 360, ly + 46.0, "歷關聲勢 %s" % _levels_text(), 11, C_INK, 0.0)
+	var lv_s := "歷關分數 %s" % _levels_text()
+	COMIC.ctext(ci, font, 360, ly + 46.0, lv_s, _fit_fs(font, lv_s, ip.size.x - 20.0, 11, 7), C_INK, 0.0)
 	_draw_result_buttons(ci, "再玩一輪")
 
 
@@ -6476,6 +6984,39 @@ func _wrap_ci(ci: CanvasItem, font: Font, text: String, box: Rect2, size: int, c
 		ci.draw_string(font, Vector2(box.position.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 
+# 道具說明用的斷行：數字（×1.15、+60）不拆開，標點不落在行首、（「 不留在行尾
+func _tidy_lines(font: Font, text: String, width: float, size: int) -> PackedStringArray:
+	var words := PackedStringArray()
+	var glue := false   # 下一個字要黏在前一塊後面
+	var prev_num := false
+	for ch in text:
+		var num := "0123456789.+-%×".contains(ch)
+		if not words.is_empty() and (glue or (num and prev_num) or "，。、；：！？）」…%".contains(ch)):
+			words[words.size() - 1] += ch
+		else:
+			words.append(ch)
+		glue = "（「".contains(ch)
+		prev_num = num
+	var out := PackedStringArray()
+	var line := ""
+	for wd in words:
+		if line != "" and font.get_string_size(line + wd, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
+			out.append(line)
+			line = wd.strip_edges(true, false)
+		else:
+			line += wd
+	if line != "":
+		out.append(line)
+	return out
+
+
+func _wrap_tidy(ci: CanvasItem, font: Font, text: String, box: Rect2, size: int, col: Color) -> void:
+	var y := box.position.y + float(size) + 4.0
+	for line in _tidy_lines(font, text, box.size.x, size):
+		ci.draw_string(font, Vector2(box.position.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+		y += float(size) + 5.0
+
+
 func _add_fx(pos: Vector2, vel: Vector2, life: float, color: Color, size: float, kind: String) -> void:
 	if fx.size() >= FX_MAX:
 		fx.remove_at(0)
@@ -6516,9 +7057,13 @@ func _add_sfx(pos: Vector2, word: String = "", color: Color = Color("#ffd23f"), 
 # =====================================================================
 class FxLayer extends Node2D:
 	const C = preload("res://scripts/v4/comic.gd")
+	const HZ = preload("res://scripts/v4/hazard_art.gd")
 	var items: Array = []
+	var zaps: Array = []
 
 	func _draw() -> void:
+		for z in zaps:
+			HZ.zap(self, z)
 		for q in items:
 			var life: float = q["life"]
 			var k := clampf(1.0 - float(q["t"]) / life, 0.0, 1.0)
@@ -6578,7 +7123,7 @@ func _codex_items() -> Array:
 	return _codex_part_ids() if codex_tab == 0 else BDB.TYPES.keys()
 
 
-# 圖鑑的抗爭道具順序：普通 → 少見 → 稀有 → 傳說，同稀有度照資料表順序
+# 圖鑑的抗爭道具順序：普通 → 少見 → 稀有 → 專屬 → 傳說，同稀有度照資料表順序
 func _codex_relic_ids() -> Array:
 	var out: Array = []
 	for rr in RDB.RARITIES:
@@ -6602,7 +7147,7 @@ func _codex_rect(i: int, n: int) -> Rect2:
 		gap = 8.0
 		x0 = 24.0
 	var rows := maxi(1, int(ceil(float(n) / float(cols))))
-	chh = minf(chh, (1108.0 - CDX_Y) / float(rows) - gap)
+	chh = minf(chh, (CDX_BOTTOM - CDX_Y) / float(rows) - gap)
 	return Rect2(x0 + float(i % cols) * (cw + gap), CDX_Y + float(i / cols) * (chh + gap), cw, chh)
 
 
@@ -6644,18 +7189,18 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 		var r := _codex_rect(i, items.size())
 		var cw := r.size.x
 		var chh := r.size.y
-		if r.end.y > 1110.0:
+		if r.end.y > CDX_BOTTOM + 2.0:
 			continue
 		var id := String(items[i])
 		var nm := ""
 		var desc := ""
 		var sub2 := ""
 		ci.draw_rect(Rect2(r.position + Vector2(5, 6), r.size), Color(0.03, 0.02, 0.05, 0.32), true)
-		COMIC.rrect(ci, r, 14.0, C_WHITE)
-		COMIC.rrect_outline(ci, r, 14.0, COMIC.INK, 3.5)
 		if codex_tab == 2:
 			_draw_codex_relic(ci, font, r, id, hover_codex == i)
 			continue
+		COMIC.rrect(ci, r, 14.0, C_WHITE)
+		COMIC.rrect_outline(ci, r, 14.0, COMIC.INK, 3.5)
 		if codex_tab == 0:
 			var d: Dictionary = DB.def(id)
 			nm = String(d["name"])
@@ -6713,26 +7258,27 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 	if codex_tab == 2 and hover_codex >= 0 and hover_codex < items.size():
 		var hd: Dictionary = RDB.def(String(items[hover_codex]))
 		foot = "%s：%s" % [String(hd.get("name", "")), String(hd.get("line", ""))]
-		COMIC.ctext(ci, font, 360, 1210, foot, 13, COMIC.YEL, 1.6)
+		COMIC.ctext(ci, font, 360, CDX_FOOT_Y, foot, 13, COMIC.YEL, 1.6)
 	else:
-		COMIC.ctext(ci, font, 360, 1210, foot, 11, Color(1, 1, 1, 0.6), 1.2)
+		COMIC.ctext(ci, font, 360, CDX_FOOT_Y, foot, 11, Color(1, 1, 1, 0.6), 1.2)
 
 
 # v4.67 圖鑑道具卡：徽章＋名稱＋稀有度・價格＋效果；持有中的標一個小牌
 func _draw_codex_relic(ci: CanvasItem, font: Font, r: Rect2, id: String, hov: bool) -> void:
 	var d: Dictionary = RDB.def(id)
 	var rr := String(d.get("rar", "common"))
-	ci.draw_rect(Rect2(r.position + Vector2(9, 8), Vector2(r.size.x - 18, 4)), RDB.RAR_COLOR.get(rr, COMIC.SILVER), true)
-	RART.badge(ci, Vector2(r.position.x + 28, r.position.y + 36), 34.0, id)
+	_relic_card_bg(ci, r, 14.0, rr, 3.5)
+	ci.draw_rect(Rect2(r.position + Vector2(10, 8), Vector2(r.size.x - 20, 5)), RDB.RAR_COLOR.get(rr, COMIC.SILVER), true)
+	RART.badge(ci, Vector2(r.position.x + 29, r.position.y + 36), 34.0, id)
 	var nm := String(d.get("name", ""))
 	var nfs := 14
 	while nfs > 9 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > r.size.x - 58.0:
 		nfs -= 1
-	ci.draw_string(font, Vector2(r.position.x + 50, r.position.y + 34), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs, COMIC.INK)
-	var sub := String(RDB.RAR_NAME.get(rr, ""))
-	sub += "・魔王戰利品" if rr == "legend" else "・%d 代幣" % RDB.price(id)
-	ci.draw_string(font, Vector2(r.position.x + 50, r.position.y + 49), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, C_SLATE)
-	_wrap_ci(ci, font, String(d.get("desc", "")), Rect2(r.position.x + 10, r.position.y + 58, r.size.x - 20, r.size.y - 60.0), 8, COMIC.INK)
+	ci.draw_string(font, Vector2(r.position.x + 53, r.position.y + 32), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs, COMIC.INK)
+	var chw := _rar_chip(ci, font, r.position + Vector2(53, 38), 15.0, 10, rr)
+	var sub := "魔王戰利品" if RDB.is_loot(id) else "%d 代幣" % RDB.price(id)
+	ci.draw_string(font, Vector2(r.position.x + 58 + chw, r.position.y + 49), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, C_SLATE)
+	_wrap_tidy(ci, font, String(d.get("desc", "")), Rect2(r.position.x + 11, r.position.y + 56, r.size.x - 22, r.size.y - 58.0), 10, COMIC.INK)
 	if relics.has(id) and codex_back == "shop":
 		var tag := Rect2(r.end.x - 40, r.position.y - 6, 36, 15)
 		ci.draw_rect(tag, COMIC.YEL, true)

@@ -99,6 +99,41 @@ godot --headless --path . --export-release "Web" docs/index.html
 The Godot AI MCP (`godot-ai` server, editor plugin enabled) can also run the project, read logs and take screenshots
 while the editor is open.
 
+## Subagents
+
+Project agents live in `.claude/agents/`. When a task touches one of these systems, **delegate it to the matching agent
+without waiting to be asked** (this section is the user's standing request to do so):
+
+| Agent | Use for |
+|---|---|
+| `ball-system` | balls: types, physics, launch rail, splits, stuck rescue, combo / multiplier / settlement scoring |
+| `part-system` | animals and board: effects, colliders, footprint, regions, layers, hazards, pegs, deck, dispatch points |
+| `relic-system` | 道具 = relics (抗爭道具): passive effects, hooks, relic shelf, prices, rarity, boss loot |
+| `ui-ux` | every screen, input, HUD, tooltip, FX, UI copy, font |
+
+Dispatching (main session):
+- For any feature, behavior change or bug fix in the table, calling the agent is the **first step**: do not read the code or
+  plan the change yourself first, the agent does that.
+- Quick lookups, trivial edits (a typo, one constant) and work outside these systems (level targets, boss modifiers, export) stay in the main session.
+- Cross-system work: split it by owner. Do the rules / data first, then hand the result to `ui-ux` for the screen.
+- Never let two agents edit files at the same time if they share one. `game.gd` and `ball_mgr.gd` are shared by several agents,
+  so run those one after another. Read-only questions may run in parallel.
+- Agents start without this conversation: give them the goal, the user's constraints and any decision already made.
+- The main session owns the version bump, `README.md` section, web export and commits.
+
+Rules for every agent:
+- When documents disagree: code > newest `README.md` section > this file > design docs / `openspec/specs`. Report stale docs you find.
+- Stay in your own area. If the fix belongs to another system, report what is needed instead of changing it.
+- Do not commit, push, bump the version, export to `docs/`, or stash / reset the working tree.
+- Do not change balance numbers beyond what was asked; propose them instead.
+- Run tests with the Godot console build, `D:\Desktop\程式\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe`
+  (the first `.exe` is a folder). Run independent tests and the three `sim5` schools in parallel, at most about 4 at a time.
+- Judge a test by its printed `RESULT` / `CHECK` lines, not the exit code (failing tests can exit 0).
+  Known failures at v4.78: `hazard_test` `fence_break_free`, `relic_test` `hoof_speed`, `verb_test` `charge_any`,
+  `move_test` 440/554. Anything beyond these is a regression. Update this list when they are fixed.
+- Report back: files changed, behavior before / after, test results with numbers, new CJK characters or font rebuild,
+  and anything left for another agent or for the README section.
+
 ## Version / commit workflow
 
 Each feature ships as a version bump `v4.NN`. Follow the existing pattern:

@@ -73,7 +73,7 @@ const TYPES := {
 	"beat": {
 		"pig_name": "鼓手小豬", "name": "節拍珠", "tag": "拍", "color": Color("#5ed6ff"),
 		"r": 24.0, "eff": "beat", "hit_combo": 1,
-		"desc": "每次撞到夥伴額外 +1 接力，碰撞越多、接力倍率滾得越快。",
+		"desc": "每次撞到夥伴額外 +1 接力，碰撞越多，最後乘上聲勢的接力就越高。",
 	},
 	"ember": {
 		"pig_name": "火把小豬", "name": "火焰珠", "tag": "火", "color": Color("#ff8a3d"),
