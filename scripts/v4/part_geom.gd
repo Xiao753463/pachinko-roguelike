@@ -50,6 +50,62 @@ static func rect_at(cx: int, cy: int, fw: int, fh: int) -> Rect2:
 	return G.cell_rect(cx, cy, fw, fh)
 
 
+# v4.77：斜擺佔格＝「實際輪廓覆蓋的格子」。
+# 回傳相對邊界框左上角 (cx, cy) 的格子偏移陣列；回傳空陣列表示沿用整個邊界框（0 度、洞口、場地型）。
+# 判斷方式：每格中心轉回未旋轉座標後，看有沒有落在真正的形狀裡（多邊形用射線法）。
+static func cell_mask(d: Dictionary, rot: int) -> Array:
+	var f := foot(d, rot)
+	var shape := String(d.get("shape", ""))
+	if shape in ["zone", "field", "rect", "rotor", "arc"] or int(rot) % 360 == 0:
+		return []
+	var out: Array = []
+	var a := -rot_rad(rot)
+	var half := Vector2(float(f.x) * 0.5, float(f.y) * 0.5)
+	for y in f.y:
+		for x in f.x:
+			var u := (Vector2(float(x) + 0.5, float(y) + 0.5) - half).rotated(a)
+			if _inside_local(d, u):
+				out.append(Vector2i(x, y))
+	return out
+
+
+# 未旋轉座標（以邊界框中心為原點、單位是格）裡，這個點在不在形狀內
+static func _inside_local(d: Dictionary, u: Vector2) -> bool:
+	var w := maxf(1.0, float(int(d.get("w", 1))))
+	var h := maxf(1.0, float(int(d.get("h", 1))))
+	var half := Vector2(w, h) * 0.5
+	var shape := String(d.get("shape", ""))
+	if shape == "circle" or shape == "badge":
+		var r := float(d.get("r", 0.0))
+		if r <= 0.0:
+			r = minf(half.x, half.y) * G.CELL
+		# 留 0.35 格的容差，避免圓形邊緣那一格被判成沒佔到
+		return u.length() <= r / G.CELL + 0.35
+	if shape == "poly":
+		var src: Array = d.get("poly", POLY_ISO if String(d.get("tri", "")) == "iso" else POLY_TRI)
+		var pts := PackedVector2Array()
+		for q in src:
+			pts.append((q as Vector2) * (half - Vector2(2.0, 2.0) / G.CELL))
+		return _point_in_poly(u, pts)
+	return true
+
+
+static func _point_in_poly(p: Vector2, poly: PackedVector2Array) -> bool:
+	var inside := false
+	var n := poly.size()
+	if n < 3:
+		return true
+	var j := n - 1
+	for i in n:
+		var a := poly[i]
+		var b := poly[j]
+		if ((a.y > p.y) != (b.y > p.y)) \
+				and (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x):
+			inside = not inside
+		j = i
+	return inside
+
+
 static func rot_rad(rot: int) -> float:
 	return deg_to_rad(float(rot))
 

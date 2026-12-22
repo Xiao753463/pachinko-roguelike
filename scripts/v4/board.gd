@@ -64,10 +64,21 @@ func foot(id: String, rot: int) -> Vector2i:
 	return PG.foot(DB.def(id), rot)
 
 
-func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) -> bool:
+func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1, mask: Array = []) -> bool:
 	if cx < 0 or cy < 0 or cx + w > G.COLS or cy + h > G.ROWS:
 		return false
 	var grid: Dictionary = occ[layer]
+	# v4.77：mask 有內容就只檢查「實際輪廓蓋到的格子」，斜擺的大型零件不再需要一整塊 8×8 空地
+	if not mask.is_empty():
+		for o in mask:
+			var mx := cx + int((o as Vector2i).x)
+			var my := cy + int((o as Vector2i).y)
+			if blocked_cell(mx, my):
+				return false
+			var mk := Vector2i(mx, my)
+			if grid.has(mk) and int(grid[mk]) != ignore:
+				return false
+		return true
 	for x in range(cx, cx + w):
 		for y in range(cy, cy + h):
 			if blocked_cell(x, y):
@@ -80,17 +91,32 @@ func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) 
 
 # 這隻動物能不能放在 (cx, cy)：同一本體 layer 的格子要空，佔格的列也要完全落在牠的區域（空／陸／海）裡。
 # v4.54：實體（L_MID）動物不能蓋在園方鐵樁上（鐵樁不能被取代）；光環與穿過型不碰撞，仍可疊在鐵樁上下。
-func can_place(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1) -> bool:
+# v4.77：rot 要一起傳進來，斜擺時佔格改用 PG.cell_mask（實際輪廓），w／h 仍用來算邊界框與區域列。
+func can_place(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1, rot: int = 0) -> bool:
 	if not DB.region_fits(id, cy, h):
 		return false
-	if DB.layer_of(id) == DB.L_MID and seed_in(cx, cy, w, h):
+	var mask := PG.cell_mask(DB.def(id), rot)
+	if DB.layer_of(id) == DB.L_MID and seed_in(cx, cy, w, h, mask):
 		return false
-	return cells_free(DB.layer_of(id), cx, cy, w, h, ignore)
+	return cells_free(DB.layer_of(id), cx, cy, w, h, ignore, mask)
 
 
 # 這塊格子範圍裡有沒有還沒被撞碎的園方實體物件（鐵樁、v4.59 起也包含電擊柵欄、吸震墊、監視器機身）。
 # 只看實體層：穿過型設施（黏鼠板、逆風扇）只擋同一層，由佔格 cells_free 處理。
-func seed_in(cx: int, cy: int, w: int, h: int) -> bool:
+# v4.77：有 mask 時只看「實際輪廓蓋到的格子」，斜擺的大型零件不會因為邊界框擦到鐵樁就整個放不下。
+func seed_in(cx: int, cy: int, w: int, h: int, mask: Array = []) -> bool:
+	if not mask.is_empty():
+		var cells := {}
+		for o in mask:
+			cells[Vector2i(cx + int((o as Vector2i).x), cy + int((o as Vector2i).y))] = true
+		for p in parts:
+			if not (alive(p) and bool(p.get("seed", false)) and int(p["layer"]) == DB.L_MID):
+				continue
+			for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
+				for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
+					if cells.has(Vector2i(x, y)):
+						return true
+		return false
 	var area := G.cell_rect(cx, cy, w, h)
 	for p in parts:
 		if alive(p) and bool(p.get("seed", false)) and int(p["layer"]) == DB.L_MID \
@@ -130,7 +156,7 @@ func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
 	}
 	parts.append(p)
 	if int(d["layer"]) == DB.L_MID:
-		_clear_seeds_at(cx, cy, fp.x, fp.y)
+		_clear_seeds_at(cx, cy, fp.x, fp.y, PG.cell_mask(DB.def(id), rot))
 	_occupy(idx, p)
 	if int(d["layer"]) == DB.L_MID:
 		_spawn_body(idx)
@@ -205,7 +231,21 @@ func damage_peg(idx: int, amount: int) -> int:
 	return int(p["hp"])
 
 
-func _clear_seeds_at(cx: int, cy: int, w: int, h: int) -> void:
+func _clear_seeds_at(cx: int, cy: int, w: int, h: int, mask: Array = []) -> void:
+	if not mask.is_empty():
+		# v4.77：斜擺時只清「輪廓真的蓋到」的鐵樁
+		var cells := {}
+		for o in mask:
+			cells[Vector2i(cx + int((o as Vector2i).x), cy + int((o as Vector2i).y))] = true
+		for p in parts:
+			if not (alive(p) and bool(p.get("seed", false)) and not bool(p.get("hazard", false))):
+				continue
+			for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
+				for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
+					if cells.has(Vector2i(x, y)):
+						remove_idx(int(p["idx"]))
+						break
+		return
 	var area := G.cell_rect(cx, cy, w, h)
 	for p in parts:
 		# 只清鐵樁；園方設施佔格，can_place 會先擋下，這裡不能把它清掉
@@ -235,12 +275,12 @@ func move_to(idx: int, cx: int, cy: int, rot: int) -> bool:
 		return false
 	var layer := int(p["layer"])
 	var fp := foot(String(p["id"]), rot)
-	if not can_place(String(p["id"]), cx, cy, fp.x, fp.y, idx):
+	if not can_place(String(p["id"]), cx, cy, fp.x, fp.y, idx, rot):
 		return false
 	_release(idx, p)
 	_free_body(idx)
 	if layer == DB.L_MID:
-		_clear_seeds_at(cx, cy, fp.x, fp.y)
+		_clear_seeds_at(cx, cy, fp.x, fp.y, PG.cell_mask(DB.def(String(p["id"])), rot))
 	p["cx"] = cx
 	p["cy"] = cy
 	p["rot"] = rot
@@ -267,6 +307,11 @@ func place_unoccupy(idx: int) -> void:
 
 func _occupy(idx: int, p: Dictionary) -> void:
 	var grid: Dictionary = occ[int(p["layer"])]
+	var mask := PG.cell_mask(DB.def(String(p["id"])), int(p["rot"]))
+	if not mask.is_empty():
+		for o in mask:
+			grid[Vector2i(int(p["cx"]) + int((o as Vector2i).x), int(p["cy"]) + int((o as Vector2i).y))] = idx
+		return
 	for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
 		for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
 			grid[Vector2i(x, y)] = idx
@@ -274,6 +319,13 @@ func _occupy(idx: int, p: Dictionary) -> void:
 
 func _release(idx: int, p: Dictionary) -> void:
 	var grid: Dictionary = occ[int(p["layer"])]
+	var mask := PG.cell_mask(DB.def(String(p["id"])), int(p["rot"]))
+	if not mask.is_empty():
+		for o in mask:
+			var mk := Vector2i(int(p["cx"]) + int((o as Vector2i).x), int(p["cy"]) + int((o as Vector2i).y))
+			if grid.has(mk) and int(grid[mk]) == idx:
+				grid.erase(mk)
+		return
 	for x in range(int(p["cx"]), int(p["cx"]) + int(p["cw"])):
 		for y in range(int(p["cy"]), int(p["cy"]) + int(p["ch"])):
 			var key := Vector2i(x, y)

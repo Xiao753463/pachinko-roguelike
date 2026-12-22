@@ -43,13 +43,13 @@ static func _tex(kind: String) -> Texture2D:
 
 
 # 在「目前這個 draw 變換」的原點畫大象貼圖，w＝畫面上要幾像素寬（會等比縮放）
-static func elephant(ci: CanvasItem, w: float, firing: bool) -> void:
+static func elephant(ci: CanvasItem, w: float, firing: bool, alpha: float = 1.0) -> void:
 	var t: Texture2D = _tex("elephant_fire" if firing else "elephant_idle")
 	if t == null:
 		return
 	var s := w / SPRITE_BOX
 	ci.draw_texture_rect(t, Rect2(-SPRITE_BOX * 0.5 * s, -SPRITE_BOX * 0.5 * s,
-		SPRITE_BOX * s, SPRITE_BOX * s), false)
+		SPRITE_BOX * s, SPRITE_BOX * s), false, Color(1, 1, 1, alpha))
 
 
 # ---------- 本體後面 ----------
