@@ -15,6 +15,7 @@ extends Node
 
 const G = preload("res://scripts/v4/geom.gd")
 const DB = preload("res://scripts/v4/part_db.gd")
+const PG = preload("res://scripts/v4/part_geom.gd")
 
 var game: Node2D = null
 var board = null

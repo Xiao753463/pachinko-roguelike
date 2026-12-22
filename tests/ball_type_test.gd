@@ -109,10 +109,11 @@ func _test_blade() -> void:
 
 
 # v4.41：所有球種質量、物理材質一致（速度與彈性只由零件決定）
+# v4.69 起例外：球種可以用資料裡的 mass 覆寫手感（基本珠＝圓仔改成 0.72，更輕）
 func _test_physics() -> void:
 	var ok := true
 	var info := ""
-	for id in ["basic"] + BDB.SPECIALS:
+	for id in BDB.SPECIALS:
 		var b := _ball(String(id))
 		if not _near(b.mass, 0.70, 0.0001) or b.physics_material_override != null:
 			ok = false

@@ -3,7 +3,7 @@ extends Node2D
 # v4.74：兩種擺放方式的檢查
 #   1) 點一下手牌 → 抓著（drag_hold）→ 移動 → 再點一下才放下
 #   2) 按住拖曳（移動超過門檻）→ 放開就放下（原本的方式不受影響）
-#   3) 抓著時滾輪↑＝順時針（+15°）、滾輪↓＝逆時針（-15°）
+#   3) 抓著時滾輪↑＝順時針（+5°）、滾輪↓＝逆時針（-5°）
 #   godot --headless --fixed-fps 120 --path . "res://tests/hold_place_test.tscn"
 
 const DB = preload("res://scripts/v4/part_db.gd")
@@ -61,14 +61,14 @@ func _check_tap_grab() -> void:
 	_check("tap_grab_holds", game.drag_hold and game.drag_idx == hi)
 	_check("tap_grab_not_placed", game.board.parts.size() == before)
 
-	# 抓著時滾輪往上 → 角度 +15（順時針）
+	# 抓著時滾輪往上 → 角度 +5（順時針）
 	var r0: int = game.drag_rot
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_WHEEL_UP
 	ev.pressed = true
 	game._unhandled_input(ev)
 	var r1: int = game.drag_rot
-	_check("wheel_up_cw", r1 == posmod(r0 + 15, 360))
+	_check("wheel_up_cw", r1 == posmod(r0 + 5, 360))
 
 	ev = InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_WHEEL_DOWN
@@ -138,13 +138,13 @@ func _check_board_regrab() -> void:
 	_check("regrab_origin_kept", game.move_origin == org)
 	_check("regrab_not_dropped", game.board.parts.size() > 0)
 
-	# 抓著時滾輪往上 → +15
+	# 抓著時滾輪往上 → +5
 	var r0: int = game.move_rot
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_WHEEL_UP
 	ev.pressed = true
 	game._unhandled_input(ev)
-	_check("regrab_wheel_cw", game.move_rot == posmod(r0 + 15, 360))
+	_check("regrab_wheel_cw", game.move_rot == posmod(r0 + 5, 360))
 
 	# 拖到新的合法位置 → 點一下才放下
 	var target := _find_valid_spot_for(pi)

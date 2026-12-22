@@ -10,7 +10,7 @@ extends RefCounted
 #   bar_r  桿狀厚度（rect）
 #   poly   多邊形輪廓，單位座標（-1..1），例如三角板
 #   arc    圓弧帶：{"r0":內緣比例,"r1":外緣比例,"deg":張角}
-#   rot    旋轉角度（0..359，15 度為一格）
+#   rot    旋轉角度（0..355，5 度為一格）
 #
 # 新的「三角板」「弧形板」只要在 part_db 加一筆（shape=poly／arc），
 # 碰撞體、外框、繪製輪廓都由此產生，不需要改 board 或繪圖程式。
@@ -23,7 +23,7 @@ const POLY_TRI := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)]
 const POLY_ISO := [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)]
 
 
-# 佔用格數＝外框：實際形狀（跟碰撞體、繪圖同一份頂點）轉好之後的上下左右邊界，對齊格線。
+# 佔用格數＝外框：實際形狀（自由角度，5 度一格；跟碰撞體、繪圖同一份頂點）轉好之後的上下左右邊界，對齊格線。
 # 舊版是拿整塊 w×h 矩形去轉，三角形、弧形轉了會多出好幾列空白，長條 0 度時又比桿子短。
 static func foot(d: Dictionary, rot: int) -> Vector2i:
 	return box(d, rot).size
