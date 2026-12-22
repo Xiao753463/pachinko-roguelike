@@ -163,7 +163,23 @@ static func front(ci: CanvasItem, look: Dictionary, ctr: Vector2, r: float, col:
 				_:
 					COMIC.disc(ci, ep, r * 0.20, CREAM, 2.0)
 					ci.draw_circle(ep + Vector2(0, r * 0.03), r * 0.10, INK)
-	# 嘴喙
+	# 嘴喙／嘴型
+	# 鴨嘴：扁平寬嘴
+	if bool(look.get("bill", false)):
+		COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.30, r * 0.06), ctr + Vector2(-r * 0.18, r * 0.50),
+			ctr + Vector2(r * 0.18, r * 0.50), ctr + Vector2(r * 0.30, r * 0.06)]), BEAK, 2.5)
+		ci.draw_line(ctr + Vector2(-r * 0.20, r * 0.30), ctr + Vector2(r * 0.20, r * 0.30), INK, 2.0)
+	# 鱷魚長嘴：方形吻部＋上排牙
+	if bool(look.get("snout", false)):
+		COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.34, -r * 0.05), ctr + Vector2(r * 0.34, -r * 0.05),
+			ctr + Vector2(r * 0.30, r * 0.44), ctr + Vector2(-r * 0.30, r * 0.44)]), col.lightened(0.10), 2.5)
+		for k in 4:
+			var tx := (float(k) - 1.5) * r * 0.16
+			COMIC.poly(ci, PackedVector2Array([ctr + Vector2(tx - r * 0.05, r * 0.05),
+				ctr + Vector2(tx + r * 0.05, r * 0.05), ctr + Vector2(tx, r * 0.22)]), CREAM, 1.2)
+	# 青蛙大嘴：一道橫過臉的弧線
+	if bool(look.get("wide_mouth", false)):
+		ci.draw_arc(ctr + Vector2(0, r * 0.06), r * 0.60, 0.28, PI - 0.28, 16, INK, maxf(3.0, r * 0.13))
 	match String(look.get("beak", "")):
 		"short":
 			COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.16, -r * 0.02),

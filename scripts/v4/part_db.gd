@@ -18,6 +18,9 @@ extends RefCounted
 #                           magnet｜focus｜accel｜decel｜boost｜pocket｜pocket_copy｜pocket_chain
 #                           （v4.45～）catch 接住再丟｜echo 模仿｜flock 群居｜thorn 帶刺｜grow 成長｜
 #                           charge 衝撞｜guide 導引｜slide 滑行｜roar 吼叫；各動詞的參數見 ball_mgr.gd
+#                           （v4.70 跨區）croc 鱷魚咬甩／浮水斜坡｜hop 青蛙換位｜shell 寄居蟹換殼｜
+#                           dive 翠鳥俯衝／上彈｜coin 水獺生代幣｜carry 鴨子載運
+#   regions 可放區域清單（v4.70）：填了就是多區域動物，例如 ["land","sea"]；region 仍要填主要區域
 #   lore   故事（圖鑑顯示的加入理由，照 STORY.md 第 6 節）
 #   look   外觀特徵         眼睛、嘴喙、耳朵、刺、殼…（由 animal_art.gd 繪製）
 #   wild   場地物件         不是卡片：不進商店、圖鑑、牌庫
@@ -386,6 +389,76 @@ const PARTS := {
 		"lore": "水族館最大的住戶，嘴巴是整台機台最安全的終點站",
 	},
 
+	# ================= 跨區動物（v4.70）：regions 多個區域，擺在哪一區就切換成哪一種能力 =================
+	# region 仍要填（第一個＝主要區域，圖鑑分頁、區域加成、群居都看它），regions＝實際可放的區域清單。
+	"croc": {
+		"name": "鱷魚", "tag": "鱷", "cat": CAT_RELAY, "region": "land", "regions": ["land", "sea"], "layer": 1,
+		"w": 3, "h": 1, "shape": "rect",
+		"bar_r": 16.0, "r": 0.0, "bounce": 0.62, "pts": 18, "combo": 1, "eff": "croc", "p": 1.0,
+		"aim": "random", "hold": 0.35, "throw": 850.0, "spread": 0.0, "throw_combo": 2, "throw_word": "翻滾！",
+		"ramp_mul": 1.35, "ramp_deg": -15.0,
+		"rarity": "epic", "cost": 300, "dp": 3,
+		"color": Color("#4f9a5e"),
+		"look": {"eyes": "dot", "snout": true},
+		"desc": "半水半陸的鱷魚（陸／海都能擺）：擺在陸區是「潛伏」，咬住小豬 0.35 秒後死亡翻滾、朝隨機方向甩 850、接力 +2；擺在海區是「浮水」，變成一道斜坡，穿過的小豬速度 ×1.35 並往上導 15°。+18 聲勢。",
+		"lore": "被養在表演池裡當「溫馴鱷魚」，牠只是還沒決定從哪一口開始",
+	},
+	"frog": {
+		"name": "青蛙", "tag": "蛙", "cat": CAT_SPECIAL, "region": "land", "regions": ["land", "sea"], "layer": 1,
+		"w": 2, "h": 2, "shape": "badge",
+		"r": 34.0, "bounce": 0.88, "pts": 10, "combo": 1, "eff": "hop", "p": 1.0,
+		"hop_pts": 15.0, "hop_cells": 2, "hop_max": 3, "face_deg": 0.0,
+		"rarity": "rare", "cost": 190, "dp": 2,
+		"color": Color("#79c24a"),
+		"look": {"eyes": "big", "wide_mouth": true},
+		"desc": "彈得比誰都高的青蛙（陸／海都能擺）：被撞到時朝「面向」跳 2 格（Q／E 轉角度決定往哪跳），跳走前這球 +15 聲勢，本關最多跳 3 次；2 格外沒位子就跳 1 格，完全沒位子就留在原地。+10 聲勢。",
+		"lore": "荷葉被收走之後，牠發現自己可以跳到任何一格——而且沒人追得上",
+	},
+	"hermit": {
+		"name": "寄居蟹", "tag": "居", "cat": CAT_SPECIAL, "region": "land", "regions": ["land", "sea"], "layer": 1,
+		"w": 2, "h": 2, "shape": "badge",
+		"r": 34.0, "bounce": 0.50, "pts": 12, "combo": 1, "eff": "shell", "p": 1.0,
+		"shell_pts": 20.0, "shell_bare": 10.0, "shell_r": 3.0,
+		"rarity": "rare", "cost": 240, "dp": 3,
+		"color": Color("#e07a4a"),
+		"look": {"eyes": "dot", "shell": "spiral", "claws": true},
+		"desc": "什麼殼都肯住的寄居蟹（陸／海都能擺）：每關第一次被撞時，把 3 格內最近的園方設施（柵欄、監視器、黏鼠板、吸震墊、逆風扇）拖過來當殼，該設施直接失效，自己 +20 聲勢；附近沒有設施就只 +10。+12 聲勢。",
+		"lore": "園方拆了牠的殼去當展示品，牠就把園方的東西一件一件搬走",
+	},
+	"kingfisher": {
+		"name": "翠鳥", "tag": "翠", "cat": CAT_BUMPER, "region": "sky", "regions": ["sky", "sea"], "layer": 1,
+		"w": 2, "h": 2, "shape": "badge",
+		"r": 32.0, "bounce": 0.60, "pts": 14, "combo": 2, "eff": "dive", "p": 1.0,
+		"dive": 900.0, "launch": 850.0, "dive_combo": 2,
+		"rarity": "rare", "cost": 200, "dp": 4,
+		"color": Color("#2f9fc9"),
+		"look": {"eyes": "dot", "beak": "long", "crest": Color("#ff8a3d")},
+		"desc": "俯衝捕魚的翠鳥（空／海都能擺）：擺在空區是「俯衝」，一撞就朝正下方加速 900、接力 +2；擺在海區是「潛捕」，接住小豬 0.2 秒後垂直往上射 850 回天空（每球一次）。+14 聲勢、接力 +2。",
+		"lore": "園方把牠的池塘蓋成停車場，牠改成從空中直接撈走小豬",
+	},
+	"otter": {
+		"name": "水獺", "tag": "獺", "cat": CAT_SPECIAL, "region": "land", "regions": ["land", "sea"], "layer": 1,
+		"w": 2, "h": 1, "shape": "rect",
+		"bar_r": 14.0, "r": 0.0, "bounce": 0.55, "pts": 12, "combo": 1, "eff": "coin", "p": 1.0,
+		"coin_hit": 2, "coin_sea": 3, "coin_cap": 12,
+		"rarity": "rare", "cost": 210, "dp": 2,
+		"color": Color("#8a6142"),
+		"look": {"eyes": "dot", "ears": "round", "whiskers": true},
+		"desc": "會用石頭敲貝殼的水獺（陸／海都能擺）：每被撞一次 +2 代幣（擺在海區 +3），每關上限 12 代幣。全場唯一會生代幣的零件，商店流的核心。+12 聲勢。",
+		"lore": "紀念品店的貝殼都被牠敲開過，現在敲的是園方的錢箱",
+	},
+	"duck": {
+		"name": "鴨子", "tag": "鴨", "cat": CAT_RELAY, "region": "land", "regions": ["sky", "land", "sea"], "layer": 1,
+		"w": 2, "h": 2, "shape": "badge",
+		"r": 34.0, "bounce": 0.70, "pts": 12, "combo": 2, "eff": "carry", "p": 1.0,
+		"aim": "auto", "hold": 0.9, "throw": 520.0, "spread": 0.0, "keep_mul": 0.3, "throw_combo": 2, "throw_word": "划！",
+		"rarity": "legend", "cost": 440, "dp": 3,
+		"color": Color("#f6d35c"),
+		"look": {"eyes": "dot", "bill": true},
+		"desc": "會飛、會走、會划水的鴨子（空／陸／海三個區域都能擺）：接住小豬載著走 0.9 秒再放手，方向看擺在哪一區——空區往上飛、陸區往左或右橫走、海區往下潛；放手時 520 加上原本動能的 30%，接力 +2。+12 聲勢。",
+		"lore": "園方說牠「只是一隻鴨子」，牠決定證明鴨子哪裡都去得了",
+	},
+
 	# ================= 場地：不是卡片，每關開局撒在盤面上 =================
 	"stone": {
 		"name": "園方鐵樁", "tag": "樁", "cat": CAT_FIXED, "region": "any", "layer": 1, "w": 1, "h": 1, "shape": "circle",
@@ -531,9 +604,30 @@ static func layer_of(id: String) -> int:
 	return int(def(id)["layer"])
 
 
-# 區域：資料沒填就當 any
+# 區域：資料沒填就當 any。多區域動物（v4.70）回傳主要區域，完整清單用 regions_of()
 static func region_of(id: String) -> String:
 	return String(def(id).get("region", "any"))
+
+
+# 可以放的全部區域；單區域動物就是一個元素的陣列
+static func regions_of(id: String) -> Array:
+	var d: Dictionary = def(id)
+	var out: Array = []
+	if d.has("regions"):
+		for rg in d["regions"]:
+			out.append(String(rg))
+	if out.is_empty():
+		out.append(String(d.get("region", "any")))
+	return out
+
+
+# 「陸」「陸／海」「空／陸／海」這種給 UI 用的短標籤
+static func region_label(id: String) -> String:
+	var rs := regions_of(id)
+	var names := PackedStringArray()
+	for rg in rs:
+		names.append(String(region_info(String(rg))["short"]))
+	return "／".join(names)
 
 
 static func region_info(region: String) -> Dictionary:
@@ -560,10 +654,13 @@ static func region_rows(id: String) -> Vector2i:
 	return region_rows_of(region_of(id))
 
 
-# 佔格的列範圍 [cy, cy+h) 是否完全落在這隻動物的區域裡
+# 佔格的列範圍 [cy, cy+h) 是否完全落在這隻動物的（任何一個）區域裡
 static func region_fits(id: String, cy: int, h: int) -> bool:
-	var rr := region_rows(id)
-	return cy >= rr.x and cy + h <= rr.y
+	for rg in regions_of(id):
+		var rr := region_rows_of(String(rg))
+		if cy >= rr.x and cy + h <= rr.y:
+			return true
+	return false
 
 
 # 列 cy 屬於哪一區

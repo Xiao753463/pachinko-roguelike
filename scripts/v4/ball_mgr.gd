@@ -770,6 +770,51 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
 		if int(ball.get_meta("catches")) < CATCH_MAX:
 			call_deferred("_catch_late", ball, idx, d)
+	elif eff == "croc":
+		# 鱷魚（v4.70，陸／海）：陸＝咬住翻滾甩出，海＝浮水斜坡（速度 ×ramp_mul、往上導 ramp_deg 度）
+		if DB.region_at_row(int(p["cy"])) == "sea":
+			var cv := ball.linear_velocity
+			if cv.length() > 8.0:
+				ball.linear_velocity = cv.normalized().rotated(deg_to_rad(float(d.get("ramp_deg", -15.0)))) \
+					* cv.length() * float(d.get("ramp_mul", 1.35))
+			if host.has_method("on_croc_ramp"):
+				host.on_croc_ramp(ball, board.center_of(p))
+		else:
+			if int(ball.get_meta("catches")) < CATCH_MAX:
+				call_deferred("_catch_late", ball, idx, d)
+	elif eff == "hop":
+		# 青蛙：被撞先拿 +hop_pts，再朝面向跳 hop_cells 格（每關 hop_max 次）
+		var hb := float(d.get("hop_pts", 15.0))
+		ball.set_meta("raw", float(ball.get_meta("raw")) + hb)
+		if host.has_method("on_frog_hop"):
+			host.on_frog_hop(ball, board.center_of(p), hb)
+		if int(p.get("hops", 0)) < int(d.get("hop_max", 3)):
+			call_deferred("_hop_late", idx, d)
+	elif eff == "shell":
+		call_deferred("_shell_late", ball, idx, d)
+	elif eff == "dive":
+		# 翠鳥（空／海）：空＝俯衝往下 900，海＝接住後垂直往上彈 850（每球一次）
+		if DB.region_at_row(int(p["cy"])) == "sea":
+			ball.linear_velocity = Vector2(ball.linear_velocity.x * 0.25,
+				-float(d.get("launch", 850.0)) * IMPULSE_SCALE)
+			if host.has_method("on_leap"):
+				host.on_leap(ball, board.center_of(p))
+		else:
+			ball.linear_velocity = Vector2(ball.linear_velocity.x * 0.25,
+				float(d.get("dive", 900.0)) * IMPULSE_SCALE)
+			score.add_combo(int(d.get("dive_combo", 2)))
+			if host.has_method("on_dive"):
+				host.on_dive(ball, board.center_of(p))
+	elif eff == "coin":
+		# 水獺：每次被撞生代幣，海區比較多；上限由 game 端逐隻零件記帳
+		var sea_hit := DB.region_at_row(int(p["cy"])) == "sea"
+		var nc := int(d.get("coin_sea", 3)) if sea_hit else int(d.get("coin_hit", 2))
+		if host.has_method("on_otter_coin"):
+			host.on_otter_coin(ball, idx, nc, int(d.get("coin_cap", 12)))
+	elif eff == "carry":
+		# 鴨子：接住載著走，放手方向依區域（空＝上、陸＝左右、海＝下）
+		if int(ball.get_meta("catches")) < CATCH_MAX:
+			call_deferred("_catch_late", ball, idx, d)
 	# 叩叩叩（啄木鳥）：順便削附近最近的一根石頭（園方鐵樁）或可拆的園方設施 peck 點
 	if int(d.get("peck", 0)) > 0:
 		_peck(ball, p, d)
@@ -803,6 +848,77 @@ func _peck(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 
 
 # =====================================================================
+# 荷葉跳（hop，青蛙 v4.70）：朝面向跳 hop_cells 格，滿格卡住就退成半格，再不行就原地留著。
+# 物理回呼裡不能搬零件，延後一幀再改盤面。
+# =====================================================================
+func _hop_late(idx: int, d: Dictionary) -> void:
+	if idx < 0 or idx >= board.parts.size():
+		return
+	var p: Dictionary = board.parts[idx]
+	if not board.alive(p) or String(DB.def(String(p["id"]))["eff"]) != "hop":
+		return
+	if int(p.get("hops", 0)) >= int(d.get("hop_max", 3)):
+		return
+	var dir := face_vec(p, d)
+	var step := int(d.get("hop_cells", 2)) * G.GS
+	var dx := int(round(dir.x * float(step)))
+	var dy := int(round(dir.y * float(step)))
+	if dx == 0 and dy == 0:
+		dy = -step
+	var from: Vector2 = board.center_of(p)
+	var rot := int(p.get("rot", 0))
+	# 每次被撞都算一次跳（跳不動也算），避免卡在牆邊一直刷 +15
+	p["hops"] = int(p.get("hops", 0)) + 1
+	for k in [1.0, 0.5]:
+		var nx := int(p["cx"]) + int(round(float(dx) * float(k)))
+		var ny := int(p["cy"]) + int(round(float(dy) * float(k)))
+		if nx == int(p["cx"]) and ny == int(p["cy"]):
+			continue
+		if board.move_to(idx, nx, ny, rot):
+			if host.has_method("on_frog_jump"):
+				host.on_frog_jump(from, board.center_of(p))
+			return
+
+
+# =====================================================================
+# 換殼（shell，寄居蟹 v4.70）：每關第一次被撞，吃掉 3 格內最近的園方設施（封條除外）。
+# =====================================================================
+func _shell_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
+		return
+	if idx < 0 or idx >= board.parts.size():
+		return
+	var p: Dictionary = board.parts[idx]
+	if not board.alive(p) or String(DB.def(String(p["id"]))["eff"]) != "shell":
+		return
+	if bool(p.get("shelled", false)):
+		return
+	var ctr: Vector2 = board.raw_center_of(p)
+	var reach := float(d.get("shell_r", 3.0)) * float(G.GS) * G.CELL
+	var best := -1
+	var best_d := reach
+	for q in board.parts:
+		if not board.alive(q) or not bool(q.get("hazard", false)):
+			continue
+		if String(q["id"]) == "seal":
+			continue
+		var dist: float = ctr.distance_to(board.raw_center_of(q))
+		if dist <= best_d:
+			best_d = dist
+			best = int(q["idx"])
+	p["shelled"] = true
+	var bonus := float(d.get("shell_bare", 10.0))
+	var nm := ""
+	if best >= 0:
+		nm = String(DB.def(String(board.parts[best]["id"]))["name"])
+		bonus = float(d.get("shell_pts", 20.0))
+		board.remove_idx(best)
+	ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
+	if host.has_method("on_shell_eat"):
+		host.on_shell_eat(board.center_of(p), nm, bonus)
+
+
+# =====================================================================
 # 接住再丟（catch）：袋鼠、猴子、螃蟹……
 #   hold   停留秒數    throw  丟出速度    spread 方向隨機偏移（度）
 #   aim    facing（依旋轉角＋face_deg）｜up（往上）｜side（左右擇一）｜random（隨機，不往正下方丟）
@@ -827,12 +943,18 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	var dir := catch_dir(p, d)
 	var ctr: Vector2 = board.raw_center_of(p)
 	var spot: Vector2 = ctr + dir * (part_extent(p, dir) + float(ball.get_meta("br")) + 3.0)
+	# 保留一部分原本動能（v4.70 鴨子：放手時 520 加上原本動能的 30%）
+	var keep: Vector2 = Vector2.ZERO
+	if float(d.get("keep_mul", 0.0)) > 0.0:
+		keep = ball.linear_velocity * float(d.get("keep_mul", 0.0))
+		if keep.length() > 420.0:
+			keep = keep.normalized() * 420.0
 	ball.freeze = true
 	ball.linear_velocity = Vector2.ZERO
 	ball.angular_velocity = 0.0
 	ball.set_meta("hold", {
 		"t": 0.0, "dur": float(d.get("hold", 0.25)), "from": ball.position, "to": spot,
-		"vel": dir * float(d.get("throw", 650.0)) * IMPULSE_SCALE, "combo": int(d.get("throw_combo", 0)),
+		"vel": dir * float(d.get("throw", 650.0)) * IMPULSE_SCALE + keep, "combo": int(d.get("throw_combo", 0)),
 		"pi": idx, "word": String(d.get("throw_word", "丟！")),
 	})
 	if host.has_method("on_catch"):
@@ -972,6 +1094,17 @@ func catch_dir(p: Dictionary, d: Dictionary) -> Vector2:
 			base = Vector2(0.0, -1.0).rotated(deg_to_rad(float(int(p.get("rot", 0))) + float(d.get("face_deg", 0.0))))
 		"side":
 			base = Vector2(1.0 if randf() < 0.5 else -1.0, -0.45).normalized()
+		"down":
+			base = Vector2(0.0, 1.0)
+		"auto":
+			# 跨區動物（v4.70 鴨子）：放手方向由擺在哪一區決定
+			match DB.region_at_row(int(p["cy"])):
+				"sky":
+					base = Vector2(0.0, -1.0)
+				"sea":
+					base = Vector2(0.0, 1.0)
+				_:
+					base = Vector2(1.0 if randf() < 0.5 else -1.0, 0.0)
 		"random":
 			# 隨機方向，但不往正下方 60° 範圍丟（直接丟進洞口太無聊）
 			base = base.rotated(randf_range(deg_to_rad(-150.0), deg_to_rad(150.0)))

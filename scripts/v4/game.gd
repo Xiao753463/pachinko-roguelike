@@ -380,6 +380,7 @@ var message_t := 0.0
 var coins: Array = []          # 盤面上的金幣 {p, val, ph, big}
 var coin_total := 0            # 手上的金幣（跨關累積）
 var coin_taken := 0            # 本關已撿到的金幣（只給結算顯示）
+var part_coin := {}            # v4.70 水獺：零件索引 → 本關已生的代幣（每關上限 coin_cap）
 var shop_items: Array = []     # 商店貨架 [{kind, id, price, sold}]
 var shop_note := ""
 var shop_note_t := 0.0
@@ -536,6 +537,7 @@ func _start_level() -> void:
 	level_score = 0.0
 	ball_index = 0
 	coin_taken = 0
+	part_coin.clear()
 	gate_t = -1.0
 	ball_scores.clear()
 	_begin_ball()
@@ -2381,6 +2383,8 @@ func on_leap(ball: RigidBody2D, ctr: Vector2) -> void:
 # 動物接住小豬（ball_mgr 的 catch）：浮字＋圈
 func on_catch(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 	var ctr: Vector2 = board.center_of(p)
+	if debug and String(d.get("eff", "")) == "carry":
+		print("DUCK_CARRY region=%s" % DB.region_at_row(int(p["cy"])))
 	_add_float(ctr + Vector2(0, -28), "接住！", (d["color"] as Color).lightened(0.3), 14)
 	_add_fx(ball.position, Vector2.ZERO, 0.3, COMIC.CREAM, 22.0, "ring")
 
@@ -2446,6 +2450,55 @@ func on_roar(ball: RigidBody2D, p: Dictionary, n: int) -> void:
 # 啄木鳥順便啄鐵樁
 func on_peck(from: Vector2, to: Vector2) -> void:
 	_add_float(to + Vector2(0, -20), "叩叩", COMIC.CREAM, 12)
+
+
+# =====================================================================
+# 跨區動物回饋（v4.70）：鱷魚、青蛙、寄居蟹、翠鳥、水獺
+# =====================================================================
+func on_croc_ramp(ball: RigidBody2D, ctr: Vector2) -> void:
+	if debug:
+		print("CROC_RAMP v=%s" % str(ball.linear_velocity.round()))
+	_add_fx(ctr, ball.linear_velocity * -0.12, 0.22, COMIC.SKY, 34.0, "speed")
+
+
+func on_frog_hop(ball: RigidBody2D, ctr: Vector2, pts: float) -> void:
+	_add_float(ctr + Vector2(0, -30), "+%d" % int(pts), COMIC.YEL, 15)
+
+
+func on_frog_jump(from: Vector2, to: Vector2) -> void:
+	_add_fx(from, (to - from) * 0.6, 0.3, Color("#79c24a"), 40.0, "speed")
+	_add_fx(to, Vector2.ZERO, 0.3, COMIC.CREAM, 26.0, "ring")
+	_add_sfx(to + Vector2(0, -30), "跳！", Color("#79c24a"))
+
+
+func on_shell_eat(ctr: Vector2, nm: String, pts: float) -> void:
+	var txt := "換殼 +%d" % int(pts)
+	if nm != "":
+		txt = "吃掉%s +%d" % [nm, int(pts)]
+	_add_float(ctr + Vector2(0, -34), txt, COMIC.RED, 15)
+	_add_fx(ctr, Vector2.ZERO, 0.34, Color("#e07a4a"), 46.0, "star")
+
+
+func on_dive(ball: RigidBody2D, ctr: Vector2) -> void:
+	if debug:
+		print("DIVE v=%s" % str(ball.linear_velocity.round()))
+	_add_fx(ctr, Vector2(0, 120), 0.24, COMIC.RED, 40.0, "speed")
+
+
+# 水獺生代幣：每隻零件每關上限 coin_cap，走跟撿金幣一樣的 coin_total
+func on_otter_coin(ball: RigidBody2D, idx: int, n: int, cap: int) -> void:
+	var got := int(part_coin.get(idx, 0))
+	var add := mini(n, maxi(0, cap - got))
+	if add <= 0:
+		return
+	part_coin[idx] = got + add
+	coin_total += add
+	coin_taken += add
+	if debug:
+		print("OTTER_COIN +%d total=%d/ %d" % [add, got + add, cap])
+	var ctr: Vector2 = ball.position
+	_add_float(ctr + Vector2(0, -26), "+%d 代幣" % add, COMIC.YEL, 14)
+	_add_fx(ctr, Vector2(0, -80), 0.3, COMIC.YEL, 22.0, "star")
 
 
 func on_peg_hit(ball: RigidBody2D, ctr: Vector2, hp: int, destroyed: bool) -> void:
@@ -3116,7 +3169,7 @@ func _tap_rotate(idx: int) -> void:
 		message = "%s 轉到 %d°（點一下轉 45°）" % [String(DB.def(id)["name"]), nr]
 	else:
 		board.move_to(idx, move_origin.x, move_origin.y, move_rot)
-		message = "這裡轉不過去：會撞到別的夥伴或超出%s區" % String(DB.region_info(DB.region_of(id))["short"])
+		message = "這裡轉不過去：會撞到別的夥伴或超出%s區" % DB.region_label(id)
 	message_t = 1.6
 
 
@@ -3188,7 +3241,7 @@ func _drag_update(pos: Vector2) -> void:
 		message_t = 0.8
 	elif not drag_region_ok and message_t <= 0.0:
 		# 放到別區：提示這隻動物只能待在自己的區域
-		message = "%s只能放在%s區" % [String(d["name"]), String(DB.region_info(DB.region_of(id))["short"])]
+		message = "%s只能放在%s區" % [String(d["name"]), DB.region_label(id)]
 		message_t = 1.2
 	queue_redraw()
 
@@ -4769,7 +4822,11 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect(ci, chip, 11.0, C_WHITE)
 	COMIC.rrect_outline(ci, chip, 11.0, COMIC.INK, 2.5)
 	COMIC.ctext(ci, font, chip.get_center().x, chip.position.y + 18.5, cat, 15, COMIC.INK, 0.0)
-	var sub := "%s・%s・%s・%s" % [String(DB.region_info(String(d.get("region", "any")))["name"]),
+	# 區域：單區域顯示全名（場地／天空／陸地／海洋），多區域動物顯示「陸／海」
+	var rlbl := DB.region_label(id)
+	if DB.regions_of(id).size() <= 1:
+		rlbl = String(DB.region_info(DB.region_of(id))["name"])
+	var sub := "%s・%s・%s・%s" % [rlbl,
 		DB.LAYER_NAME[int(d["layer"])], _shape_name(String(d["shape"]), d),
 		"%d×%d格" % [int(int(d["w"]) / G.GS), int(int(d["h"]) / G.GS)]]
 	if String(d["shape"]) == "seal":
@@ -4856,6 +4913,20 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("進站複製分身")
 		"pocket_chain":
 			parts.append("進站 ×1.5・接力+6")
+		"croc":
+			parts.append("陸：咬住翻滾甩 %d" % int(d.get("throw", 850.0)))
+			parts.append("海：斜坡 ×%.2f 往上導 %d°" % [float(d.get("ramp_mul", 1.35)), int(absf(float(d.get("ramp_deg", -15.0))))])
+		"hop":
+			parts.append("被撞朝面向跳 %d 格（每關 %d 次）" % [int(d.get("hop_cells", 2)), int(d.get("hop_max", 3))])
+		"shell":
+			parts.append("吃掉 %d 格內最近的園方設施" % int(d.get("shell_r", 3.0)))
+		"dive":
+			parts.append("空：俯衝 %d" % int(d.get("dive", 900.0)))
+			parts.append("海：接住後往上彈 %d" % int(d.get("launch", 850.0)))
+		"coin":
+			parts.append("每次被撞 +%d 代幣（海區 +%d，每關上限 %d）" % [int(d.get("coin_hit", 2)), int(d.get("coin_sea", 3)), int(d.get("coin_cap", 12))])
+		"carry":
+			parts.append("載著小豬走 %.1f 秒再放手（空↑／陸↔／海↓）" % float(d.get("hold", 0.9)))
 		_:
 			if float(d.get("bounce", 0.0)) > 0.0:
 				parts.append("反彈 %.2f" % float(d["bounce"]))
@@ -4971,17 +5042,19 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var fp: Vector2i = board.foot(id, rot)
 	var r := Rect2(G.FX0 + float(drag_cell.x) * G.CELL, G.FY0 + float(drag_cell.y) * G.CELL,
 		float(fp.x) * G.CELL, float(fp.y) * G.CELL)
-	# 這隻動物能放的區域：區域色粗虛線框（放錯區時更醒目）
-	var rg := DB.region_of(id)
-	if rg != "any":
-		var rr: Vector2i = DB.region_rows_of(rg)
+	# 這隻動物能放的區域：區域色粗虛線框（放錯區時更醒目）；多區域動物每區都畫一條
+	for rg in DB.regions_of(id):
+		var rs := String(rg)
+		if rs == "any":
+			continue
+		var rr: Vector2i = DB.region_rows_of(rs)
 		var band := Rect2(G.FX0 + 3.0, G.FY0 + float(rr.x) * G.CELL + 3.0,
 			G.FX1 - G.FX0 - 6.0, float(rr.y - rr.x) * G.CELL - 6.0)
-		var rc: Color = DB.region_info(rg)["color"]
+		var rc: Color = DB.region_info(rs)["color"]
 		ci.draw_rect(band, Color(rc.r, rc.g, rc.b, 0.10), true)
 		_dash_rect(ci, band, Color(rc.r, rc.g, rc.b, 0.95 if drag_region_ok else 1.0),
 			3.0 if drag_region_ok else 5.0)
-		var tag := "%s區・%s" % [String(DB.region_info(rg)["short"]), String(DB.region_info(rg)["name"])]
+		var tag := "%s區・%s" % [String(DB.region_info(rs)["short"]), String(DB.region_info(rs)["name"])]
 		var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 14.0
 		var tr := Rect2(band.end.x - tw - 6.0, band.position.y + 6.0, tw, 19.0)
 		ci.draw_rect(tr, rc, true)
@@ -5404,7 +5477,8 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 			var lc := Rect2(r.end.x - 44, row - 9, 32, 17)
 			COMIC.rrect(ci, lc, 8.0, DB.region_color(key))
 			COMIC.rrect_outline(ci, lc, 8.0, COMIC.INK, 2.0)
-			COMIC.ctext(ci, font, lc.get_center().x, row + 4, String(DB.region_info(DB.region_of(key))["short"]), 9, C_WHITE, 1.2)
+			COMIC.ctext(ci, font, lc.get_center().x, row + 4,
+				"跨" if DB.regions_of(key).size() > 1 else DB.region_label(key), 9, C_WHITE, 1.2)
 			shown += 1
 			if shown >= 8:
 				break
@@ -6362,7 +6436,7 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 			var d: Dictionary = DB.def(id)
 			nm = String(d["name"])
 			desc = String(d["desc"])
-			sub2 = "%s・%s" % [String(DB.region_info(DB.region_of(String(id)))["short"]), String(d.get("cat", "夥伴"))]
+			sub2 = "%s・%s" % [DB.region_label(String(id)), String(d.get("cat", "夥伴"))]
 			ci.draw_rect(Rect2(r.position + Vector2(9, 8), Vector2(r.size.x - 18, 4)),
 				_rar_color(String(d.get("rarity", "common"))), true)
 		else:
