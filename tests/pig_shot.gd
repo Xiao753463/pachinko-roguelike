@@ -10,7 +10,7 @@ var font: Font
 
 func _ready() -> void:
 	font = load("res://assets/ui_font.otf")
-	get_window().size = Vector2i(720, 1280)
+	get_window().size = Vector2i(720, 1430)
 	queue_redraw()
 	for i in 6:
 		await get_tree().process_frame
@@ -22,7 +22,7 @@ func _ready() -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(0, 0, 720, 1280), Color("#2a2350"), true)
+	draw_rect(Rect2(0, 0, 720, 1430), Color("#2a2350"), true)
 	var ids: Array = [BDB.BASIC] + BDB.SPECIALS
 	for i in ids.size():
 		var id := String(ids[i])

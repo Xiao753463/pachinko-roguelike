@@ -509,16 +509,18 @@ func rotor_angle(idx: int) -> float:
 # 弧線從 θ=0 接到通道口，θ=100° 轉向左下，讓球從右上角進入釘子林。
 # =====================================================================
 func _build_frame() -> void:
-	_wall(Vector2((G.FX0 - 2.0 + G.RAIL_CH_X + 24.0) * 0.5, G.FY0 - 2.0),
-		Vector2(G.RAIL_CH_X + 20.0, G.FY0 - 2.0), 4.0, 0.30)                       # 天花板
-	_wall(Vector2(G.FX0 - 2.0, (G.FY0 + G.LAND_Y) * 0.5),
-		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, 0.40)                                  # 左牆
-	_wall(Vector2(G.FX1 + 2.0, (G.FY0 - 10.0 + G.LAND_Y) * 0.5),
-		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, 0.40)                                  # 右牆（軌道加高後整段補滿）
-	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + 902.0) * 0.5),
-		Vector2(G.ARC_CX + G.RAIL_R_IN, 902.0), 3.5, 0.28)                          # 通道內牆
-	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + 906.0) * 0.5),
-		Vector2(G.ARC_CX + G.RAIL_R_OUT, 906.0), 3.5, 0.28)                         # 通道外牆
+	# v4.72：盤面頂端不封頂，圓弧整個搬到盤面上方的「軌道頭部」；
+	# 球從洞口（盤面上方約 130px）以拋物線掉進天空區，任何格子都不必禁放。
+	_wall(Vector2((G.FX0 - 2.0 + G.RAIL_CH_X + 20.0) * 0.5, G.HEAD_ROOF),
+		Vector2(G.RAIL_CH_X + 20.0, G.HEAD_ROOF), 4.0, 0.30)                        # 頭部屋頂
+	_wall(Vector2(G.FX0 - 2.0, (G.HEAD_ROOF + G.LAND_Y) * 0.5),
+		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, 0.40)                                  # 左牆（補到屋頂）
+	_wall(Vector2(G.FX1 + 2.0, (G.HEAD_ROOF + G.LAND_Y) * 0.5),
+		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, 0.40)                                  # 右牆（補到屋頂）
+	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + G.RAIL_BOT) * 0.5),
+		Vector2(G.ARC_CX + G.RAIL_R_IN, G.RAIL_BOT), 3.5, 0.28)                     # 通道內牆
+	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + G.RAIL_BOT) * 0.5),
+		Vector2(G.ARC_CX + G.RAIL_R_OUT, G.RAIL_BOT), 3.5, 0.28)                    # 通道外牆
 	var steps := 24
 	for ring_r in [G.RAIL_R_IN, G.RAIL_R_OUT]:
 		for i in steps:

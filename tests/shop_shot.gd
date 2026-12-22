@@ -11,7 +11,7 @@ var game: Node2D
 
 func _ready() -> void:
 	vp = SubViewport.new()
-	vp.size = Vector2i(720, 1280)
+	vp.size = Vector2i(720, 1430)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
 	game = load("res://Game.tscn").instantiate()

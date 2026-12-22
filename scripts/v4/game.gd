@@ -87,11 +87,11 @@ const C_DIM := Color("#c9cede")
 const C_DIMMER := Color("#8d84ad")
 const C_INK := Color("#17142b")
 
-const HAND_Y := 1000.0
+const HAND_Y := 1150.0
 const TILE_H := 74.0
-const BTN_MAIN := Rect2(250, 1086, 220, 50)
-const INFO_BOX := Rect2(40, 1086, 196, 50)
-const SCORE_BOX := Rect2(484, 1086, 196, 50)
+const BTN_MAIN := Rect2(250, 1236, 220, 50)
+const INFO_BOX := Rect2(40, 1236, 196, 50)
+const SCORE_BOX := Rect2(484, 1236, 196, 50)
 # 商店版面（v4.13）
 const SHOP_CARD_W := 300.0
 const SHOP_CARD_H := 148.0
@@ -701,8 +701,9 @@ func _place_hazard(rng: RandomNumberGenerator, id: String, rects: Array) -> bool
 	var r_hi := mini(rr.y, G.ROWS - 4 * G.GS)
 	var rots: Array = d.get("rots", [0])
 	var gap := HAZARD_GAP * G.GS
-	# 發射口正下方 3 欄（設計格）：第一隻小豬一出來會經過的地方
-	var launch := Rect2i(G.COLS - G.ARC_BLOCK_COLS - 3 * G.GS, 0, G.ARC_BLOCK_COLS + 3 * G.GS, G.ARC_BLOCK_ROWS + 6 * G.GS)
+	# v4.72：球從上方軌道掉進鳥園，落點大約在第 12～23 欄之間；
+	# 設施別擋在這條「落球走廊」最上面兩列，免得一開場就被固定接走。
+	var launch := Rect2i(10, 0, 16, 2 * G.GS)
 	for _try in 400:
 		var rot := int(rots[rng.randi_range(0, rots.size() - 1)])
 		var fp: Vector2i = board.foot(id, rot)
@@ -1104,10 +1105,11 @@ func _launch(power: float) -> void:
 			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
 			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
 		ball.set_meta("gret", false)
-		# v4.71：出口角度跟著力道走（5°～20° 下壓），大力道切得比較陡，
-		# 球不會貼著最上面一排滑出去、也不容易在洞口被固定接住。
-		var ang := deg_to_rad(lerpf(5.0, 16.0, power))
-		ball.set_meta("gvel", Vector2(-cos(ang), sin(ang)) * (600.0 + 520.0 * power))
+		# v4.72：洞口在盤面上方約 127 px，球帶著一點上揚分量離口（8°～14°），
+		# 走拋物線掉進鳥園；力道越大水平速度越快、落點越偏左。
+		var ang := deg_to_rad(lerpf(-12.0, -9.0, power))
+		var spd := lerpf(150.0, 330.0, power)
+		ball.set_meta("gvel", Vector2(-cos(ang), sin(ang)) * spd)
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
 	ball.set_meta("gspeed", 2400.0)
@@ -2779,7 +2781,7 @@ func _update_hover(pos: Vector2) -> void:
 			if hp < 0 and hc < 0 and pos.y >= G.LAND_Y and pos.y <= G.LAND_Y + G.LAND_H \
 					and pos.x >= G.FX0 and pos.x <= G.FX1 and board.slot_sealed(pos.x):
 				hsl = board.slot_index(pos.x)
-	if state != "select" and state != "prologue" and pos.y >= 836.0 and pos.y <= 890.0:
+	if state != "select" and state != "prologue" and pos.y >= 986.0 and pos.y <= 1040.0:
 		for i in range(ball_index, balls_max):
 			if _ball_dot_pos(i).distance_to(pos) <= 24.0:
 				hb = i
@@ -3413,24 +3415,24 @@ func _draw() -> void:
 func _draw_cabinet(font: Font) -> void:
 	# 背景：深紫洞穴（三層岩壁）＋漂浮水晶，水晶是唯一光點
 	draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), C_BG, true)
-	COMIC.rrect(self, Rect2(30, 78, 660, 1146), 150.0, C_CAVE)
-	COMIC.rrect(self, Rect2(70, 122, 580, 1060), 130.0, Color("#2b234f"))
-	COMIC.rrect(self, Rect2(108, 164, 504, 976), 110.0, Color("#342a5e"))
-	_crystal(Vector2(44, 300), 30.0, 17.0, COMIC.RED)
-	_crystal(Vector2(36, 372), 24.0, 13.0, COMIC.SKY)
-	_crystal(Vector2(52, 640), 26.0, 15.0, COMIC.SKY)
-	_crystal(Vector2(40, 706), 32.0, 18.0, COMIC.RED)
-	_crystal(Vector2(676, 500), 30.0, 17.0, COMIC.RED)
-	_crystal(Vector2(684, 566), 24.0, 13.0, COMIC.SKY)
-	_crystal(Vector2(670, 830), 26.0, 15.0, COMIC.SKY)
-	_crystal(Vector2(680, 892), 30.0, 17.0, COMIC.RED)
+	COMIC.rrect(self, Rect2(30, 78, 660, 1296), 150.0, C_CAVE)
+	COMIC.rrect(self, Rect2(70, 122, 580, 1210), 130.0, Color("#2b234f"))
+	COMIC.rrect(self, Rect2(108, 164, 504, 1126), 110.0, Color("#342a5e"))
+	_crystal(Vector2(44, 375), 30.0, 17.0, COMIC.RED)
+	_crystal(Vector2(36, 447), 24.0, 13.0, COMIC.SKY)
+	_crystal(Vector2(52, 715), 26.0, 15.0, COMIC.SKY)
+	_crystal(Vector2(40, 781), 32.0, 18.0, COMIC.RED)
+	_crystal(Vector2(676, 575), 30.0, 17.0, COMIC.RED)
+	_crystal(Vector2(684, 641), 24.0, 13.0, COMIC.SKY)
+	_crystal(Vector2(670, 905), 26.0, 15.0, COMIC.SKY)
+	_crystal(Vector2(680, 967), 30.0, 17.0, COMIC.RED)
 	# 機台：桃紅厚框＋墨紫黑外框＋單層硬邊陰影
-	var cab := Rect2(7, 9, 706, 1262)
+	var cab := Rect2(7, 9, 706, 1412)
 	COMIC.rrect(self, Rect2(cab.position + Vector2(11, 13), cab.size), 36.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(self, cab, 36.0, C_CAB)
 	COMIC.rrect_outline(self, cab, 36.0, C_INK, 6.0)
-	COMIC.rrect(self, Rect2(21, 23, 678, 1234), 26.0, C_CAB_IN)
-	COMIC.rrect_outline(self, Rect2(21, 23, 678, 1234), 26.0, C_INK, 4.0)
+	COMIC.rrect(self, Rect2(21, 23, 678, 1384), 26.0, C_CAB_IN)
+	COMIC.rrect_outline(self, Rect2(21, 23, 678, 1384), 26.0, C_INK, 4.0)
 
 
 func _crystal(c: Vector2, w: float, h: float, col: Color) -> void:
@@ -3554,7 +3556,8 @@ func _boss_chip_text(m: Dictionary) -> String:
 
 
 func _draw_field() -> void:
-	var fr := Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0)
+	# v4.72：盤面版塊往上包住軌道頭部（盤面頂端不再封頂，球從上方掉進來）
+	var fr := Rect2(G.FX0, G.HEAD_ROOF + 6.0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.HEAD_ROOF - 6.0)
 	var now := float(Time.get_ticks_msec()) * 0.001
 	var bz := boss
 	var pulse := 0.5 + 0.5 * sin(now * 2.4)
@@ -3605,8 +3608,7 @@ func _draw_field() -> void:
 			draw_line(Vector2(x2, yy), Vector2(minf(x2 + 9.0, G.FX1 - 6.0), yy), sep_col, 2.0)
 			x2 += 19.0
 	# 佈署區虛線框（提案裡的綠色虛線改成冷光青）
-	var zone := fr.grow(-12.0)
-	zone.size.y -= 44.0
+	var zone := Rect2(G.FX0 + 12.0, G.FY0 + 10.0, (G.FX1 - G.FX0) - 24.0, (G.FIELD_BOTTOM - G.FY0) - 56.0)
 	var zx := zone.position.x
 	while zx < zone.end.x:
 		draw_line(Vector2(zx, zone.position.y), Vector2(minf(zx + 10.0, zone.end.x), zone.position.y),
@@ -3621,25 +3623,11 @@ func _draw_field() -> void:
 		draw_line(Vector2(zone.end.x, zy), Vector2(zone.end.x, minf(zy + 10.0, zone.end.y)),
 			Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55), 2.0)
 		zy += 20.0
-	# 被發射弧線佔用的角落＋發射口禁放區（斜線網底，一看就知道不能擺）
-	var gcx0 := G.COLS - maxi(G.ARC_BLOCK_COLS, G.MOUTH_GUARD_COLS)
-	var gcy1 := maxi(G.ARC_BLOCK_ROWS, G.MOUTH_GUARD_ROWS)
-	for cy in gcy1:
-		for cx in range(gcx0, G.COLS):
-			if not G.blocked_cell(cx, cy):
-				continue
-			var r := G.cell_rect(cx, cy, 1, 1)
-			draw_rect(r, Color(0.04, 0.02, 0.08, 0.30), true)
-			if cy < G.MOUTH_GUARD_ROWS:
-				draw_line(r.position, r.position + Vector2(r.size.x, r.size.y),
-					Color(1, 1, 1, 0.09), 1.2)
-				draw_line(r.position + Vector2(0, r.size.y), r.position + Vector2(r.size.x, 0),
-					Color(1, 1, 1, 0.09), 1.2)
-	# 發射口禁放區的小標籤
+	# v4.72：整個盤面（28×38）都能擺零件，不再有禁放網底
+	# 軌道頭部的小提示：球是從上方軌道掉進鳥園的
 	var mf := _get_ui_font()
-	var lbl := Vector2(G.FX0 + float(G.COLS - G.MOUTH_GUARD_COLS) * G.CELL + 5.0,
-		G.FY0 + float(G.MOUTH_GUARD_ROWS) * G.CELL - 6.0)
-	draw_string(mf, lbl, "禁止放置", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.34))
+	draw_string(mf, Vector2(G.FX0 + 14.0, G.HEAD_ROOF + 30.0), "發射軌道在上方・小豬從鳥園上空落下",
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.42))
 	# 盤面外框
 	COMIC.rrect_outline(self, fr, 20.0, C_INK, 5.0)
 	# 魔王關：內圈紅色警戒框＋四角斜紋警戒塊，像被圍起來的危險場地
@@ -4354,47 +4342,58 @@ func _draw_landing(font: Font) -> void:
 		COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 17.0, "+%d" % int(d["pts"]), 11, COMIC.CREAM, 2.0)
 
 
+func _arc_band(ctr: Vector2, r0: float, r1: float, a0: float, seg: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in seg + 1:
+		var a1 := a0 + (0.0 - a0) * float(i) / float(seg)
+		pts.append(ctr + Vector2(cos(a1), sin(a1)) * r0)
+	for i in range(seg, -1, -1):
+		var a2 := a0 + (0.0 - a0) * float(i) / float(seg)
+		pts.append(ctr + Vector2(cos(a2), sin(a2)) * r1)
+	return pts
+
+
 func _draw_rail(font: Font) -> void:
 	# 側邊發射通道：墨紫黑深槽＋細白導軌（提案機台右側那條）
 	var mid := (G.RAIL_R_IN + G.RAIL_R_OUT) * 0.5
 	var band := G.RAIL_R_OUT - G.RAIL_R_IN
 	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
+	# v4.72：整條圓弧搬到盤面上方（球不再佔盤面格子），
+	# 外殼用比深槽亮的金屬色，深槽只留球實際滾的溝，才不會和盤面糊成一片
 	var a0 := -deg_to_rad(G.ARC_DEG)
-	var band_pts := PackedVector2Array()
 	var seg := 26
-	for i in seg + 1:
-		var a1 := a0 + (0.0 - a0) * float(i) / float(seg)
-		band_pts.append(ctr + Vector2(cos(a1), sin(a1)) * (G.RAIL_R_IN + 2.0))
-	for i in range(seg, -1, -1):
-		var a2 := a0 + (0.0 - a0) * float(i) / float(seg)
-		band_pts.append(ctr + Vector2(cos(a2), sin(a2)) * (G.RAIL_R_OUT - 2.0))
+	var shell := _arc_band(ctr, G.RAIL_R_IN + 2.0, G.RAIL_R_OUT - 2.0, a0, seg)
+	var groove := _arc_band(ctr, 22.0, 68.0, a0, seg)
 	draw_set_transform(Vector2(7, 7))
-	draw_colored_polygon(band_pts, Color(0.03, 0.02, 0.05, 0.55))
-	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, 906.0 - G.ARC_CY),
+	draw_colored_polygon(shell, Color(0.03, 0.02, 0.05, 0.55))
+	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, G.RAIL_BOT - G.ARC_CY),
 		Color(0.03, 0.02, 0.05, 0.55), true)
 	draw_set_transform(Vector2.ZERO)
-	# 深槽本體
-	draw_colored_polygon(band_pts, C_CAB_IN)
-	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, 906.0 - G.ARC_CY),
-		C_CAB_IN, true)
+	# 金屬外殼
+	draw_colored_polygon(shell, Color("#463b73"))
+	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, G.RAIL_BOT - G.ARC_CY),
+		Color("#463b73"), true)
+	# 內槽：球實際滾的溝
+	draw_colored_polygon(groove, C_CAB_IN)
+	draw_rect(Rect2(ctr.x + 22.0, G.ARC_CY - 2.0, 46.0, G.RAIL_BOT - G.ARC_CY), C_CAB_IN, true)
 	# 白色導軌線：沿著弧線轉下來
 	var lane := PackedVector2Array()
 	for i in seg + 1:
 		var a3 := a0 + (0.0 - a0) * float(i) / float(seg)
 		lane.append(ctr + Vector2(cos(a3), sin(a3)) * mid)
-	lane.append(Vector2(ctr.x + mid, 900.0))
+	lane.append(Vector2(ctr.x + mid, G.RAIL_BOT - 6.0))
 	draw_polyline(lane, Color(1, 1, 1, 0.92), 4.0, true)
 	# 槽緣：墨紫黑粗線
 	draw_arc(ctr, G.RAIL_R_IN + 2.0, a0, 0.0, 32, C_INK, 5.0)
-	draw_line(Vector2(ctr.x + G.RAIL_R_IN + 2.0, 906.0), Vector2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY), C_INK, 5.0)
-	draw_line(Vector2(ctr.x + G.RAIL_R_OUT - 2.0, 906.0), Vector2(ctr.x + G.RAIL_R_OUT - 2.0, G.ARC_CY), C_INK, 5.0)
+	draw_line(Vector2(ctr.x + G.RAIL_R_IN + 2.0, G.RAIL_BOT), Vector2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY), C_INK, 5.0)
+	draw_line(Vector2(ctr.x + G.RAIL_R_OUT - 2.0, G.RAIL_BOT), Vector2(ctr.x + G.RAIL_R_OUT - 2.0, G.ARC_CY), C_INK, 5.0)
 	# 出口的冷光青警示嘴
 	var ang := -deg_to_rad(G.ARC_DEG)
 	draw_arc(Vector2(G.ARC_CX, G.ARC_CY), G.RAIL_R_OUT - 3.0, ang - 0.18, ang + 0.05, 10, COMIC.SKY, 5.0)
 	# 彈簧：白色折角（跟著拉把壓縮）
 	var ky := G.KNOB_Y + (pull * G.PULL_MAX if state == "aim" else 0.0)
 	var y := ky + 18.0
-	while y < 898.0:
+	while y < G.RAIL_BOT - 8.0:
 		draw_line(Vector2(G.RAIL_CH_X - 9.0, y), Vector2(G.RAIL_CH_X + 9.0, y + 5.0), Color(1, 1, 1, 0.9), 3.0)
 		draw_line(Vector2(G.RAIL_CH_X + 9.0, y + 5.0), Vector2(G.RAIL_CH_X - 9.0, y + 10.0), Color(1, 1, 1, 0.9), 3.0)
 		y += 11.0
@@ -4407,20 +4406,20 @@ func _draw_rail(font: Font) -> void:
 	if state == "aim":
 		# 力道錶：加大的直式格數條（10 格，每格 15 px），亮幾格＝幾格力
 		var gx := 630.0
-		var fr := Rect2(gx, 700.0, 22.0, 156.0)
+		var fr := Rect2(gx, 850.0, 22.0, 156.0)
 		draw_rect(fr, C_CAB_IN, true)
 		draw_rect(fr, C_INK, false, 3.0)
 		var lv := pull_level()
 		var cell := 150.0 / float(POWER_STEPS)
 		for i in POWER_STEPS:
-			var seg_r := Rect2(gx + 4.0, 853.0 - cell * float(i + 1) - 0.8, 14.0, cell - 1.6)
+			var seg_r := Rect2(gx + 4.0, 1003.0 - cell * float(i + 1) - 0.8, 14.0, cell - 1.6)
 			draw_rect(seg_r, COMIC.RED.lerp(COMIC.YEL, float(i + 1) / float(POWER_STEPS)) if i < lv
 				else Color(1, 1, 1, 0.16), true)
-		COMIC.ctext(self, font, gx + 11.0, 688.0, "%d格" % lv, 16, COMIC.SKY, 2.6)
+		COMIC.ctext(self, font, gx + 11.0, 838.0, "%d格" % lv, 16, COMIC.SKY, 2.6)
 	elif state != "flying":
 		# 待發射的球：只在拉把待命時畫，飛行中不畫（避免和空中的球重複）
 		PIG.draw_pig(self, Vector2(G.RAIL_CH_X, G.LAUNCH_Y), G.BALL_R * 0.82, cur_ball_type())
-	COMIC.ctext(self, font, G.RAIL_CH_X, 950.0, "彈射器", 10, Color(1, 1, 1, 0.75), 1.4)
+	COMIC.ctext(self, font, G.RAIL_CH_X, 1100.0, "彈射器", 10, Color(1, 1, 1, 0.75), 1.4)
 
 
 func _draw_hud(font: Font) -> void:
@@ -4468,7 +4467,7 @@ func _draw_hud(font: Font) -> void:
 # 球種圖示列：發射處（拉把通道）左側，由右至左排，第 1 顆（目前）最靠拉把
 # 打完的球直接消失，所以位置以「剩餘第幾顆」計算
 func _ball_dot_pos(i: int) -> Vector2:
-	return Vector2(608.0 - float(i - ball_index) * 52.0, 862.0)
+	return Vector2(608.0 - float(i - ball_index) * 52.0, 1012.0)
 
 
 func _draw_ball_row(font: Font) -> void:
@@ -4479,11 +4478,11 @@ func _draw_ball_row(font: Font) -> void:
 		return
 	# 球種托盤：深色圓角板，從拉把往左延伸，長度跟著剩餘球數收短
 	var right := 634.0
-	var tray := Rect2(right - (float(n) * 52.0 + 8.0), 836, float(n) * 52.0 + 8.0, 52.0)
+	var tray := Rect2(right - (float(n) * 52.0 + 8.0), 986, float(n) * 52.0 + 8.0, 52.0)
 	COMIC.rrect(self, Rect2(tray.position + Vector2(0, 6), tray.size), 16.0, Color(0.03, 0.02, 0.06, 0.45))
 	COMIC.rrect(self, tray, 16.0, Color(0.06, 0.04, 0.10, 0.88))
 	COMIC.rrect_outline(self, tray, 16.0, C_INK, 4.0)
-	COMIC.text(self, font, Vector2(tray.position.x + 2.0, 828), "待命小豬（點選或滑過看說明）", 10,
+	COMIC.text(self, font, Vector2(tray.position.x + 2.0, 978), "待命小豬（點選或滑過看說明）", 10,
 		Color(1, 1, 1, 0.72), 0.0)
 	for i in range(ball_index, balls_max):
 		var p := _ball_dot_pos(i)
@@ -4510,7 +4509,7 @@ func _draw_ball_tip(font: Font) -> void:
 	var head := "%s（第 %d 隻%s）" % [_ball_name(bid), i + 1,
 		"・上膛中" if i == ball_index else ""]
 	var body := String(d["desc"])
-	var box := Rect2(0.0, 742.0, 540.0, 84.0)
+	var box := Rect2(0.0, 892.0, 540.0, 84.0)
 	box.position.x = clampf(_ball_dot_pos(i).x - box.size.x * 0.5, 16.0, G.VIEW_W - box.size.x - 16.0)
 	draw_rect(Rect2(box.position + Vector2(8, 8), box.size), Color(0.04, 0.03, 0.06, 0.45), true)
 	draw_rect(box, COMIC.CREAM, true)
@@ -4714,7 +4713,7 @@ func _draw_status(font: Font) -> void:
 	if state == "build":
 		shown = ball_scores[ball_scores.size() - 1] if ball_scores.size() > 0 else 0.0
 	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 41.0, "%d" % int(shown), 20, C_INK, 0.0)
-	COMIC.ctext(self, font, 360, 1162, "每關 %d 隻小豬　聲勢過突破線就解放園區　同關機台保留" % balls_max, 10, Color(1, 1, 1, 0.55), 1.2)
+	COMIC.ctext(self, font, 360, 1312, "每關 %d 隻小豬　聲勢過突破線就解放園區　同關機台保留" % balls_max, 10, Color(1, 1, 1, 0.55), 1.2)
 
 
 # 即時分數：已結算 + 場上每顆彈珠「現在落在沒有洞口的位置」會拿到的分數（與落地結算同一個公式）

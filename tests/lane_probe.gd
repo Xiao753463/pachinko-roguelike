@@ -33,7 +33,12 @@ func _ready() -> void:
 	var idx: int = game.board.place("sparrow", 20, 4, 0, -1)
 	print("PLACE sparrow(20,4) idx=%d" % idx)
 	game.score.begin_shot()
-	game._launch(1.0)
+	var pw := 1.0
+	for a0 in OS.get_cmdline_user_args():
+		if String(a0).begins_with("power="):
+			pw = float(String(a0).substr(6))
+	print("POWER %.2f" % pw)
+	game._launch(pw)
 	var b: RigidBody2D = null
 	for i in 400:
 		await get_tree().physics_frame
