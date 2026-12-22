@@ -16,9 +16,13 @@ const ROTOR_OMEGA := 2.0
 
 var parts: Array = []
 # v4.57：動物本體的反彈係數全域放大（小豬撞動物彈得更高）；牆壁與底盤不變
-# v4.79：資料的 bounce → 彈回高度（落下高度的幾成，落差 500 px 實測），中間線性內插；
-# 低於第一點的（吸震墊、長頸鹿……）照比例遞減，高於最後一點的一律用最後一點
-const BOUNCE_CURVE := [Vector2(0.55, 0.50), Vector2(0.72, 0.65), Vector2(0.85, 0.85)]
+# v4.82：彈回高度（落下高度的幾成，落差 500 px 實測）只分兩級：資料 bounce ≥ BOUNCE_HIGH_AT 是「很彈」，其餘一律 BOUNCE_BASE；
+# 低於 BOUNCE_SOFT_AT 的是專門吸力道的（吸震墊），照資料值不彈
+const BOUNCE_BASE := 0.75
+const BOUNCE_HIGH := 0.95
+const BOUNCE_HIGH_AT := 0.85
+const BOUNCE_SOFT_AT := 0.30
+const SIDE_WALL_BOUNCE := 0.60   # v4.82：左右牆彈性（正面撞牆後剩幾成速度），原本 0.40
 const BOUNCE_FULL := 0.985     # 材質彈性 1.0 時實測的彈回高度（少掉的是空氣阻力）
 # 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
 var slot_muls: Array = []
@@ -347,17 +351,11 @@ func _free_body(idx: int) -> void:
 		rotors.remove_at(i)
 
 
-# 資料 bounce 對應的彈回高度比例（見 BOUNCE_CURVE）
+# 資料 bounce 對應的彈回高度比例（見 BOUNCE_BASE／BOUNCE_HIGH）
 static func bounce_height(b: float) -> float:
-	var first: Vector2 = BOUNCE_CURVE[0]
-	if b <= first.x:
-		return first.y * pow(maxf(b, 0.0) / first.x, 2.0)
-	for i in range(1, BOUNCE_CURVE.size()):
-		var p0: Vector2 = BOUNCE_CURVE[i - 1]
-		var p1: Vector2 = BOUNCE_CURVE[i]
-		if b <= p1.x:
-			return lerpf(p0.y, p1.y, (b - p0.x) / (p1.x - p0.x))
-	return float((BOUNCE_CURVE[BOUNCE_CURVE.size() - 1] as Vector2).y)
+	if b < BOUNCE_SOFT_AT:
+		return b * b
+	return BOUNCE_HIGH if b >= BOUNCE_HIGH_AT else BOUNCE_BASE
 
 
 # 物理材質要填的彈性：彈回高度跟反彈速度的平方成正比
@@ -587,9 +585,9 @@ func _build_frame() -> void:
 	_wall(Vector2((G.FX0 - 2.0 + G.RAIL_CH_X + 20.0) * 0.5, G.HEAD_CEIL),
 		Vector2(G.RAIL_CH_X + 20.0, G.HEAD_CEIL), 4.0, 0.30)                        # 天花板（v4.72e 拉到 12）
 	_wall(Vector2(G.FX0 - 2.0, (G.HEAD_CEIL + G.LAND_Y) * 0.5),
-		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, 0.40)                                  # 左牆（補到天花板）
+		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, SIDE_WALL_BOUNCE)                      # 左牆（補到天花板）
 	_wall(Vector2(G.FX1 + 2.0, (G.HEAD_CEIL + G.LAND_Y) * 0.5),
-		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, 0.40)                                  # 右牆（補到天花板）
+		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, SIDE_WALL_BOUNCE)                      # 右牆（補到天花板）
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + G.RAIL_BOT) * 0.5),
 		Vector2(G.ARC_CX + G.RAIL_R_IN, G.RAIL_BOT), 3.5, 0.28)                     # 通道內牆
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + G.RAIL_BOT) * 0.5),

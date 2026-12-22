@@ -2,13 +2,13 @@ extends Node
 
 # v4.79 彈回高度（headless，真的盤面＋真的小豬）：從動物正上方 500 px 放下，量第一次彈回多高
 #   godot --headless --fixed-fps 120 --path . "res://tests/bounce_test.tscn"
-#   水獺 0.55 → 50%、刺蝟 0.72 → 65%、青蛙 0.88 → 85%（v4.80）（容許 ±2%）；所有球種結果相同
+#   水獺 0.55、刺蝟 0.72、犰狳 0.80 → 75%，青蛙 0.88 → 95%（v4.82）；左右牆正面撞剩 60% 速度（容許 ±2%）；所有球種結果相同
 
 const G = preload("res://scripts/v4/geom.gd")
 const DB = preload("res://scripts/v4/part_db.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
 const DROP := 500.0
-const WANT := {"otter": 0.50, "hedgehog": 0.65, "frog": 0.85}
+const WANT := {"otter": 0.75, "hedgehog": 0.75, "armadillo": 0.75, "frog": 0.95}
 
 var game: Node2D = null
 var fails := 0
@@ -75,6 +75,21 @@ func _ready() -> void:
 		lo = minf(lo, h2)
 		hi = maxf(hi, h2)
 	_check("same_for_all_balls", hi - lo < 0.01, "%.3f..%.3f" % [lo, hi])
+	for sx in [-1.0, 1.0]:
+		game.board.reset()
+		await get_tree().physics_frame
+		var w: RigidBody2D = game.balls.spawn(Vector2(340.0, 500.0), Vector2(900.0 * sx, 0.0), BDB.tint("basic"), 0, {}, "basic")
+		w.gravity_scale = 0.0
+		var before := 0.0
+		for f in 120:
+			await get_tree().physics_frame
+			if w.linear_velocity.x * sx < 0.0:
+				break
+			before = absf(w.linear_velocity.x)
+		var keep: float = absf(w.linear_velocity.x) / maxf(before, 1.0)
+		_check("wall_%s" % ("left" if sx < 0.0 else "right"), w.linear_velocity.x * sx < 0.0 and absf(keep - 0.60) <= 0.02, "keep=%.3f" % keep)
+		game.balls.balls.erase(w)
+		w.free()
 	# 空盤真發射：每種力道都要進得了盤面；路線不該隨 BALL_SPEED 改變，時間才會
 	game.balls.set_physics_process(true)
 	for pw in [0.1, 0.3, 0.5, 0.7, 0.85, 1.0]:
