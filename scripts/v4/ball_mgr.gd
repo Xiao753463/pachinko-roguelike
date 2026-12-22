@@ -12,23 +12,63 @@ const DB = preload("res://scripts/v4/part_db.gd")
 const G = preload("res://scripts/v4/geom.gd")
 const SC = preload("res://scripts/v4/score_mgr.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
+const PG = preload("res://scripts/v4/part_geom.gd")
 
 const MAX_BALLS := 6
 const MAX_R := 17.0
-# 卡球處理（v4.37）：推 2 次還不動 → 倒數 5 秒 → 0 分結算消失
-# 只要還在彈（速度 > IDLE_SPEED）就沒有時間上限
+# v4.58：不再用 10 秒壽命判定出界；改成偵測「真的被困住」才救援／判停（見 _stuck_check）。
+# HARD_LIFE 只是防無限迴圈的保險（正常不會碰到）
+const HARD_LIFE := 45.0
+const STUCK_WINDOW := 3.0     # 看最近幾秒的軌跡
+const STUCK_SPAN := 90.0      # 這段時間內活動範圍長寬都小於它 → 困在原地
+const LOOP_HITS := 6          # 這段時間內撞了這麼多次……
+const LOOP_PARTS := 2         # ……卻只撞這幾隻動物……
+const LOOP_SPAN_X := 140.0    # ……而且左右幾乎沒移動 → 原地彈跳迴圈（例如象鼻朝上一直彈）
+const TRACK_STEP := 0.1       # 軌跡取樣間隔（秒）
+const STUCK_GRACE := 0.5      # v4.59：被園方設施減速／吹起後這幾秒內不做困住判定（被黏住但還在前進不算困住）
+# 園方設施（v4.59）：倍率類減益最低到 ×0.5
+const HAZ_MULT_FLOOR := 0.5
 const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
-const MAX_NUDGE := 2
-const STOP_WAIT := 5.0
+const MAX_NUDGE := 4
 const HIT_COOLDOWN_MS := 110
+# 落地分：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
+const LAND_BASE := 70.0
+const LAND_PER_HIT := 0.06
+# 結算原因：只有落進底部終點站格子（SETTLE_LANDED）才計分（v4.50）
+const SETTLE_LANDED := "洞口"
+const SETTLE_SEALED := "封條"   # v4.59：落在封住的終點站格子，跟出界一樣 0 分
+const SETTLE_STUCK := "停止"    # 推滿 MAX_NUDGE 次還卡住：0 分沒收
+# 卡球提示（v4.68）：每次救援後在小豬外畫 STUCK_CUE 秒的格子環（剩幾格＝還能救幾次）；最後一次救援後一直顯示到結算
+const STUCK_CUE := 2.2
+const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
+# 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
+const BALL_MASS := 0.8
+# v4.57：動物推出小豬的力道（彈射、衝撞、躍起、接住再丟）全域放大，彈得更大力
+const IMPULSE_SCALE := 1.25
+# 接住再丟（catch）：每顆球最多被接 CATCH_MAX 次；被接住時球凍結、壽命暫停、卡球救援忽略
+const CATCH_MAX := 6
+const CATCH_SNAP := 0.08   # 從碰撞點移到動物手上／嘴裡的時間
+# 成長（grow）：本關每被撞一次 +grow_step，最多累積到原本點數的 GROW_MAX_MUL 倍
+const GROW_MAX_MUL := 3.0
+# 模仿（echo）不能重播的效果（避免互相無限模仿；洞口不是碰撞）
+const ECHO_SKIP := ["echo"]
+# 模仿時只補分、不重播效果的動詞（導引要沿著長條身體滑，鸚鵡是圓的）
+const ECHO_PTS_ONLY := ["guide"]
 
 var host: Node2D = null
 var board = null
 var score = null
 var balls: Array = []
 var flame_tick := 0
+# 抗爭道具（v4.65）：game._sync_relics() 寫入
+var split_decay_add := 0.0     # 育嬰室保溫燈：援軍每層保留比例 +N
+var no_drain_pts := false      # 絕緣手套：電擊柵欄不扣聲勢
+var slow_resist := 0.0         # v4.67 止滑襪：吸震墊、黏鼠板的減速只吃 (1-N)
+var chip_add := 0              # v4.67 鐵剪：撞鐵樁、設施多削 N 點耐久
+var charge_mul := 0.0          # v4.67 象腳印章：衝撞甩出速度 ×(1+N)
+var charge_combo := 0          # v4.67 象腳印章：衝撞時接力 +N
 
 
 func setup(host_node: Node2D, board_node, score_mgr) -> void:
@@ -48,7 +88,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	var br: float = float(bdef.get("r", G.BALL_R))
 	var ball := RigidBody2D.new()
 	ball.position = pos
-	ball.mass = float(bdef.get("mass", 0.8))
+	ball.mass = BALL_MASS
 	ball.linear_damp = 0.02
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
@@ -57,12 +97,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.collision_mask = 2
 	ball.contact_monitor = true
 	ball.max_contacts_reported = 6
-	# 自訂物理彈性：大肥珠很悶、彈簧珠超彈
-	if bdef.has("mat_bounce"):
-		var pm := PhysicsMaterial.new()
-		pm.bounce = clampf(float(bdef["mat_bounce"]), 0.0, 1.05)
-		pm.friction = 0.12
-		ball.physics_material_override = pm
+	# 物理材質：全球種都用預設材質（不覆寫），彈性一致
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = br
@@ -75,7 +110,8 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.add_child(vis)
 	ball.set_meta("br", br)
 	ball.set_meta("btype", btype)
-	ball.set_meta("oil_last", Vector2(-999, -999))
+	ball.set_meta("beff", BDB.eff(btype))   # 行為依資料表的 eff 分派，不看球種 id
+	ball.set_meta("mark_last", Vector2(-999, -999))
 	ball.set_meta("web_used", false)
 	ball.set_meta("fuse_t", 0.0)
 	ball.set_meta("fuse_on", true)
@@ -86,13 +122,15 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("field_used", {})
 	ball.set_meta("life", 0.0)
 	ball.set_meta("idle", 0.0)
-	ball.set_meta("stuck", 0.0)
-	ball.set_meta("stuck_msg", false)
 	ball.set_meta("nudge", 0)
 	ball.set_meta("last_hit", {})
 	ball.set_meta("trail", [])
 	ball.set_meta("path", [])
 	ball.set_meta("settled", false)
+	ball.set_meta("catches", 0)
+	ball.set_meta("last_eff", -1)
+	ball.set_meta("thorns", 0)
+	ball.set_meta("thorn_bonus", 0.0)
 	ball.linear_velocity = vel
 	# 固定發射：首球不給隨機自旋，確保每次發射軌跡一致（可重現）
 	ball.angular_velocity = 0.0 if splits == 0 else randf_range(-3.5, 3.5)
@@ -141,6 +179,24 @@ func _advance_guide(b, delta: float) -> void:
 		b.set_meta("gpath", [])
 		b.freeze = false
 		b.linear_velocity = b.get_meta("gvel")
+		if b.has_meta("gbonus"):
+			_guide_bonus(b)
+
+
+# 長頸鹿滑到底：拿 guide_pts 的分（跟碰撞分同一個公式：聚光燈、連擊倍率、球種加成）
+func _guide_bonus(b: RigidBody2D) -> void:
+	var gb: Dictionary = b.get_meta("gbonus")
+	b.remove_meta("gbonus")
+	var pi := int(gb["pi"])
+	var boost := 1.0
+	if pi >= 0 and pi < board.parts.size():
+		boost = float(board.parts[pi].get("boost", 1.0))
+	var gain := roundf(float(gb["pts"]) * boost * score.combo_mul() * SC.HIT_SCALE) * BDB.gain_mul(String(b.get_meta("btype")))
+	if gain <= 0.0:
+		return
+	b.set_meta("raw", float(b.get_meta("raw")) + gain)
+	if host.has_method("on_guide_end"):
+		host.on_guide_end(b, gain)
 
 
 func _physics_process(delta: float) -> void:
@@ -152,6 +208,12 @@ func _physics_process(delta: float) -> void:
 			balls.remove_at(i)
 			i -= 1
 			continue
+		if b.has_meta("hold"):
+			# 被動物接住：壽命暫停、不做卡球救援與落地判定，時間到再丟出去
+			_advance_hold(b, delta)
+			queue_redraw()
+			i -= 1
+			continue
 		if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
 			b.set_meta("life", float(b.get_meta("life")) + delta)
 			_advance_guide(b, delta)
@@ -159,17 +221,17 @@ func _physics_process(delta: float) -> void:
 			i -= 1
 			continue
 		_apply_fields(b, fields)
-		_apply_oil(b)
-		_apply_ember(b)
+		_apply_auras(b)
+		_fan_step(b, delta)
+		_apply_marks(b)
 		_type_step(b, delta)
 		_track_path(b)
-		_drop_oil(b)
-		_drop_ember(b)
+		_drop_mark(b)
 		var br := float(b.get_meta("br"))
 		var t := float(b.get_meta("life")) + delta
 		b.set_meta("life", t)
 		if b.position.y >= G.LAND_Y - br and b.position.x < G.FX1 + 4.0:
-			_settle(b, "洞口")
+			_settle(b, SETTLE_LANDED)
 		elif b.position.y > G.LAUNCH_Y + 6.0 and absf(b.position.x - G.RAIL_CH_X) < 32.0 \
 				and b.linear_velocity.y > 40.0:
 			# 力道不足：球沒過弧頂，滾回拉把 → 不算一顆球，讓玩家重拉
@@ -177,36 +239,78 @@ func _physics_process(delta: float) -> void:
 			balls.remove_at(i)
 			i -= 1
 			continue
-		elif b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
+		elif t > HARD_LIFE or b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
 				or b.position.y > G.VIEW_H + 40.0:
 			_settle(b, "出界")
+		elif _stuck_check(b, t):
+			# 真的被困住（原地打轉或同兩隻動物之間來回彈）：先推一把救援，推了 MAX_NUDGE 次還困住才判停
+			b.set_meta("trk", [])
+			b.set_meta("hitlog", [])
+			var side := -1.0 if randf() < 0.5 else 1.0
+			_nudge(b, t, Vector2(side * randf_range(220.0, 320.0), -260.0), true)
 		elif b.linear_velocity.length() < IDLE_SPEED:
 			var idle := float(b.get_meta("idle")) + delta
 			b.set_meta("idle", idle)
-			if int(b.get_meta("nudge")) >= MAX_NUDGE:
-				# 推滿兩次還是不動：累積 5 秒就 0 分結算，不再推
-				var st := float(b.get_meta("stuck")) + delta
-				b.set_meta("stuck", st)
-				if not bool(b.get_meta("stuck_msg")):
-					b.set_meta("stuck_msg", true)
-					if host.has_method("on_ball_stuck"):
-						host.on_ball_stuck(b, STOP_WAIT)
-				if st >= STOP_WAIT:
-					_settle(b, "卡住", true)
-				else:
-					b.set_meta("idle", 0.0)
-			elif idle > IDLE_LIMIT:
+			if idle > IDLE_LIMIT:
 				b.set_meta("idle", 0.0)
-				var n := int(b.get_meta("nudge")) + 1
-				b.set_meta("nudge", n)
-				b.linear_velocity += Vector2(randf_range(-210, 210), -230.0)
-				if host.has_method("on_ball_nudge"):
-					host.on_ball_nudge(b)
+				_nudge(b, t, Vector2(randf_range(-210, 210), -230.0), false)
 		else:
 			b.set_meta("idle", 0.0)
-			b.set_meta("stuck", 0.0)
 		i -= 1
 	queue_redraw()
+
+
+# 卡球救援（v4.58 判定、v4.68 提示）：推一把並記下時間給卡球提示環用；推滿 MAX_NUDGE 次還卡住就判停（0 分）
+# replace＝true 直接改速度（困住），false 疊加在原速度上（靜止）
+func _nudge(b: RigidBody2D, t: float, v: Vector2, replace: bool) -> void:
+	var n := int(b.get_meta("nudge")) + 1
+	b.set_meta("nudge", n)
+	if n > MAX_NUDGE:
+		_settle(b, SETTLE_STUCK)
+		return
+	b.set_meta("nudge_t", t)
+	b.linear_velocity = v if replace else b.linear_velocity + v
+	if host.has_method("on_ball_nudge"):
+		host.on_ball_nudge(b, n, MAX_NUDGE)
+
+
+# 困住偵測（v4.58）：最近 STUCK_WINDOW 秒的軌跡夠小（原地打轉），或一直只撞同一兩隻動物、左右幾乎不動（彈跳迴圈）
+func _stuck_check(b: RigidBody2D, t: float) -> bool:
+	var trk: Array = b.get_meta("trk", [])
+	if trk.is_empty() or t - float((trk[trk.size() - 1] as Vector3).z) >= TRACK_STEP:
+		trk.append(Vector3(b.position.x, b.position.y, t))
+	while trk.size() > 0 and t - float((trk[0] as Vector3).z) > STUCK_WINDOW:
+		trk.pop_front()
+	b.set_meta("trk", trk)
+	var hl: Array = b.get_meta("hitlog", [])
+	while hl.size() > 0 and t - float((hl[0] as Vector2).x) > STUCK_WINDOW:
+		hl.pop_front()
+	b.set_meta("hitlog", hl)
+	# 剛被園方設施減速／吹起：被黏住但還在前進，不算困住
+	if t < float(b.get_meta("grace_until", -1.0)):
+		return false
+	# 軌跡還不滿一個觀察窗就不判斷
+	if trk.size() < 2 or t - float((trk[0] as Vector3).z) < STUCK_WINDOW - TRACK_STEP * 1.5:
+		return false
+	var x0 := INF
+	var x1 := -INF
+	var y0 := INF
+	var y1 := -INF
+	for v in trk:
+		var q := v as Vector3
+		x0 = minf(x0, q.x)
+		x1 = maxf(x1, q.x)
+		y0 = minf(y0, q.y)
+		y1 = maxf(y1, q.y)
+	if x1 - x0 < STUCK_SPAN and y1 - y0 < STUCK_SPAN:
+		return true
+	if hl.size() >= LOOP_HITS and x1 - x0 < LOOP_SPAN_X:
+		var seen := {}
+		for h in hl:
+			seen[int((h as Vector2).y)] = true
+		if seen.size() <= LOOP_PARTS:
+			return true
+	return false
 
 
 # 回彈到拉把：直接移除（不結算、不算這顆球）
@@ -241,6 +345,16 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 				var pull := float(d["p"]) * (1.0 - dist / rad)
 				b.apply_central_force((ctr - b.position).normalized() * pull)
 			continue
+		if eff == "catch":
+			# 光環型接住（老鷹）：小豬進入半徑 r 就被俯衝抓走，一隻對一顆球只抓一次
+			var fi2 := int(f["idx"])
+			var used2: Dictionary = b.get_meta("field_used")
+			if dist < rad and not used2.has(fi2):
+				used2[fi2] = true
+				b.set_meta("field_used", used2)
+				if int(b.get_meta("catches")) < CATCH_MAX:
+					call_deferred("_catch_late", b, fi2, d)
+			continue
 		# 非磁力的場（加速／減速／聚光燈）用佔用格判定，所以桿狀場也能用
 		var rect: Rect2 = board.rect_of(f).grow(2.0)
 		if not rect.has_point(b.position):
@@ -251,112 +365,211 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			continue
 		used[fi] = true
 		b.set_meta("field_used", used)
+		# 連擊一律讀場零件的 combo 欄位（加速道 2、減速帶 0、倍率帶 1），說明視窗也是讀這個欄位
+		var fcombo := int(d.get("combo", 0))
+		if fcombo > 0:
+			score.add_combo(fcombo)
 		if eff == "accel":
 			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0)
-			score.add_combo(2)
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
+		elif eff == "slide":
+			# 滑行（企鵝）：方向轉成企鵝面向（旋轉 0° 朝右），速率不變（太慢的球給一點底速，免得停在冰上）
+			var sdir := Vector2.RIGHT.rotated(deg_to_rad(float(int(f.get("rot", 0)))))
+			b.linear_velocity = sdir * maxf(b.linear_velocity.length(), float(d.get("slide_min", 180.0)))
 		elif eff == "boost":
-			score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.10)))
-			score.add_combo(1)
+			score.ball_mult = minf(score.mult_cap, score.ball_mult * float(d.get("mult_step", 1.10)))
 			if host.has_method("on_ball_mult"):
 				host.on_ball_mult(b, score.ball_mult)
+		elif bool(d.get("hazard", false)):
+			# 園方設施的穿過型（黏鼠板、逆風扇）：效果另外分派，不觸發一般場的回饋
+			_hazard_effect(b, f, d)
+			continue
 		if host.has_method("on_field_trigger"):
 			host.on_field_trigger(b, ctr, d)
 
 
+# 光環型園方設施（監視器）：小豬進入半徑 aura_r 就觸發一次（同一個設施對同一隻小豬只一次）
+func _apply_auras(b: RigidBody2D) -> void:
+	for a in board.auras():
+		var d: Dictionary = DB.def(String(a["id"]))
+		if b.position.distance_to(board.raw_center_of(a)) > board.aura_px(d):
+			continue
+		var used: Dictionary = b.get_meta("field_used")
+		var ai := int(a["idx"])
+		if used.has(ai):
+			continue
+		used[ai] = true
+		b.set_meta("field_used", used)
+		_hazard_effect(b, a, d)
+
+
+# 逆風扇：吹起的期間重力被抵消（再多一點往上），時間到恢復
+func _fan_step(b: RigidBody2D, delta: float) -> void:
+	if not b.has_meta("fan_left"):
+		return
+	var left := float(b.get_meta("fan_left")) - delta
+	if left <= 0.0:
+		b.remove_meta("fan_left")
+		b.gravity_scale = G.BALL_GRAVITY
+		return
+	b.set_meta("fan_left", left)
+
+
 # =====================================================================
-# 油膩珠：邊飛邊滴油，後面的球壓到油痕 → 變滑（+8% 速度）＋低機率亂彈
-# 油痕踩過一次就消失（呼應便條「碰到後就消失」）
+# 園方設施（v4.59）：依資料 eff 分派，不看 id。呼叫端保證同一個設施對同一隻小豬只進來一次。
+#   drain 扣聲勢＋接力｜damp 減速｜watch 倍率打折｜glue 減速＋接力歸零｜fan 往上吹
 # =====================================================================
-func _drop_oil(b: RigidBody2D) -> void:
-	if String(b.get_meta("btype")) != BDB.OIL:
+func _hazard_effect(b: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
+	var eff := String(d["eff"])
+	var info := {}
+	match eff:
+		"drain":
+			var before := float(b.get_meta("raw"))
+			# 絕緣手套（抗爭道具）：不扣聲勢，接力照扣
+			var after := before if no_drain_pts else maxf(0.0, before - float(d.get("drain_pts", 30.0)))
+			b.set_meta("raw", after)
+			var cmb := mini(int(score.combo), int(d.get("drain_combo", 2)))
+			score.combo = maxi(0, int(score.combo) - int(d.get("drain_combo", 2)))
+			info = {"pts": before - after, "combo": cmb, "immune": no_drain_pts}
+		"damp":
+			b.linear_velocity *= lerpf(float(d.get("damp_mul", 0.45)), 1.0, slow_resist)
+			info = {"resist": slow_resist > 0.0}
+			_stuck_grace(b)
+		"watch":
+			score.ball_mult = maxf(HAZ_MULT_FLOOR, score.ball_mult * float(d.get("watch_mul", 0.85)))
+			info = {"mult": score.ball_mult}
+		"glue":
+			b.linear_velocity *= lerpf(float(d.get("glue_mul", 0.5)), 1.0, slow_resist)
+			info = {"combo": int(score.combo), "resist": slow_resist > 0.0}
+			score.combo = 0
+			_stuck_grace(b)
+		"fan":
+			b.set_meta("fan_left", float(d.get("fan_t", 0.6)))
+			b.gravity_scale = G.BALL_GRAVITY * (1.0 - float(d.get("fan_lift", 1.0)))
+			b.linear_velocity.y = minf(b.linear_velocity.y, 0.0) - float(d.get("fan_push", 0.0))
+			_stuck_grace(b)
+		_:
+			return
+	if host != null and host.has_method("on_hazard_effect"):
+		host.on_hazard_effect(b, p, d, info)
+
+
+func _stuck_grace(b: RigidBody2D) -> void:
+	b.set_meta("grace_until", float(b.get_meta("life")) + STUCK_GRACE)
+	b.set_meta("idle", 0.0)
+
+
+# 撞到實體設施：先套效果（每隻小豬一次），有耐久的再削耐久（跟鐵樁同一套削法：一般 1、刀珠 2、帶刺多 1）
+func _hazard_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
+	p["hit_t"] = Time.get_ticks_msec()
+	var used: Dictionary = ball.get_meta("used")
+	if not used.has(idx):
+		used[idx] = true
+		ball.set_meta("used", used)
+		_hazard_effect(ball, p, d)
+	if p.has("hp"):
+		var chip := int(_bp(ball, "peg_chip", 1))
+		var thorned := int(ball.get_meta("thorns")) > 0
+		if thorned:
+			chip = 3 if chip >= 2 else 2
+			ball.set_meta("thorns", int(ball.get_meta("thorns")) - 1)
+		chip += chip_add
+		var ctr: Vector2 = board.center_of(p)
+		var hp: int = board.damage_peg(idx, chip)
+		_hazard_damaged(ball, ctr, d, hp)
+		if thorned and hp <= 0:
+			var tb := float(ball.get_meta("thorn_bonus"))
+			ball.set_meta("raw", float(ball.get_meta("raw")) + tb)
+			if host.has_method("on_thorn_break"):
+				host.on_thorn_break(ball, ctr, tb)
+
+
+# 設施被削耐久：拆掉時這隻小豬拿 break_pts 聲勢（走 raw，落進終點站才算），代幣由 host 加
+func _hazard_damaged(ball: RigidBody2D, ctr: Vector2, d: Dictionary, hp: int) -> void:
+	if hp <= 0:
+		var bonus := float(d.get("break_pts", 0.0))
+		ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
+		if host != null and host.has_method("on_hazard_broken"):
+			host.on_hazard_broken(ball, ctr, d, bonus)
+	elif host != null and host.has_method("on_hazard_chip"):
+		host.on_hazard_chip(ball, ctr, d, hp)
+
+
+# 球種行為參數（讀 ball_db，球種沒填就用 fallback＝基本珠行為）
+func _bp(b: RigidBody2D, key: String, fallback: Variant) -> Variant:
+	return BDB.param(String(b.get_meta("btype")), key, fallback)
+
+
+# =====================================================================
+# 痕跡（彩帶珠撒彩帶、火焰珠火痕）：eff 是 MARK_KINDS 之一的球沿路留痕，
+# 痕跡帶著留痕球種的效果參數（加分、加連擊），別的球壓到就生效，踩過一次就消失。
+# 痕跡不改變球速或方向（v4.41 起所有球速度一致）
+# =====================================================================
+const MARK_KINDS := ["confetti", "ember"]
+
+
+func _drop_mark(b: RigidBody2D) -> void:
+	var kind := String(b.get_meta("beff"))
+	if not MARK_KINDS.has(kind):
 		return
 	if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
 		return
-	var last: Vector2 = b.get_meta("oil_last")
-	if b.position.distance_to(last) < 46.0:
+	var last: Vector2 = b.get_meta("mark_last")
+	if b.position.distance_to(last) < float(_bp(b, "mark_gap", 46.0)):
 		return
-	b.set_meta("oil_last", b.position)
-	if host.has_method("add_oil"):
-		host.add_oil(b.position)
+	b.set_meta("mark_last", b.position)
+	if host.has_method("add_mark"):
+		host.add_mark(kind, b.position, float(_bp(b, "mark_life", 8.0)), {
+			"pts": float(_bp(b, "mark_pts", 0.0)),
+			"combo": int(_bp(b, "mark_combo", 0)),
+		})
 
 
-func _apply_oil(b: RigidBody2D) -> void:
-	# 油膩珠自己不會被自己的油影響（油是留給後面的球用的）
-	if String(b.get_meta("btype")) == BDB.OIL:
-		return
-	var raw = host.get("oil_marks")
-	if not (raw is Array):
-		return
-	var marks: Array = raw
-	if marks.size() == 0:
-		return
+# 每種痕跡每幀最多吃一個（先彩帶後火）；球不吃和自己 eff 相同的痕跡
+func _apply_marks(b: RigidBody2D) -> void:
+	var own := String(b.get_meta("beff"))
 	var br := float(b.get_meta("br"))
-	for m in marks:
-		if bool(m.get("used", false)):
+	for kind in MARK_KINDS:
+		if own == kind:
 			continue
-		if b.position.distance_to(m["p"]) > br + 16.0:
+		var raw = host.get(String(kind) + "_marks")
+		if not (raw is Array):
 			continue
-		m["used"] = true
-		b.linear_velocity = b.linear_velocity * 1.08
-		if randf() < 0.22:
-			# 低機率亂彈：速度方向偏 ±(18~52) 度
-			var a := randf_range(18.0, 52.0) * (1.0 if randf() < 0.5 else -1.0)
-			b.linear_velocity = b.linear_velocity.rotated(deg_to_rad(a))
-		if host.has_method("on_oil_hit"):
-			host.on_oil_hit(b, m["p"])
-		return
+		for m in (raw as Array):
+			if bool(m.get("used", false)):
+				continue
+			if b.position.distance_to(m["p"]) > br + 16.0:
+				continue
+			m["used"] = true
+			var fx: Dictionary = m.get("fx", {})
+			var pts := float(fx.get("pts", 0.0))
+			if pts > 0.0:
+				b.set_meta("raw", float(b.get_meta("raw")) + pts)
+			var cmb := int(fx.get("combo", 0))
+			if cmb > 0:
+				score.add_combo(cmb)
+			var hook := "on_%s_hit" % String(kind)
+			if host.has_method(hook):
+				host.call(hook, b, m["p"])
+			break
 
 
-# 火焰珠：沿路留火痕，別的球壓到 +2 連擊＋加速；火痕踩過就消失
-func _drop_ember(b: RigidBody2D) -> void:
-	if String(b.get_meta("btype")) != BDB.EMBER:
-		return
-	var last: Vector2 = b.get_meta("oil_last")
-	if b.position.distance_to(last) < 42.0:
-		return
-	b.set_meta("oil_last", b.position)
-	if host.has_method("add_ember"):
-		host.add_ember(b.position)
-
-
-func _apply_ember(b: RigidBody2D) -> void:
-	if String(b.get_meta("btype")) == BDB.EMBER:
-		return
-	var raw = host.get("ember_marks")
-	if not (raw is Array):
-		return
-	var marks: Array = raw
-	if marks.size() == 0:
-		return
-	var br := float(b.get_meta("br"))
-	for m in marks:
-		if bool(m.get("used", false)):
-			continue
-		if b.position.distance_to(m["p"]) > br + 16.0:
-			continue
-		m["used"] = true
-		b.linear_velocity *= 1.12
-		score.add_combo(2)
-		if host.has_method("on_ember_hit"):
-			host.on_ember_hit(b, m["p"])
-		return
-
-
-# 逐球種的每幀行為（目前只有炸藥珠的引信）
+# 逐球種的每幀行為（目前只有引信自爆）
 func _type_step(b: RigidBody2D, delta: float) -> void:
-	if String(b.get_meta("btype")) != BDB.FUSE:
+	if String(b.get_meta("beff")) != "fuse":
 		return
 	if not bool(b.get_meta("fuse_on")):
 		return
 	var ft := float(b.get_meta("fuse_t")) + delta
 	b.set_meta("fuse_t", ft)
-	if ft < 1.6:
+	if ft < float(_bp(b, "fuse_t", 1.6)):
 		return
 	b.set_meta("fuse_on", false)
-	b.linear_velocity = Vector2(randf_range(-360.0, 360.0), randf_range(-900.0, -560.0))
-	score.add_combo(2)
+	var bvx := float(_bp(b, "burst_vx", 360.0))
+	var bvy: Array = _bp(b, "burst_vy", [-900.0, -560.0])
+	b.linear_velocity = Vector2(randf_range(-bvx, bvx), randf_range(float(bvy[0]), float(bvy[1])))
+	score.add_combo(int(_bp(b, "burst_combo", 2)))
 	if host.has_method("on_fuse_burst"):
 		host.on_fuse_burst(b.position)
 
@@ -367,22 +580,6 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 # =====================================================================
 func _on_body(other: Node, ball: RigidBody2D) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
-		return
-	# 路障：一般球削 1 點耐久、刀珠削 3 點，爆掉就消失
-	if other.has_meta("oi"):
-		var oi := int(other.get_meta("oi"))
-		var olast: Dictionary = ball.get_meta("last_hit")
-		var onow := Time.get_ticks_msec()
-		var okey := 10000 + oi
-		if olast.has(okey) and onow - int(olast[okey]) < 160:
-			return
-		olast[okey] = onow
-		ball.set_meta("last_hit", olast)
-		var chip := 3 if String(ball.get_meta("btype")) == BDB.BLADE else 1
-		var hp: int = board.damage_obstacle(oi, chip)
-		var ctr: Vector2 = board.center_of_ob(oi)
-		if host.has_method("on_obstacle_hit"):
-			host.on_obstacle_hit(ball, ctr, hp, hp <= 0)
 		return
 	if not other.has_meta("pi"):
 		return
@@ -398,90 +595,450 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		return
 	last[idx] = now
 	ball.set_meta("last_hit", last)
+	# 困住偵測用的撞擊紀錄：[壽命秒數, 動物索引]
+	var hl: Array = ball.get_meta("hitlog", [])
+	hl.append(Vector2(float(ball.get_meta("life")), float(idx)))
+	ball.set_meta("hitlog", hl)
+
+	var d: Dictionary = DB.def(String(p["id"]))
+	# 園方設施（v4.59）：不是夥伴，不算接力、不給碰撞分，只套減益與耐久
+	if bool(d.get("hazard", false)):
+		_hazard_hit(ball, p, d, idx)
+		return
 
 	if int(ball.get_meta("hits")) >= HITS_CAP:
 		return  # 防爆：同一顆球最多計算 70 次碰撞
 	if score.hits_capped():
 		return  # 防爆：本投（含分裂球）碰撞次數上限
 
-	var d: Dictionary = DB.def(String(p["id"]))
 	var bt := String(ball.get_meta("btype"))
 	var gain: float = score.hit(p, d) * BDB.gain_mul(bt)
 	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
 	if host.has_method("on_ball_hit"):
 		host.on_ball_hit(ball, p, d, gain)
-	# 起始圓釘是可破壞的：一般球削 1 點、刀珠削 2 點，耐久歸零就碎掉
+	# 起始圓釘是可破壞的：每次削球種 peg_chip 點（一般球 1、刀珠 2），耐久歸零就碎掉
 	if bool(p.get("seed", false)) and p.has("hp"):
-		var chip2 := 2 if bt == BDB.BLADE else 1
+		var chip2 := int(_bp(ball, "peg_chip", 1))
+		# 帶刺（刺蝟給的）：每根刺讓這次多削一點（一般 2、刀珠 3），用掉一根
+		var thorned := int(ball.get_meta("thorns")) > 0
+		if thorned:
+			chip2 = 3 if chip2 >= 2 else 2
+			ball.set_meta("thorns", int(ball.get_meta("thorns")) - 1)
+		chip2 += chip_add
 		var pctr: Vector2 = board.center_of(p)
 		var php: int = board.damage_peg(idx, chip2)
 		if host.has_method("on_peg_hit"):
 			host.on_peg_hit(ball, pctr, php, php <= 0)
+		if thorned and php <= 0:
+			var tb := float(ball.get_meta("thorn_bonus"))
+			ball.set_meta("raw", float(ball.get_meta("raw")) + tb)
+			if host.has_method("on_thorn_break"):
+				host.on_thorn_break(ball, pctr, tb)
+	# 成長（烏龜）：每被撞一次，本關點數永久 +grow_step（上限原本的 3 倍；換關盤面重建就歸零）
+	if String(d["eff"]) == "grow":
+		var cap := float(d["pts"]) * (GROW_MAX_MUL - 1.0)
+		p["grow_add"] = minf(cap, float(p.get("grow_add", 0.0)) + float(d.get("grow_step", 2.0)))
 
-	# 球種的每碰撞行為（不只觸發一次，每次撞擊都算）
-	if bt == BDB.HIVE:
-		if randf() < float(BDB.def(bt).get("split_p", 0.45)) and int(ball.get_meta("splits")) < 2:
-			call_deferred("_split_late", ball)
-	elif bt == BDB.RUBBER:
-		var nd: Vector2 = ball.position - board.center_of(p)
-		if nd.length() < 4.0:
-			nd = Vector2(0.0, -1.0)
-		ball.linear_velocity += nd.normalized() * 195.0
-	elif bt == BDB.MULT:
-		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * 1.06)
-		if host.has_method("on_ball_mult"):
-			host.on_ball_mult(ball, score.ball_mult)
-	elif bt == BDB.LUCKY:
-		if randf() < 0.10:
-			var roll := randf()
-			if roll < 0.4:
-				ball.set_meta("raw", float(ball.get_meta("raw")) + 60.0)
-				if host.has_method("on_lucky"):
-					host.on_lucky(ball, "+60 分", Color("#b9ff9e"))
-			elif roll < 0.75:
-				score.add_combo(3)
-				if host.has_method("on_lucky"):
-					host.on_lucky(ball, "+3 連擊", Color("#ffd166"))
-			else:
-				score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * 1.05)
-				if host.has_method("on_lucky"):
-					host.on_lucky(ball, "倍率 ×1.05", Color("#8ee6c8"))
+	# 球種的每碰撞行為（不只觸發一次，每次撞擊都算），依資料表 eff 分派
+	match String(ball.get_meta("beff")):
+		"hive":
+			if randf() < float(_bp(ball, "split_p", 0.45)) and int(ball.get_meta("splits")) < 2:
+				call_deferred("_split_late", ball)
+		"beat":
+			# 節拍珠：每次有效碰撞額外加連擊（碰撞分已用撞擊前的連擊算完）
+			score.add_combo(int(_bp(ball, "hit_combo", 1)))
+		"mult":
+			score.ball_mult = minf(score.mult_cap, score.ball_mult * float(_bp(ball, "hit_mult", 1.06)))
+			if host.has_method("on_ball_mult"):
+				host.on_ball_mult(ball, score.ball_mult)
+		"lucky":
+			_lucky_roll(ball)
 
+	# 衝撞（犀牛）只在從正面某個角度範圍撞上才觸發，其他方向當一般碰撞（不消耗這隻的效果）
+	if String(d["eff"]) == "charge" and not charge_in_cone(ball, p, d):
+		return
 	var used: Dictionary = ball.get_meta("used")
 	if used.has(idx):
 		return
 	used[idx] = true
 	ball.set_meta("used", used)
-	if String(d["eff"]) == "mult":
-		score.ball_mult = minf(SC.BALL_MULT_CAP, score.ball_mult * float(d.get("mult_step", 1.4)))
+	if String(d["eff"]) == "echo":
+		_echo(ball, p, d, idx)
+		return
+	_part_effect(ball, p, d, idx)
+	# 記下這顆球「上一隻觸發效果的動物」，給鸚鵡模仿（石頭不算）
+	if not bool(p.get("seed", false)):
+		ball.set_meta("last_eff", idx)
+
+
+# 模仿（鸚鵡）：重播這顆球上一隻觸發效果的動物——補一次牠的點數（×p），再用鸚鵡的位置與旋轉角重播牠的效果。
+# 還沒碰過別的動物就只有鸚鵡自己的基本分。不能模仿 echo。
+func _echo(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
+	var si := int(ball.get_meta("last_eff"))
+	if si < 0 or si >= board.parts.size() or not board.alive(board.parts[si]):
+		if host.has_method("on_echo"):
+			host.on_echo(ball, p, {})
+		return
+	var sp: Dictionary = board.parts[si]
+	var sd: Dictionary = DB.def(String(sp["id"]))
+	if ECHO_SKIP.has(String(sd["eff"])):
+		return
+	var k := float(d.get("p", 1.0))
+	var bonus := roundf(SC.part_pts(sp, sd) * k * float(p["boost"]) * score.combo_mul() * SC.HIT_SCALE) \
+		* BDB.gain_mul(String(ball.get_meta("btype")))
+	ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
+	if not ECHO_PTS_ONLY.has(String(sd["eff"])):
+		_part_effect(ball, p, sd, idx)
+	if host.has_method("on_echo"):
+		host.on_echo(ball, p, sd, bonus)
+
+
+# =====================================================================
+# 零件效果（同一隻動物對同一顆球只觸發一次），依資料的 eff 分派，不看動物 id。
+#   p＝提供位置／旋轉的盤面零件，d＝提供效果參數的資料
+# =====================================================================
+func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
+	var eff := String(d["eff"])
+	if eff == "mult":
+		score.ball_mult = minf(score.mult_cap, score.ball_mult * float(d.get("mult_step", 1.4)))
 		if host.has_method("on_ball_mult"):
 			host.on_ball_mult(ball, score.ball_mult)
-	elif String(d["eff"]) == "split":
+	elif eff == "split":
 		if randf() < float(d["p"]) and int(ball.get_meta("splits")) < 2:
 			# 物理回呼中不能直接新增節點，延後到下一幀
 			call_deferred("_split_late", ball)
-	elif String(d["eff"]) == "kick" or String(d["eff"]) == "swing" or String(d["eff"]) == "wheel":
+	elif eff == "kick" or eff == "swing" or eff == "wheel":
 		# 主動彈射／機械裝置：沿撞擊方向再給一股衝量，把球彈離原位
 		var dir: Vector2 = (ball.position - board.center_of(p))
 		if dir.length() < 4.0:
 			dir = Vector2(0.0, -1.0)
 		dir = dir.normalized()
-		if String(d["eff"]) == "swing":
+		if eff == "swing":
 			var tan := Vector2(-dir.y, dir.x)
 			ball.linear_velocity += tan * 260.0 + dir * 120.0
-		elif String(d["eff"]) == "wheel":
+		elif eff == "wheel":
 			var tan2 := Vector2(-dir.y, dir.x)
 			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
 			ball.linear_velocity += tan2 * 220.0 * sgn + dir * 90.0
 		else:
-			ball.linear_velocity += dir * float(d.get("kick", 400.0))
-	elif String(d["eff"]) == "portal":
+			ball.linear_velocity += dir * float(d.get("kick", 400.0)) * IMPULSE_SCALE
+	elif eff == "leap":
+		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
+		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
+		ball.linear_velocity = Vector2(side * 160.0 + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
+		if host.has_method("on_leap"):
+			host.on_leap(ball, board.center_of(p))
+	elif eff == "portal":
 		call_deferred("_portal_late", ball, idx)
-	elif String(d["eff"]) == "rotor":
+	elif eff == "rotor":
 		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
 		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
 		ball.linear_velocity += tangent * 210.0 * spin
+	elif eff == "thorn":
+		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus
+		ball.set_meta("thorns", maxi(int(ball.get_meta("thorns")), int(d.get("thorn_n", 3))))
+		ball.set_meta("thorn_bonus", maxf(float(ball.get_meta("thorn_bonus")), float(d.get("thorn_bonus", 30.0))))
+		if host.has_method("on_thorn"):
+			host.on_thorn(ball, int(ball.get_meta("thorns")))
+	elif eff == "charge":
+		# 衝撞：不管從哪邊撞來，一律朝動物面對的方向推出去（蝙蝠回聲定位：推向最近、還沒碰過的動物）
+		var cdir := charge_dir(ball, p, d, idx)
+		if cdir != Vector2.ZERO:
+			ball.linear_velocity = cdir * float(d.get("kick", 650.0)) * IMPULSE_SCALE * (1.0 + charge_mul)
+			if charge_combo > 0:
+				score.add_combo(charge_combo)
+			if host.has_method("on_charge"):
+				host.on_charge(ball, p, d, cdir)
+	elif eff == "guide":
+		# 導引：沿著動物的長軸滑到底（凍結＋手動擺位，跟軌道同一招），物理回呼裡不能凍結，延後一幀
+		if int(p.get("cw", 0)) > 0 and String(DB.def(String(p["id"]))["shape"]) == "rect":
+			call_deferred("_guide_late", ball, idx, d)
+	elif eff == "roar":
+		# 吼叫（獅子）：場上每一顆小豬都連擊 +roar（連擊是同一投共用，所以＝roar × 場上球數）
+		var n_live := maxi(1, alive_count())
+		score.add_combo(int(d.get("roar", 2)) * n_live)
+		if host.has_method("on_roar"):
+			host.on_roar(ball, p, int(d.get("roar", 2)) * n_live)
+	elif eff == "catch":
+		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
+		if int(ball.get_meta("catches")) < CATCH_MAX:
+			call_deferred("_catch_late", ball, idx, d)
+	# 叩叩叩（啄木鳥）：順便削附近最近的一根石頭（園方鐵樁）或可拆的園方設施 peck 點
+	if int(d.get("peck", 0)) > 0:
+		_peck(ball, p, d)
+
+
+func _peck(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
+	var ctr: Vector2 = board.raw_center_of(p)
+	var reach := float(d.get("peck_r", 2.5)) * float(G.GS) * G.CELL
+	var best := -1
+	var best_d := reach
+	for q in board.parts:
+		if not board.alive(q) or not bool(q.get("seed", false)) or not q.has("hp"):
+			continue
+		var dist: float = ctr.distance_to(board.raw_center_of(q))
+		if dist <= best_d:
+			best_d = dist
+			best = int(q["idx"])
+	if best < 0:
+		return
+	var sc: Vector2 = board.center_of(board.parts[best])
+	var target: Dictionary = board.parts[best]
+	var td: Dictionary = DB.def(String(target["id"]))
+	var hp: int = board.damage_peg(best, int(d["peck"]))
+	if bool(td.get("hazard", false)):
+		# v4.59：也會叩最近的可拆園方設施，拆掉一樣給拆除獎勵
+		_hazard_damaged(ball, sc, td, hp)
+	elif host.has_method("on_peg_hit"):
+		host.on_peg_hit(ball, sc, hp, hp <= 0)
+	if host.has_method("on_peck"):
+		host.on_peck(ctr, sc)
+
+
+# =====================================================================
+# 接住再丟（catch）：袋鼠、猴子、螃蟹……
+#   hold   停留秒數    throw  丟出速度    spread 方向隨機偏移（度）
+#   aim    facing（依旋轉角＋face_deg）｜up（往上）｜side（左右擇一）｜random（隨機，不往正下方丟）
+#          nearest（v4.64：丟向最近一隻 aim_region 區域的實體夥伴，含拋物線補償；沒有就往正下方丟）
+#   throw_combo 丟出時這顆球的連擊加成
+# 球被凍結、手動擺到動物身上（跟軌道導引同一招），時間到再解凍、給丟出速度。
+# =====================================================================
+func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")) or ball.has_meta("hold"):
+		return
+	if ball.has_meta("gpath") and (ball.get_meta("gpath") as Array).size() > 0:
+		return
+	if idx < 0 or idx >= board.parts.size():
+		return
+	var p: Dictionary = board.parts[idx]
+	if not board.alive(p):
+		return
+	var n := int(ball.get_meta("catches"))
+	if n >= CATCH_MAX:
+		return
+	ball.set_meta("catches", n + 1)
+	var dir := catch_dir(p, d)
+	var ctr: Vector2 = board.raw_center_of(p)
+	var spot: Vector2 = ctr + dir * (part_extent(p, dir) + float(ball.get_meta("br")) + 3.0)
+	ball.freeze = true
+	ball.linear_velocity = Vector2.ZERO
+	ball.angular_velocity = 0.0
+	ball.set_meta("hold", {
+		"t": 0.0, "dur": float(d.get("hold", 0.25)), "from": ball.position, "to": spot,
+		"vel": dir * float(d.get("throw", 650.0)) * IMPULSE_SCALE, "combo": int(d.get("throw_combo", 0)),
+		"pi": idx, "word": String(d.get("throw_word", "丟！")),
+	})
+	if host.has_method("on_catch"):
+		host.on_catch(ball, p, d)
+
+
+func _advance_hold(b: RigidBody2D, delta: float) -> void:
+	var h: Dictionary = b.get_meta("hold")
+	var t := float(h["t"]) + delta
+	h["t"] = t
+	b.position = (h["from"] as Vector2).lerp(h["to"], clampf(t / CATCH_SNAP, 0.0, 1.0))
+	if t < float(h["dur"]):
+		return
+	b.remove_meta("hold")
+	b.position = h["to"]
+	b.freeze = false
+	b.linear_velocity = h["vel"]
+	b.set_meta("idle", 0.0)
+	var cmb := int(h["combo"])
+	if cmb > 0:
+		score.add_combo(cmb)
+	if host.has_method("on_throw"):
+		host.on_throw(b, h)
+
+
+# =====================================================================
+# 衝撞（charge）：犀牛、大象；seek＝蝙蝠回聲定位
+#   kick 推出速度  face_deg 面向（0＝旋轉 0° 時朝上，順時針）  cone 正面觸發角度（0＝任何方向）
+# =====================================================================
+func face_vec(p: Dictionary, d: Dictionary) -> Vector2:
+	return Vector2(0.0, -1.0).rotated(deg_to_rad(float(int(p.get("rot", 0))) + float(d.get("face_deg", 0.0))))
+
+
+func charge_in_cone(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> bool:
+	var cone := float(d.get("cone", 0.0))
+	if cone <= 0.0 or bool(d.get("seek", false)):
+		return true
+	var rel: Vector2 = ball.position - board.raw_center_of(p)
+	if rel.length() < 1.0:
+		return true
+	return absf(rel.angle_to(face_vec(p, d))) <= deg_to_rad(cone * 0.5)
+
+
+func charge_dir(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> Vector2:
+	if not bool(d.get("seek", false)):
+		return face_vec(p, d)
+	# 回聲定位：最近一隻還沒被這顆球觸發過的實體動物（不含石頭、不含自己）；都碰過就找最近的任何一隻
+	var used: Dictionary = ball.get_meta("used")
+	var best := Vector2.ZERO
+	var best_d := INF
+	var any := Vector2.ZERO
+	var any_d := INF
+	for q in board.parts:
+		if not board.alive(q) or int(q["layer"]) != DB.L_MID or bool(q.get("seed", false)) or int(q["idx"]) == idx:
+			continue
+		var c: Vector2 = board.raw_center_of(q)
+		var dist: float = ball.position.distance_to(c)
+		if dist < 1.0:
+			continue
+		if dist < any_d:
+			any_d = dist
+			any = c
+		if not used.has(int(q["idx"])) and dist < best_d:
+			best_d = dist
+			best = c
+	var tgt := best if best_d < INF else any
+	if (best_d == INF and any_d == INF):
+		return Vector2.ZERO
+	return (tgt - ball.position).normalized()
+
+
+# =====================================================================
+# 導引（guide）：長頸鹿。小豬貼著長條身體的那一側，沿長軸滑到底，滑到底再拿 guide_pts 的分。
+# 方向：撞上時沿長軸的速度分量；分量太小就往下滑（橫擺時沿原本的水平方向）。
+# =====================================================================
+const GUIDE_MIN := 420.0
+const GUIDE_MAX := 900.0
+
+
+func _guide_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")) or ball.has_meta("hold"):
+		return
+	if ball.has_meta("gpath") and (ball.get_meta("gpath") as Array).size() > 0:
+		return
+	if idx < 0 or idx >= board.parts.size() or not board.alive(board.parts[idx]):
+		return
+	var p: Dictionary = board.parts[idx]
+	var pd: Dictionary = DB.def(String(p["id"]))
+	var g := guide_path(ball.position, ball.linear_velocity, p, pd, float(ball.get_meta("br")))
+	ball.freeze = true
+	ball.set_meta("gpath", [g["start"], g["end"]])
+	ball.set_meta("gi", 0)
+	ball.set_meta("gspeed", float(g["speed"]))
+	ball.set_meta("gvel", g["vel"])
+	ball.set_meta("gbonus", {"pts": float(d.get("guide_pts", 0.0)), "pi": idx})
+	ball.position = g["start"]
+	if host.has_method("on_guide"):
+		host.on_guide(ball, p, d)
+
+
+# 滑行路線（世界座標）：start／end 是球心位置（貼在桿子外側），vel 是滑到底時放出去的速度
+func guide_path(pos: Vector2, vel: Vector2, p: Dictionary, pd: Dictionary, br: float) -> Dictionary:
+	var ctr: Vector2 = board.raw_center_of(p)
+	var axis := Vector2.RIGHT.rotated(deg_to_rad(float(int(p.get("rot", 0)))))
+	var nrm := Vector2(-axis.y, axis.x)
+	var rel := pos - ctr
+	if rel.dot(nrm) < 0.0:
+		nrm = -nrm
+	var half := PG.bar_half(pd)
+	var off := PG.bar_radius(pd) + br + 2.0
+	var along := vel.dot(axis)
+	var sgn := signf(along)
+	if absf(along) < 80.0:
+		sgn = signf(axis.y) if absf(axis.y) > 0.1 else (signf(vel.x) if absf(vel.x) > 1.0 else 1.0)
+	if sgn == 0.0:
+		sgn = 1.0
+	var t := clampf(rel.dot(axis), -half, half)
+	var spd := clampf(vel.length(), GUIDE_MIN, GUIDE_MAX)
+	return {
+		"start": ctr + axis * t + nrm * off,
+		"end": ctr + axis * (half * sgn) + nrm * off,
+		"speed": spd,
+		"vel": axis * sgn * spd,
+	}
+
+
+# 被接住的球（給繪圖與測試用）
+func is_held(b) -> bool:
+	return is_instance_valid(b) and b.has_meta("hold")
+
+
+# 丟出方向（單位向量）
+func catch_dir(p: Dictionary, d: Dictionary) -> Vector2:
+	var base := Vector2(0.0, -1.0)
+	match String(d.get("aim", "up")):
+		"facing":
+			base = Vector2(0.0, -1.0).rotated(deg_to_rad(float(int(p.get("rot", 0))) + float(d.get("face_deg", 0.0))))
+		"side":
+			base = Vector2(1.0 if randf() < 0.5 else -1.0, -0.45).normalized()
+		"random":
+			# 隨機方向，但不往正下方 60° 範圍丟（直接丟進洞口太無聊）
+			base = base.rotated(randf_range(deg_to_rad(-150.0), deg_to_rad(150.0)))
+		"nearest":
+			base = _aim_nearest(p, d)
+	var spread := float(d.get("spread", 0.0))
+	if spread > 0.0:
+		base = base.rotated(deg_to_rad(randf_range(-spread, spread)))
+	return base.normalized()
+
+
+# 丟向最近的同區域夥伴（只算會碰撞的中層動物，不算鐵樁、園方設施、自己）。
+# 直線瞄準會因重力掉到目標下方，所以把瞄準點往上抬 ½·g·t²（t＝距離／丟出速度）。
+func _aim_nearest(p: Dictionary, d: Dictionary) -> Vector2:
+	var region := String(d.get("aim_region", d.get("region", "land")))
+	var ctr: Vector2 = board.raw_center_of(p)
+	var best := Vector2.ZERO
+	var best_d := INF
+	for q in board.parts:
+		if q == p or not board.alive(q) or bool(q.get("seed", false)) or int(q["layer"]) != DB.L_MID:
+			continue
+		var qd: Dictionary = DB.def(String(q["id"]))
+		if bool(qd.get("wild", false)) or String(qd.get("region", "")) != region:
+			continue
+		var qc: Vector2 = board.raw_center_of(q)
+		var dist := ctr.distance_to(qc)
+		if dist < best_d:
+			best_d = dist
+			best = qc
+	if best_d == INF:
+		return Vector2.DOWN
+	var spd := float(d.get("throw", 650.0)) * IMPULSE_SCALE
+	var t := best_d / maxf(1.0, spd)
+	var g := float(ProjectSettings.get_setting("physics/2d/default_gravity", 980.0)) * G.BALL_GRAVITY
+	var aim := best - Vector2(0.0, 0.5 * g * t * t)
+	return (aim - ctr).normalized()
+
+
+# 零件中心沿 dir 到本體邊緣的距離：圓形用半徑，其他形狀用佔格框
+func part_extent(p: Dictionary, dir: Vector2) -> float:
+	var d: Dictionary = DB.def(String(p["id"]))
+	var fw := int(p["cw"])
+	var fh := int(p["ch"])
+	if String(d["shape"]) in ["circle", "badge"]:
+		return PG.radius_of(d, fw, fh)
+	var hx := float(fw) * G.CELL * 0.5
+	var hy := float(fh) * G.CELL * 0.5
+	var tx := hx / absf(dir.x) if absf(dir.x) > 0.001 else INF
+	var ty := hy / absf(dir.y) if absf(dir.y) > 0.001 else INF
+	return minf(tx, ty)
+
+
+# 幸運珠：luck_p 機率觸發，依 luck_w 權重抽「加分／加連擊／倍率」其中之一
+func _lucky_roll(ball: RigidBody2D) -> void:
+	if randf() >= float(_bp(ball, "luck_p", 0.10)):
+		return
+	var w: Array = _bp(ball, "luck_w", [0.40, 0.35, 0.25])
+	var roll := randf()
+	if roll < float(w[0]):
+		var pts := float(_bp(ball, "luck_pts", 60.0))
+		ball.set_meta("raw", float(ball.get_meta("raw")) + pts)
+		if host.has_method("on_lucky"):
+			host.on_lucky(ball, "+%d 分" % int(pts), Color("#b9ff9e"))
+	elif roll < float(w[0]) + float(w[1]):
+		var c := int(_bp(ball, "luck_combo", 3))
+		score.add_combo(c)
+		if host.has_method("on_lucky"):
+			host.on_lucky(ball, "+%d 連擊" % c, Color("#ffd166"))
+	else:
+		var m := float(_bp(ball, "luck_mult", 1.05))
+		score.ball_mult = minf(score.mult_cap, score.ball_mult * m)
+		if host.has_method("on_lucky"):
+			host.on_lucky(ball, "倍率 ×%.2f" % m, Color("#8ee6c8"))
 
 
 # 傳送門：傳到另一顆傳送門；沒有配對就隨機換一個盤面位置
@@ -531,10 +1088,10 @@ func _split(src: RigidBody2D) -> void:
 		host.on_ball_split(src, child)
 
 
-# 複製洞：進洞後再掉一顆分身球
-func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary) -> void:
+# 複製洞：進洞後從盤面頂端再掉一顆分身球（和進洞的球同一球種）
+func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary, btype: String = BDB.BASIC) -> void:
 	var child := spawn(Vector2(pos.x, G.FY0 + 40.0),
-		Vector2(randf_range(-220.0, 220.0), 600.0), Color("#8ee6c8"), splits, used)
+		Vector2(randf_range(-220.0, 220.0), 600.0), Color("#8ee6c8"), splits, used, btype)
 	if child == null:
 		return
 	if host.has_method("on_ball_split"):
@@ -548,12 +1105,14 @@ func live_spider() -> RigidBody2D:
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
-		if String(b.get_meta("btype")) != BDB.SPIDER:
+		if String(b.get_meta("beff")) != "spider":
 			continue
 		if bool(b.get_meta("settled")) or bool(b.get_meta("web_used")):
 			continue
 		# 還在軌道導引階段（球是凍住的）不算，避免白白浪費一次射絲
 		if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
+			continue
+		if b.has_meta("hold"):
 			continue
 		return b
 	return null
@@ -569,7 +1128,8 @@ func web_pull(target: Vector2) -> bool:
 		dir = Vector2(0.0, 1.0)
 	dir = dir.normalized()
 	b.set_meta("web_used", true)
-	var spd: float = maxf(b.linear_velocity.length() * 0.9, 820.0)
+	var spd: float = maxf(b.linear_velocity.length() * float(_bp(b, "web_keep", 0.9)),
+		float(_bp(b, "web_speed", 820.0)))
 	b.linear_velocity = dir * spd
 	b.set_meta("path", (b.get_meta("path") as Array))
 	if host.has_method("on_web_shot"):
@@ -580,44 +1140,81 @@ func web_pull(target: Vector2) -> bool:
 # =====================================================================
 # 結算
 # =====================================================================
-func _settle(ball: RigidBody2D, _reason: String, zero_score := false) -> void:
+# 落地分的唯一公式：落地結算與飛行中的即時分數（extra=0、pmul=1）都用這個
+func ball_value(ball: RigidBody2D, extra: float = 0.0, pmul: float = 1.0) -> float:
+	var hits := int(ball.get_meta("hits"))
+	var raw := float(ball.get_meta("raw"))
+	var base := LAND_BASE * (1.0 + LAND_PER_HIT * float(hits))
+	var total: float = (raw + base + extra) * score.ball_mult * pmul
+	# 球種的落地倍率（金幣珠 ×2）
+	total *= BDB.settle_mul(String(ball.get_meta("btype")))
+	# 分裂出來的分身每層只算 45%，避免分裂流滾出離譜分數
+	total *= pow(SPLIT_DECAY + split_decay_add, float(int(ball.get_meta("splits"))))
+	return total
+
+
+func _settle(ball: RigidBody2D, reason: String) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
 	ball.set_meta("settled", true)
+	# v4.50：小豬一定要落進最底下的終點站格子才計分；出界、逾時、卡住都是 0 分
+	# v4.67 救生圈（抗爭道具）：每關 1 次，沒進站的小豬改算落在 ×save 的格子（host 決定給不給）
+	if reason != SETTLE_LANDED and host != null and host.has_method("relic_miss_save"):
+		var save := float(host.relic_miss_save(ball))
+		if save > 0.0:
+			var stotal: float = ball_value(ball, 0.0, save)
+			score.shot_total += stotal
+			balls.erase(ball)
+			if host.has_method("on_ball_path"):
+				host.on_ball_path(ball.get_meta("path"))
+			if host.has_method("on_ball_landed"):
+				host.on_ball_landed(Vector2(clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0), G.LAND_Y), stotal, {}, save)
+			ball.queue_free()
+			return
+	if reason != SETTLE_LANDED:
+		if host != null and host.get("debug") == true:
+			print("MISS reason=%s hits=%d raw=%.0f" % [reason, int(ball.get_meta("hits")), float(ball.get_meta("raw"))])
+		balls.erase(ball)
+		if host.has_method("on_ball_path"):
+			host.on_ball_path(ball.get_meta("path"))
+		if host.has_method("on_ball_missed"):
+			host.on_ball_missed(ball.position, reason)
+		ball.queue_free()
+		return
 	var x := clampf(ball.position.x, G.FX0 + 1.0, G.FX1 - 1.0)
+	# v4.59：落在被封條封住（而且沒被終點站動物蓋掉）的格子＝沒進站，0 分
+	if board.slot_sealed(x):
+		ball.set_meta("settled", false)
+		_settle(ball, SETTLE_SEALED)
+		return
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))
-	var base := 70.0 * (1.0 + 0.06 * float(hits))
 	var pocket: Dictionary = board.pocket_at(x)
 	var extra := 0.0
-	var pmul := 1.0
+	# v4.56：底部每格有自己的倍率（×0.25～×5）；被終點站動物蓋住的格子改用動物的效果
+	var pmul: float = board.slot_mul_at(x)
 	if not pocket.is_empty():
 		var pd: Dictionary = DB.def(String(pocket["id"]))
-		extra = float(pd["pts"])
-		pmul = float(pd.get("pocket_mult", 1.0))
-	var total: float = (raw + base + extra) * score.ball_mult * pmul * score.machine_mult
-	# 球種的落地倍率（金幣珠 ×2）
-	total *= BDB.settle_mul(String(ball.get_meta("btype")))
-	# 分裂出來的分身只算 55%，避免分裂流滾出離譜分數
-	total *= pow(0.45, float(int(ball.get_meta("splits"))))
+		# 福袋珠這類球種：進洞時洞口點數 ×pocket_pts_mul、洞口倍率 +pocket_mult_add
+		extra = float(pd["pts"]) * float(_bp(ball, "pocket_pts_mul", 1.0))
+		pmul = float(pd.get("pocket_mult", 1.0)) + float(_bp(ball, "pocket_mult_add", 0.0))
+	# 抗爭道具的落地加成（開幕彩帶等）：加在 extra，照樣乘倍率，仍只走 ball_value
+	if host != null and host.has_method("relic_land_bonus"):
+		extra += float(host.relic_land_bonus(ball))
+	if host != null and host.has_method("relic_land_mul"):
+		pmul *= float(host.relic_land_mul())
+	var total: float = ball_value(ball, extra, pmul)
 	var peff := ""
 	if not pocket.is_empty():
 		peff = String(DB.def(String(pocket["id"]))["eff"])
-	if zero_score:
-		# 卡住不動：整顆作廢——不計分、不算洞口、不觸發複製／連鎖，連擊也斷
-		total = 0.0
-		pocket = {}
-		pmul = 1.0
-		peff = ""
-		score.combo = 0
-	elif peff == "pocket_chain":
+	if peff == "pocket_chain":
 		score.add_combo(6)
 	if peff == "pocket_copy" and int(ball.get_meta("splits")) < 2 and balls.size() < MAX_BALLS:
 		call_deferred("_copy_from_pocket", board.center_of(pocket), int(ball.get_meta("splits")) + 1,
-			(ball.get_meta("used") as Dictionary).duplicate())
+			(ball.get_meta("used") as Dictionary).duplicate(), String(ball.get_meta("btype")))
 	if host != null and host.get("debug") == true:
-		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s zero=%s" %
-			[x, hits, raw, total, String(pocket.get("id", "none")), str(zero_score)])
+		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
+			[x, hits, raw, total, String(pocket.get("id", "none"))])
 	score.shot_total += total
 	balls.erase(ball)
 	if host.has_method("on_ball_path"):
@@ -660,6 +1257,9 @@ func _draw() -> void:
 	var tier := combo_tier()
 	var col := trail_color(tier)
 	var now := Time.get_ticks_msec() / 1000.0
+	_draw_held()
+	_draw_thorns()
+	_draw_stuck_cue(now)
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
@@ -685,18 +1285,76 @@ func _draw() -> void:
 				Color(col.r, col.g, col.b, 0.10 + 0.12 * pulse))
 			draw_arc(b.position, rr * (1.15 + 0.2 * pulse), 0.0, TAU, 20,
 				Color(col.r, col.g, col.b, 0.45 + 0.3 * pulse), 2.0)
-	# 卡住倒數：球外一圈紅色收縮環（推滿 2 次後開始 5 秒倒數，歸零就 0 分消失）
-	for sb in balls:
-		if not is_instance_valid(sb):
+
+
+# 帶刺的小豬：外圈剩幾根刺就畫幾根墨邊短三角（用完就收掉）
+func _draw_thorns() -> void:
+	for b in balls:
+		if not is_instance_valid(b) or int(b.get_meta("thorns", 0)) <= 0:
 			continue
-		var st := float(sb.get_meta("stuck"))
-		if st <= 0.0:
+		var n := int(b.get_meta("thorns"))
+		var rr := float(b.get_meta("br")) + 3.0
+		for k in n:
+			var a: float = -PI * 0.5 + TAU * float(k) / float(n) + b.rotation
+			var dv := Vector2(cos(a), sin(a))
+			var nv := Vector2(-dv.y, dv.x)
+			var base: Vector2 = b.position + dv * rr
+			var tri := PackedVector2Array([base + nv * 6.0, base + dv * 13.0, base - nv * 6.0])
+			draw_colored_polygon(tri, Color("#b08a64"))
+			var ol := tri.duplicate()
+			ol.append(tri[0])
+			draw_polyline(ol, Color("#17142b"), 2.0)
+
+
+# 卡球提示環（v4.68）：墨色粗圈切成 MAX_NUDGE 格，還能救的格子塗洋紅、用掉的留暗色；
+# 最後一次救援後環會閃，提醒「再卡住就 0 分」
+func stuck_cue_on(b) -> bool:
+	if not is_instance_valid(b) or not b.has_meta("nudge_t") or is_held(b):
+		return false
+	var n := int(b.get_meta("nudge"))
+	return n >= MAX_NUDGE or float(b.get_meta("life")) - float(b.get_meta("nudge_t")) < STUCK_CUE
+
+
+func _draw_stuck_cue(now: float) -> void:
+	for b in balls:
+		if not stuck_cue_on(b):
 			continue
-		var k := clampf(st / STOP_WAIT, 0.0, 1.0)
-		var rr2 := float(sb.get_meta("br"))
-		draw_arc(sb.position, rr2 + 9.0, 0.0, TAU, 30, Color(1.0, 0.25, 0.22, 0.25), 1.5)
-		draw_arc(sb.position, rr2 + 9.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - k), 30,
-			Color(1.0, 0.32, 0.26, 0.95), 3.0)
+		var n := int(b.get_meta("nudge"))
+		var left := MAX_NUDGE - n
+		var rr := float(b.get_meta("br")) + 8.0
+		var seg := TAU / float(MAX_NUDGE)
+		var gap := 0.22
+		var last := left <= 0
+		var blink := last and fmod(now, 0.5) < 0.25
+		draw_arc(b.position + Vector2(3, 3), rr, 0.0, TAU, 32, Color(0.09, 0.08, 0.17, 0.35), 7.0)
+		for k in MAX_NUDGE:
+			var a0 := -PI * 0.5 + seg * float(k) + gap * 0.5
+			var a1 := a0 + seg - gap
+			draw_arc(b.position, rr, a0, a1, 10, Color("#17142b"), 7.0)
+			var col := Color("#d81b70") if k < left else Color("#4a4560")
+			if last:
+				col = Color("#ff3b30") if blink else Color("#17142b")
+			draw_arc(b.position, rr, a0, a1, 10, col, 4.0)
+
+
+# 被接住的小豬：墨色粗圈＋黃色倒數弧（剩越少弧越短），看得出「被抓著、快要丟出去」
+func _draw_held() -> void:
+	for b in balls:
+		if not is_held(b):
+			continue
+		var h: Dictionary = b.get_meta("hold")
+		var rr := float(b.get_meta("br")) + 7.0
+		var left := 1.0 - clampf(float(h["t"]) / maxf(0.01, float(h["dur"])), 0.0, 1.0)
+		draw_arc(b.position, rr, 0.0, TAU, 28, Color("#17142b"), 6.0)
+		draw_arc(b.position, rr, -PI * 0.5, -PI * 0.5 + TAU * left, 28, Color("#ffd23f"), 3.5)
+		# 丟出方向的小箭頭
+		var v: Vector2 = h["vel"]
+		if v.length() > 1.0:
+			var dv := v.normalized()
+			var tip: Vector2 = b.position + dv * (rr + 14.0)
+			var nv := Vector2(-dv.y, dv.x)
+			draw_colored_polygon(PackedVector2Array([tip, tip - dv * 11.0 + nv * 7.0, tip - dv * 11.0 - nv * 7.0]),
+				Color("#17142b"))
 
 
 func _process(_delta: float) -> void:
@@ -723,73 +1381,20 @@ func _process(_delta: float) -> void:
 
 
 class BallVisual extends Node2D:
-	const C = preload("res://scripts/v4/comic.gd")
+	# 小豬彈珠（v4.42）：捲成一團的小豬，節點跟著球體旋轉，所以豬鼻會跟著滾
+	const PIG = preload("res://scripts/v4/pig_art.gd")
 	var radius := 10.0
 	var tint := Color("#f2f7ff")
 	var btype := "basic"
-	var spin := 0.0
+	var _last_rot := INF
 
-	func _process(delta: float) -> void:
-		if btype == "blade" or btype == "spider":
-			spin += delta * (14.0 if btype == "blade" else 3.0)
+	func _process(_delta: float) -> void:
+		# 影子固定落在螢幕右下：球一轉就重畫（反向旋轉影子位移）
+		var gr := global_rotation
+		if absf(gr - _last_rot) > 0.01:
+			_last_rot = gr
 			queue_redraw()
 
 	func _draw() -> void:
-		if btype == "oil":
-			draw_circle(Vector2.ZERO, radius + 8.0, Color(1.0, 0.82, 0.30, 0.16))
-		if btype == "fat":
-			draw_circle(Vector2.ZERO, radius + 5.0, Color(1.0, 0.55, 0.75, 0.18))
-		# 美式卡通彈珠：硬邊黑影＋粗黑輪廓＋金屬亮面（奶油色塊，不用漸層）
-		draw_circle(Vector2(6, 6), radius + 4.0, Color(0.05, 0.04, 0.07, 0.45))
-		draw_circle(Vector2.ZERO, radius + 4.0, C.INK)
-		draw_circle(Vector2.ZERO, radius, tint)
-		# 下緣硬陰影（暗一階的同色色塊）
-		draw_circle(Vector2(radius * 0.20, radius * 0.26), radius * 0.78, Color(tint.r * 0.62, tint.g * 0.62, tint.b * 0.68))
-		draw_circle(Vector2.ZERO, radius * 0.90, tint)
-		# 金屬高光：兩塊奶油白
-		draw_circle(Vector2(-radius * 0.32, -radius * 0.36), radius * 0.34, C.CREAM)
-		draw_circle(Vector2(-radius * 0.10, -radius * 0.55), radius * 0.10, Color(1, 1, 1, 1.0))
-		if btype == "blade":
-			# 刀輪：球外 3 片白色刃
-			for i in range(3):
-				var a := spin + float(i) * TAU / 3.0
-				var p0 := Vector2(cos(a), sin(a)) * (radius - 1.0)
-				var p1 := Vector2(cos(a + 0.55), sin(a + 0.55)) * (radius * 1.45)
-				draw_line(p0, p1, Color(0.85, 1.0, 1.0, 0.9), 3.0)
-		elif btype == "spider":
-			# 蛛網：四條細絲
-			for i in range(4):
-				var a2 := spin + float(i) * TAU / 4.0
-				draw_line(Vector2(cos(a2), sin(a2)) * radius, Vector2(cos(a2), sin(a2)) * (radius + 6.0),
-					Color(0.78, 0.63, 1.0, 0.55), 1.5)
-		elif btype == "fat":
-			# 肥珠：兩層同心暗環，看起來厚實
-			draw_arc(Vector2.ZERO, radius * 0.72, 0.0, TAU, 18, Color(0.75, 0.35, 0.5, 0.35), 3.0)
-		elif btype == "ember":
-			draw_circle(Vector2.ZERO, radius + 9.0, Color(1.0, 0.45, 0.16, 0.20))
-			draw_arc(Vector2.ZERO, radius + 4.0, 0.0, TAU, 20, Color(1.0, 0.6, 0.2, 0.7), 2.0)
-		elif btype == "hive":
-			# 蜂巢：六顆小六角
-			for i in range(6):
-				var a3 := float(i) * TAU / 6.0
-				draw_circle(Vector2(cos(a3), sin(a3)) * (radius * 0.5), radius * 0.2,
-					Color(0.95, 0.75, 0.35, 0.55))
-		elif btype == "rubber":
-			draw_arc(Vector2.ZERO, radius + 3.0, 0.0, TAU, 20, Color(0.5, 1.0, 0.65, 0.55), 2.0)
-			draw_arc(Vector2.ZERO, radius * 0.6, 0.0, TAU, 14, Color(1, 1, 1, 0.25), 2.0)
-		elif btype == "coin":
-			draw_arc(Vector2.ZERO, radius * 0.62, 0.0, TAU, 20, Color(0.55, 0.36, 0.05, 0.75), 2.6)
-			draw_circle(Vector2.ZERO, radius * 0.24, Color(1.0, 0.9, 0.45, 0.9))
-		elif btype == "fuse":
-			draw_arc(Vector2.ZERO, radius + 4.0, -0.6, 0.6, 12, Color(1.0, 0.35, 0.2, 0.8), 3.0)
-			draw_circle(Vector2(0, -radius - 5.0), 3.0, Color(1.0, 0.85, 0.4, 0.9))
-		elif btype == "mult":
-			for i in range(2):
-				var x := -4.0 + float(i) * 8.0
-				draw_line(Vector2(x - 4, 4), Vector2(x, -4), Color(1, 0.95, 0.5, 0.8), 2.0)
-				draw_line(Vector2(x, -4), Vector2(x + 4, 4), Color(1, 0.95, 0.5, 0.8), 2.0)
-		elif btype == "lucky":
-			for i in range(3):
-				var a4 := -1.2 + float(i) * 1.2
-				draw_circle(Vector2(cos(a4), sin(a4)) * (radius * 0.45), 2.6,
-					Color(0.75, 1.0, 0.6, 0.85))
+		var off := Vector2(6, 6).rotated(-global_rotation)
+		PIG.draw_pig(self, Vector2.ZERO, radius, btype, 0.0, true, off)

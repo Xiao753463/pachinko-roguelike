@@ -20,7 +20,7 @@ const LAND_H := 38.0
 const LAND_CELLS := 10
 
 const BALL_R := 25.0
-const BALL_GRAVITY := 0.82
+const BALL_GRAVITY := 1.10   # v4.57：0.82 → 1.10，小豬掉得更快、節奏更爽快
 
 # --- 發射軌道（右側，x 670..714，軌道加高、球從更高處進場） ---
 const RAIL_CH_X := 675.0
@@ -32,14 +32,18 @@ const ARC_DEG := 105.0
 const LAUNCH_Y := 896.0
 
 # 拉把：拉到底 120 px，力道在最小與最大之間線性對應（太輕會上不去，球會滾回拉把）
-const LAUNCH_MIN := 1000.0
-const LAUNCH_MAX := 2150.0
+const LAUNCH_MIN := 1150.0   # v4.57：配合重力加大，發射力道 ×1.15
+const LAUNCH_MAX := 2450.0
 const PULL_MAX := 120.0
 const KNOB_Y := 856.0
 
 # 右上角被圓弧佔用的格子（不能蓋零件）
 const ARC_BLOCK_COLS := 4
 const ARC_BLOCK_ROWS := 10
+
+# 空／陸／海三區的分界（設計列，乘 GS 後是實際列）：空 0..9、陸 10..27、海 28..37
+const REGION_SKY_END := 5
+const REGION_SEA_START := 14
 
 
 static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:

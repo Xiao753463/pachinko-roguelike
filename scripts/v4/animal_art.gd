@@ -1,0 +1,282 @@
+extends RefCounted
+
+# =====================================================================
+# AnimalArt：從零件資料的 look 字典畫出動物特徵（v4.39）
+#
+# 盤面上的零件形狀（圓釘、徽章、桿、轉子、多邊形、弧板、場、洞口）照舊由 game.gd 畫，
+# 這裡只負責「疊上去」的動物特徵，讓每種動物一眼認得出來：
+#   back()  ── 畫在本體「後面」：尖刺、鬃毛、尾屏、翅膀、耳朵、冠羽、鰭、鉗、捲尾
+#   front() ── 畫在本體「上面」：眼睛、嘴喙、角、鬍鬚、殼紋、鱗片
+#   flock() ── 場地型動物（雁群、魚群）的小剪影
+# 全部是平塗＋墨紫黑粗邊，不做漸層與柔光；座標以 ctr 為中心、r 為本體半徑等比縮放，
+# 所以同一份 look 在盤面、手牌圖示與圖鑑都能用。新增動物只要寫 look，不必改這支檔案以外的繪圖程式。
+#
+# look 欄位：
+#   eyes: "dot" | "big" | "sleepy"   beak: "short" | "long" | "hook"
+#   ears: "round" | "long" | "pointy" | "tuft"
+#   spikes: int  shell: "hex" | "band" | "spiral"  mane / horn / fan / fins / claws / whiskers / wings / scales: bool
+#   crest: Color  tail: "curl"  flock: int
+# =====================================================================
+
+const COMIC := preload("res://scripts/v4/comic.gd")
+
+const INK := Color("#17142b")
+const CREAM := Color("#f6f4fb")
+const BEAK := Color("#ffb13d")
+const HORN := Color("#efe6cf")
+
+
+# ---------- 本體後面 ----------
+static func back(ci: CanvasItem, look: Dictionary, ctr: Vector2, r: float, col: Color, t: float = 0.0) -> void:
+	if look.is_empty():
+		return
+	var dark := col.darkened(0.35)
+	# 尖刺：刺蝟／海膽，一圈墨邊三角
+	var n := int(look.get("spikes", 0))
+	if n > 0:
+		var tri := PackedVector2Array()
+		for i in n:
+			var a := -PI * 0.5 + TAU * float(i) / float(n)
+			var a0 := a - PI / float(n) * 0.75
+			var a1 := a + PI / float(n) * 0.75
+			tri = PackedVector2Array([ctr + Vector2(cos(a0), sin(a0)) * r * 0.82,
+				ctr + Vector2(cos(a), sin(a)) * r * 1.42, ctr + Vector2(cos(a1), sin(a1)) * r * 0.82])
+			COMIC.poly(ci, tri, dark, 2.0)
+	# 鬃毛：獅子，一圈鋸齒色塊
+	if bool(look.get("mane", false)):
+		var mane := COMIC.burst(ctr, r * 1.36, 14, 0.80)
+		COMIC.poly(ci, mane, Color("#e8892f"), 3.0)
+	# 尾屏：孔雀，上半圈扇形羽毛＋眼斑
+	if bool(look.get("fan", false)):
+		for i in 7:
+			var a := PI + PI * (float(i) + 0.5) / 7.0
+			var tip := ctr + Vector2(cos(a), sin(a)) * r * 1.55
+			var fp := PackedVector2Array([ctr + Vector2(cos(a - 0.20), sin(a - 0.20)) * r * 0.7,
+				tip, ctr + Vector2(cos(a + 0.20), sin(a + 0.20)) * r * 0.7])
+			COMIC.poly(ci, fp, Color("#2fa58a"), 2.0)
+			COMIC.disc(ci, ctr + Vector2(cos(a), sin(a)) * r * 1.30, r * 0.11, Color("#3a5fd8"), 1.5)
+	# 翅膀：左右兩片
+	if bool(look.get("wings", false)):
+		var flap := sin(t * 6.0) * 0.12
+		for sx in [-1.0, 1.0]:
+			var w := PackedVector2Array([ctr + Vector2(sx * r * 0.55, -r * 0.15),
+				ctr + Vector2(sx * r * 1.45, -r * (0.55 + flap)),
+				ctr + Vector2(sx * r * 1.30, r * 0.05), ctr + Vector2(sx * r * 0.60, r * 0.35)])
+			COMIC.poly(ci, w, dark, 2.5)
+	# 耳朵
+	match String(look.get("ears", "")):
+		"round":
+			for sx in [-1.0, 1.0]:
+				COMIC.disc(ci, ctr + Vector2(sx * r * 0.68, -r * 0.72), r * 0.32, col, 2.5)
+				ci.draw_circle(ctr + Vector2(sx * r * 0.68, -r * 0.72), r * 0.15, Color("#ffb4c8"))
+		"long":
+			for sx in [-1.0, 1.0]:
+				var e := PackedVector2Array([ctr + Vector2(sx * r * 0.42, -r * 0.55),
+					ctr + Vector2(sx * r * 0.62, -r * 1.65), ctr + Vector2(sx * r * 0.18, -r * 1.55),
+					ctr + Vector2(sx * r * 0.08, -r * 0.62)])
+				COMIC.poly(ci, e, col, 2.5)
+				ci.draw_line(ctr + Vector2(sx * r * 0.30, -r * 0.75), ctr + Vector2(sx * r * 0.40, -r * 1.40),
+					Color("#ffb4c8"), maxf(2.0, r * 0.10))
+		"pointy":
+			for sx in [-1.0, 1.0]:
+				var e2 := PackedVector2Array([ctr + Vector2(sx * r * 0.25, -r * 0.70),
+					ctr + Vector2(sx * r * 0.85, -r * 1.35), ctr + Vector2(sx * r * 0.82, -r * 0.40)])
+				COMIC.poly(ci, e2, dark, 2.5)
+		"tuft":
+			for sx in [-1.0, 1.0]:
+				var e3 := PackedVector2Array([ctr + Vector2(sx * r * 0.30, -r * 0.80),
+					ctr + Vector2(sx * r * 0.80, -r * 1.30), ctr + Vector2(sx * r * 0.85, -r * 0.55)])
+				COMIC.poly(ci, e3, dark, 2.5)
+	# 冠羽：頭頂三片羽毛
+	if look.has("crest"):
+		var cc: Color = look["crest"]
+		for i in 3:
+			var a := -PI * 0.5 + (float(i) - 1.0) * 0.32
+			var cp := PackedVector2Array([ctr + Vector2(cos(a - 0.14), sin(a - 0.14)) * r * 0.75,
+				ctr + Vector2(cos(a), sin(a)) * r * 1.45, ctr + Vector2(cos(a + 0.14), sin(a + 0.14)) * r * 0.75])
+			COMIC.poly(ci, cp, cc, 2.0)
+	# 鰭：背鰭＋左右胸鰭
+	if bool(look.get("fins", false)):
+		COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.35, -r * 0.80),
+			ctr + Vector2(r * 0.10, -r * 1.45), ctr + Vector2(r * 0.40, -r * 0.78)]), dark, 2.5)
+		for sx in [-1.0, 1.0]:
+			COMIC.poly(ci, PackedVector2Array([ctr + Vector2(sx * r * 0.80, r * 0.05),
+				ctr + Vector2(sx * r * 1.35, r * 0.45), ctr + Vector2(sx * r * 0.72, r * 0.50)]), dark, 2.0)
+	# 鉗：螃蟹／鼴鼠，左右兩隻大鉗
+	if bool(look.get("claws", false)):
+		for sx in [-1.0, 1.0]:
+			var cc2 := ctr + Vector2(sx * r * 1.10, -r * 0.35)
+			COMIC.disc(ci, cc2, r * 0.36, dark, 2.5)
+			ci.draw_line(cc2, cc2 + Vector2(sx * r * 0.30, -r * 0.30), INK, maxf(2.0, r * 0.10))
+	# 捲尾：猴子
+	if String(look.get("tail", "")) == "curl":
+		var tc := ctr + Vector2(r * 1.05, r * 0.55)
+		ci.draw_arc(tc, r * 0.38, -PI * 0.2, PI * 1.5, 14, INK, maxf(4.0, r * 0.22))
+		ci.draw_arc(tc, r * 0.38, -PI * 0.2, PI * 1.5, 14, dark, maxf(2.0, r * 0.12))
+
+
+# ---------- 本體上面 ----------
+static func front(ci: CanvasItem, look: Dictionary, ctr: Vector2, r: float, col: Color) -> void:
+	if look.is_empty():
+		return
+	# 殼紋（畫在眼睛下面）
+	match String(look.get("shell", "")):
+		"hex":
+			for i in 6:
+				var a := TAU * float(i) / 6.0
+				var q := ctr + Vector2(cos(a), sin(a)) * r * 0.48
+				ci.draw_line(q, ctr + Vector2(cos(a + TAU / 6.0), sin(a + TAU / 6.0)) * r * 0.48, INK, 2.0)
+				ci.draw_line(q, ctr + Vector2(cos(a), sin(a)) * r * 0.88, INK, 2.0)
+		"band":
+			for k in 3:
+				var y := (float(k) - 1.0) * r * 0.36
+				var hw := sqrt(maxf(0.0, r * r * 0.80 - y * y))
+				ci.draw_line(ctr + Vector2(-hw, y), ctr + Vector2(hw, y), INK, 2.5)
+		"spiral":
+			var pts := PackedVector2Array()
+			for k in 22:
+				var a := float(k) * 0.55
+				pts.append(ctr + Vector2(cos(a), sin(a)) * r * (0.12 + 0.032 * float(k)))
+			ci.draw_polyline(pts, INK, 2.5)
+	# 鱗片：蛇，小弧排列
+	if bool(look.get("scales", false)):
+		for k in 3:
+			ci.draw_arc(ctr + Vector2((float(k) - 1.0) * r * 0.45, r * 0.35), r * 0.20, 0.0, PI, 6, INK, 1.5)
+	# 角：犀牛
+	if bool(look.get("horn", false)):
+		COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.22, r * 0.05),
+			ctr + Vector2(0, -r * 0.85), ctr + Vector2(r * 0.22, r * 0.05)]), HORN, 2.5)
+	# 眼睛：左右兩顆，奶油眼白＋黑瞳（大眼＝貓頭鷹；瞇眼＝蝸牛／鼴鼠）
+	var es := String(look.get("eyes", ""))
+	if es != "":
+		var ey := -r * 0.18 if not look.has("beak") else -r * 0.28
+		var ex := r * 0.36
+		for sx in [-1.0, 1.0]:
+			var ep := ctr + Vector2(sx * ex, ey)
+			match es:
+				"big":
+					COMIC.disc(ci, ep, r * 0.32, Color("#ffd23f"), 2.5)
+					ci.draw_circle(ep, r * 0.16, INK)
+					ci.draw_circle(ep + Vector2(-r * 0.05, -r * 0.06), r * 0.05, CREAM)
+				"sleepy":
+					ci.draw_arc(ep, r * 0.16, 0.0, PI, 8, INK, maxf(2.0, r * 0.08))
+				_:
+					COMIC.disc(ci, ep, r * 0.20, CREAM, 2.0)
+					ci.draw_circle(ep + Vector2(0, r * 0.03), r * 0.10, INK)
+	# 嘴喙
+	match String(look.get("beak", "")):
+		"short":
+			COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.16, -r * 0.02),
+				ctr + Vector2(r * 0.16, -r * 0.02), ctr + Vector2(0, r * 0.26)]), BEAK, 2.0)
+		"long":
+			COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.12, -r * 0.08),
+				ctr + Vector2(r * 0.12, -r * 0.08), ctr + Vector2(0, r * 0.72)]), BEAK, 2.0)
+		"hook":
+			COMIC.poly(ci, PackedVector2Array([ctr + Vector2(-r * 0.20, -r * 0.08),
+				ctr + Vector2(r * 0.20, -r * 0.08), ctr + Vector2(r * 0.10, r * 0.30),
+				ctr + Vector2(-r * 0.04, r * 0.40)]), BEAK, 2.0)
+	# 鼻孔：河馬，大鼻頭上兩個黑點
+	if bool(look.get("nostrils", false)):
+		var nc := ctr + Vector2(0, r * 0.35)
+		COMIC.disc(ci, nc, r * 0.42, col.lightened(0.18), 2.0)
+		for sx in [-1.0, 1.0]:
+			ci.draw_circle(nc + Vector2(sx * r * 0.16, 0), r * 0.08, INK)
+	# 鬍鬚：倉鼠／兔子／鼴鼠
+	if bool(look.get("whiskers", false)):
+		var nz := ctr + Vector2(0, r * 0.12)
+		ci.draw_circle(nz, r * 0.09, Color("#ff7aa8"))
+		for sx in [-1.0, 1.0]:
+			for k in 2:
+				ci.draw_line(nz + Vector2(sx * r * 0.18, 0), nz + Vector2(sx * r * 0.62, (float(k) - 0.5) * r * 0.28),
+					INK, 1.5)
+
+
+# ---------- 面向記號（衝撞、朝面向丟的動物）：象鼻，或一個奶油色箭頭 ----------
+# dir 是面向（單位向量），reach 是從 ctr 到本體邊緣的距離
+static func facing(ci: CanvasItem, look: Dictionary, ctr: Vector2, dir: Vector2, reach: float, col: Color) -> void:
+	var nv := Vector2(-dir.y, dir.x)
+	if bool(look.get("trunk", false)):
+		# 象鼻：從臉往面向伸出去的粗管，末端微捲
+		var p0 := ctr + dir * reach * 0.05
+		var p1 := ctr + dir * reach * 0.62 + nv * reach * 0.06
+		var p2 := ctr + dir * reach * 0.92 - nv * reach * 0.04
+		var pts := PackedVector2Array([p0, p1, p2])
+		var w := maxf(10.0, reach * 0.30)
+		ci.draw_polyline(pts, INK, w + 6.0)
+		ci.draw_polyline(pts, col.lightened(0.12), w)
+		# 象鼻上的皺褶
+		for k in 3:
+			var q := p0.lerp(p2, 0.3 + 0.2 * float(k))
+			ci.draw_line(q - nv * w * 0.35, q + nv * w * 0.35, INK, 2.0)
+		ci.draw_arc(p2 + nv * w * 0.45, w * 0.45, 0.0, TAU, 10, INK, 3.0)
+		return
+	var tip := ctr + dir * (reach - 2.0)
+	var tri := PackedVector2Array([tip, tip - dir * 14.0 + nv * 9.0, tip - dir * 9.0, tip - dir * 14.0 - nv * 9.0])
+	COMIC.poly(ci, tri, CREAM, 2.5)
+
+
+# ---------- 群體剪影（雁群、魚群） ----------
+# kind：天空的鳥畫成 V 字小鳥，海裡的畫成小魚；dir 為行進方向
+static func flock(ci: CanvasItem, look: Dictionary, a: Vector2, b: Vector2, region: String, t: float, size: float) -> void:
+	var n := int(look.get("flock", 0))
+	if n <= 0:
+		return
+	var dir := (b - a).normalized()
+	var nrm := Vector2(-dir.y, dir.x)
+	for k in n:
+		var ph := fmod(t * 0.35 + float(k) / float(n), 1.0)
+		var q := a.lerp(b, ph) + nrm * sin(t * 3.0 + float(k)) * size * 0.25
+		if region == "sea":
+			var body := PackedVector2Array([q + dir * size, q + nrm * size * 0.45, q - dir * size * 0.6,
+				q - nrm * size * 0.45])
+			COMIC.poly(ci, body, Color("#c9d6e6"), 2.0)
+			COMIC.poly(ci, PackedVector2Array([q - dir * size * 0.5, q - dir * size * 1.1 + nrm * size * 0.5,
+				q - dir * size * 1.1 - nrm * size * 0.5]), Color("#c9d6e6"), 2.0)
+			ci.draw_circle(q + dir * size * 0.45, size * 0.12, INK)
+		else:
+			var flap := sin(t * 8.0 + float(k) * 1.7) * size * 0.25
+			var w0 := q - dir * size * 0.5 + nrm * size * 0.9 + nrm * flap
+			var w1 := q - dir * size * 0.5 - nrm * size * 0.9 - nrm * flap
+			ci.draw_polyline(PackedVector2Array([w0, q + dir * size * 0.4, w1]), INK, maxf(4.0, size * 0.42))
+			ci.draw_polyline(PackedVector2Array([w0, q + dir * size * 0.4, w1]), Color("#5a4a3a"), maxf(2.0, size * 0.22))
+			ci.draw_circle(q + dir * size * 0.55, size * 0.22, BEAK)
+
+
+# ---------- 洞口動物（蛤蜊、海星、電鰻、鯨魚）：畫在結算杯上 ----------
+static func pocket(ci: CanvasItem, d: Dictionary, r: Rect2, t: float) -> void:
+	var c := r.get_center() + Vector2(0, -r.size.y * 0.5 - 2.0)
+	var col: Color = d["color"]
+	match String(d.get("eff", "")):
+		"pocket_copy":
+			COMIC.poly(ci, COMIC.star(c, 15.0, 6.5, 5), Color("#ff9a5c"), 2.5)
+			ci.draw_circle(c + Vector2(-3, -2), 1.8, INK)
+			ci.draw_circle(c + Vector2(3, -2), 1.8, INK)
+		"pocket_chain":
+			# 電鰻：一條鋸齒閃電身體
+			var z := PackedVector2Array()
+			for k in 7:
+				z.append(c + Vector2(-r.size.x * 0.36 + r.size.x * 0.12 * float(k), (5.0 if k % 2 == 0 else -5.0)))
+			ci.draw_polyline(z, INK, 7.0)
+			ci.draw_polyline(z, Color("#ffe14d"), 3.5)
+			ci.draw_circle(z[z.size() - 1], 4.5, INK)
+			ci.draw_circle(z[z.size() - 1], 1.5, CREAM)
+		_:
+			if bool(d.get("look", {}).get("fins", false)):
+				# 鯨魚：杯子兩側尾鰭＋噴水
+				var tail := c + Vector2(r.size.x * 0.40, 2.0)
+				COMIC.poly(ci, PackedVector2Array([tail, tail + Vector2(12, -12), tail + Vector2(14, 4)]), col.darkened(0.3), 2.5)
+				var sp := 0.5 + 0.5 * sin(t * 4.0)
+				for k in 3:
+					var a := -PI * 0.5 + (float(k) - 1.0) * 0.45
+					ci.draw_line(c + Vector2(-r.size.x * 0.20, -2), c + Vector2(-r.size.x * 0.20, -2) +
+						Vector2(cos(a), sin(a)) * (10.0 + 4.0 * sp), Color("#bfe6ff"), 3.0)
+			else:
+				# 蛤蜊：上下兩片扇貝殼
+				var sh := PackedVector2Array()
+				for k in 9:
+					var a2 := PI + PI * float(k) / 8.0
+					sh.append(c + Vector2(cos(a2) * 15.0, sin(a2) * 11.0))
+				COMIC.poly(ci, sh, Color("#f2d7b5"), 2.5)
+				for k2 in 3:
+					var a3 := PI + PI * (float(k2) + 1.0) / 4.0
+					ci.draw_line(c, c + Vector2(cos(a3) * 13.0, sin(a3) * 9.0), INK, 1.5)

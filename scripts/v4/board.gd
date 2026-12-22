@@ -15,14 +15,15 @@ const PG = preload("res://scripts/v4/part_geom.gd")
 const ROTOR_OMEGA := 2.0
 
 var parts: Array = []
+# v4.57：動物本體的反彈係數全域放大（小豬撞動物彈得更高）；牆壁與底盤不變
+const BOUNCE_BOOST := 1.2
+# 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
+var slot_muls: Array = []
+# 被園方封條封住的終點站格子（v4.59，只在魔王關；slot 索引 → true）
+var slot_seals: Dictionary = {}
 var occ: Array = [{}, {}, {}]
 var bodies: Dictionary = {}
 var rotors: Array = []
-# 路障（可破壞）：佔中層格線，刀珠一次削 3 點、一般球削 1 點，爆掉就消失
-var obstacles: Array = []
-var ob_bodies: Dictionary = {}
-var ob_cells: Dictionary = {}
-const OB_HP := 10
 # 起始圓釘的耐久：一般球 -1、刀珠 -2，破掉就消失（舊的木箱路障已合併進來）
 const PEG_HP := 4
 
@@ -39,103 +40,7 @@ func reset() -> void:
 	rotors.clear()
 	parts.clear()
 	occ = [{}, {}, {}]
-	clear_obstacles()
-
-
-# =====================================================================
-# 路障：每關隨機撒幾塊耐久 10 的木箱，佔中層格線（零件不能蓋在上面）
-# 一般球撞一次 -1、刀珠 -3，爆掉就消失並給分（見 ball_mgr / game）
-# =====================================================================
-func clear_obstacles() -> void:
-	for b in ob_bodies.values():
-		if is_instance_valid(b):
-			b.queue_free()
-	ob_bodies.clear()
-	ob_cells.clear()
-	obstacles.clear()
-
-
-func seed_obstacles(count: int, rng_seed: int = -1) -> void:
-	clear_obstacles()
-	var rng := RandomNumberGenerator.new()
-	if rng_seed >= 0:
-		rng.seed = rng_seed
-	var want := maxi(0, count)
-	var tries := 0
-	while obstacles.size() < want and tries < want * 40:
-		tries += 1
-		var cx := rng.randi_range(0, G.COLS - 1)
-		var cy := rng.randi_range(2, G.ROWS - 6)
-		if blocked_cell(cx, cy):
-			continue
-		var key := Vector2i(cx, cy)
-		if ob_cells.has(key):
-			continue
-		if occ[DB.L_MID].has(key):
-			continue
-		# 不要貼在一起，留出球路
-		var crowded := false
-		for dx in [-1, 0, 1]:
-			for dy in [-1, 0, 1]:
-				if ob_cells.has(Vector2i(cx + dx, cy + dy)):
-					crowded = true
-		if crowded:
-			continue
-		var idx := obstacles.size()
-		var ob := {"idx": idx, "cx": cx, "cy": cy, "hp": OB_HP, "hp_max": OB_HP, "alive": true}
-		obstacles.append(ob)
-		ob_cells[key] = idx
-		_spawn_ob_body(idx)
-
-
-func _spawn_ob_body(idx: int) -> void:
-	var ob: Dictionary = obstacles[idx]
-	var ctr := Vector2(G.FX0 + (float(int(ob["cx"])) + 0.5) * G.CELL,
-		G.FY0 + (float(int(ob["cy"])) + 0.5) * G.CELL)
-	var sb := StaticBody2D.new()
-	sb.position = ctr
-	var mat := PhysicsMaterial.new()
-	mat.bounce = 0.30
-	mat.friction = 0.10
-	sb.physics_material_override = mat
-	var cs := CollisionShape2D.new()
-	var box := RectangleShape2D.new()
-	box.size = Vector2(G.CELL * 0.86, G.CELL * 0.86)
-	cs.shape = box
-	sb.add_child(cs)
-	sb.collision_layer = 2
-	sb.collision_mask = 0
-	sb.set_meta("oi", idx)
-	add_child(sb)
-	ob_bodies[idx] = sb
-
-
-# 回傳剩餘耐久（0 表示這一擊把路障打爆了）
-func damage_obstacle(idx: int, amount: int) -> int:
-	if idx < 0 or idx >= obstacles.size():
-		return 0
-	var ob: Dictionary = obstacles[idx]
-	if not bool(ob["alive"]):
-		return 0
-	ob["hp"] = maxi(0, int(ob["hp"]) - maxi(1, amount))
-	if int(ob["hp"]) <= 0:
-		ob["alive"] = false
-		ob_cells.erase(Vector2i(int(ob["cx"]), int(ob["cy"])))
-		if ob_bodies.has(idx):
-			var b = ob_bodies[idx]
-			if is_instance_valid(b):
-				b.queue_free()
-			ob_bodies.erase(idx)
-		return 0
-	return int(ob["hp"])
-
-
-func center_of_ob(idx: int) -> Vector2:
-	if idx < 0 or idx >= obstacles.size():
-		return Vector2.ZERO
-	var ob: Dictionary = obstacles[idx]
-	return Vector2(G.FX0 + (float(int(ob["cx"])) + 0.5) * G.CELL,
-		G.FY0 + (float(int(ob["cy"])) + 0.5) * G.CELL)
+	slot_seals.clear()
 
 
 func alive(p: Dictionary) -> bool:
@@ -168,11 +73,30 @@ func cells_free(layer: int, cx: int, cy: int, w: int, h: int, ignore: int = -1) 
 			if blocked_cell(x, y):
 				return false
 			var key := Vector2i(x, y)
-			if layer == DB.L_MID and ob_cells.has(key):
-				return false
 			if grid.has(key) and int(grid[key]) != ignore:
 				return false
 	return true
+
+
+# 這隻動物能不能放在 (cx, cy)：同一本體 layer 的格子要空，佔格的列也要完全落在牠的區域（空／陸／海）裡。
+# v4.54：實體（L_MID）動物不能蓋在園方鐵樁上（鐵樁不能被取代）；光環與穿過型不碰撞，仍可疊在鐵樁上下。
+func can_place(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1) -> bool:
+	if not DB.region_fits(id, cy, h):
+		return false
+	if DB.layer_of(id) == DB.L_MID and seed_in(cx, cy, w, h):
+		return false
+	return cells_free(DB.layer_of(id), cx, cy, w, h, ignore)
+
+
+# 這塊格子範圍裡有沒有還沒被撞碎的園方實體物件（鐵樁、v4.59 起也包含電擊柵欄、吸震墊、監視器機身）。
+# 只看實體層：穿過型設施（黏鼠板、逆風扇）只擋同一層，由佔格 cells_free 處理。
+func seed_in(cx: int, cy: int, w: int, h: int) -> bool:
+	var area := G.cell_rect(cx, cy, w, h)
+	for p in parts:
+		if alive(p) and bool(p.get("seed", false)) and int(p["layer"]) == DB.L_MID \
+				and _overlap(raw_rect_of(p), area):
+			return true
+	return false
 
 
 func rect_of(p: Dictionary) -> Rect2:
@@ -201,7 +125,8 @@ func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
 	var p := {
 		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
 		"cw": fp.x, "ch": fp.y, "rot": rot, "card": card, "seed": false,
-		"boost": 1.0, "spin": 1.0 if (cx + cy) % 2 == 0 else -1.0,
+		# 旋轉方向＝資料 spin × 位置奇偶（相鄰的機械零件互相反轉）
+		"boost": 1.0, "spin": float(d.get("spin", 1.0)) * (1.0 if (cx + cy) % 2 == 0 else -1.0),
 	}
 	parts.append(p)
 	if int(d["layer"]) == DB.L_MID:
@@ -214,7 +139,7 @@ func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
 
 
 func place_seed(id: String, cx: int, cy: int) -> int:
-	# 起始釘子：不佔格線，玩家把零件蓋上去就會把它取代掉。
+	# 起始釘子（園方鐵樁）：不佔格線，但 v4.54 起實體動物不能蓋上去（見 can_place），只能撞碎它。
 	# 它是「可破壞的釘子」，一般球削 1 點、刀珠削 2 點，耐久歸零就碎掉。
 	var d: Dictionary = DB.def(id)
 	var idx := parts.size()
@@ -227,6 +152,42 @@ func place_seed(id: String, cx: int, cy: int) -> int:
 	parts.append(p)
 	_spawn_body(idx)
 	return idx
+
+
+# 園方設施（v4.59）：跟一般零件一樣佔同一層的格子（夥伴不能蓋），但標成 seed＋hazard：
+# 玩家拔不動、轉不動、收不回，換關不回牌庫，群居不算牠。有 hp 的設施可以被撞壞（走 damage_peg）。
+func place_hazard(id: String, cx: int, cy: int, rot: int) -> int:
+	var d: Dictionary = DB.def(id)
+	var fp := foot(id, rot)
+	var idx := parts.size()
+	var p := {
+		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
+		"cw": fp.x, "ch": fp.y, "rot": rot, "card": -1, "seed": true, "hazard": true,
+		"boost": 1.0, "spin": 1.0, "hit_t": 0,
+	}
+	if d.has("hp"):
+		p["hp"] = int(d["hp"])
+		p["hp_max"] = int(d["hp"])
+	parts.append(p)
+	_occupy(idx, p)
+	if int(d["layer"]) == DB.L_MID:
+		_spawn_body(idx)
+	recalc_boost()
+	return idx
+
+
+# 光環型設施（監視器）：資料有 aura_r 的活著零件；機身被撞壞，光環跟著消失
+func auras() -> Array:
+	var out: Array = []
+	for p in parts:
+		if alive(p) and float(DB.def(String(p["id"])).get("aura_r", 0.0)) > 0.0:
+			out.append(p)
+	return out
+
+
+# 光環半徑（像素）：aura_r 是設計格
+static func aura_px(d: Dictionary) -> float:
+	return float(d.get("aura_r", 0.0)) * float(G.GS) * G.CELL
 
 
 # 回傳剩餘耐久（0 表示釘子被打碎了）
@@ -247,7 +208,8 @@ func damage_peg(idx: int, amount: int) -> int:
 func _clear_seeds_at(cx: int, cy: int, w: int, h: int) -> void:
 	var area := G.cell_rect(cx, cy, w, h)
 	for p in parts:
-		if not alive(p) or not bool(p.get("seed", false)):
+		# 只清鐵樁；園方設施佔格，can_place 會先擋下，這裡不能把它清掉
+		if not alive(p) or not bool(p.get("seed", false)) or bool(p.get("hazard", false)):
 			continue
 		if _overlap(raw_rect_of(p), area):
 			remove_idx(int(p["idx"]))
@@ -273,7 +235,7 @@ func move_to(idx: int, cx: int, cy: int, rot: int) -> bool:
 		return false
 	var layer := int(p["layer"])
 	var fp := foot(String(p["id"]), rot)
-	if not cells_free(layer, cx, cy, fp.x, fp.y, idx):
+	if not can_place(String(p["id"]), cx, cy, fp.x, fp.y, idx):
 		return false
 	_release(idx, p)
 	_free_body(idx)
@@ -346,23 +308,21 @@ func _spawn_body(idx: int) -> void:
 		rb.position = ctr
 		rb.sync_to_physics = true
 		var mat := PhysicsMaterial.new()
-		mat.bounce = float(d["bounce"])
+		mat.bounce = float(d["bounce"]) * BOUNCE_BOOST
 		mat.friction = 0.06
 		rb.physics_material_override = mat
 		rb.collision_layer = 2
 		rb.collision_mask = 0
+		# 葉片長度用資料尺寸的長邊（不隨旋轉後的佔格框變長），
+		# 膠囊預設沿 Y 軸，一律轉 90 度改沿本體 X 軸，跟 _draw_rotor_part 畫的葉片同方向
 		var blades := int(d.get("blades", 1))
+		var long_cells := maxi(int(d["w"]), int(d["h"]))
 		for k in blades:
 			var csr := CollisionShape2D.new()
 			var capr := CapsuleShape2D.new()
 			capr.radius = minf(float(d.get("bar_r", 9.0)), 19.5)
-			if fw >= fh:
-				capr.height = maxf(2.0 * capr.radius + 4.0, float(fw - 1) * G.CELL + G.CELL * 0.72)
-			else:
-				capr.height = maxf(2.0 * capr.radius + 4.0, float(fh - 1) * G.CELL + G.CELL * 0.72)
-				csr.rotation = PI * 0.5
-			if blades > 1:
-				csr.rotation = csr.rotation + PI * float(k) / float(blades)
+			capr.height = maxf(2.0 * capr.radius + 4.0, float(long_cells - 1) * G.CELL + G.CELL * 0.72)
+			csr.rotation = PI * 0.5 + PI * float(k) / float(blades)
 			csr.shape = capr
 			rb.add_child(csr)
 		rb.set_meta("pi", idx)
@@ -374,12 +334,12 @@ func _spawn_body(idx: int) -> void:
 	var sb := StaticBody2D.new()
 	sb.position = ctr
 	var mat2 := PhysicsMaterial.new()
-	mat2.bounce = float(d["bounce"])
+	mat2.bounce = float(d["bounce"]) * BOUNCE_BOOST
 	mat2.friction = 0.04
 	sb.physics_material_override = mat2
 	if shape == "arc":
 		# 弧形板：切成 4 段近似凸的弧形碰撞體，凹面才不會被當成凸包
-		for seg in PG.arc_slices(d, fw, fh, rot, 4):
+		for seg in PG.arc_slices(d, rot, 4):
 			var pts := seg as PackedVector2Array
 			if pts.size() < 3:
 				continue  # 退化切片（凸包至少 3 點）
@@ -400,21 +360,6 @@ func _spawn_body(idx: int) -> void:
 	add_child(sb)
 	bodies[idx] = sb
 
-
-
-# 桿狀零件的碰撞長度（幾乎吃滿佔用的格子）與方向
-func _bar_len(p: Dictionary, radius: float) -> float:
-	var long := float(maxi(int(p["cw"]), int(p["ch"])) - 1) * G.CELL + G.CELL * 0.72
-	return maxf(2.0 * radius + 4.0, long)
-
-
-func _bar_rot(p: Dictionary) -> float:
-	return 0.0 if int(p["ch"]) >= int(p["cw"]) else PI * 0.5
-
-
-# 三角形零件的碰撞多邊形（由 PartGeom 統一產生，形狀只在 part_db 描述）
-func _tri_points(p: Dictionary, d: Dictionary) -> PackedVector2Array:
-	return PG.poly_points(d, Vector2.ZERO, int(p["rot"]))
 
 
 func _physics_process(delta: float) -> void:
@@ -442,6 +387,7 @@ func _physics_process(delta: float) -> void:
 func recalc_boost() -> void:
 	for p in parts:
 		p["boost"] = 1.0
+	_recalc_flock()
 	for t in parts:
 		if not alive(t) or int(t["layer"]) != DB.L_TOP:
 			continue
@@ -453,6 +399,47 @@ func recalc_boost() -> void:
 				continue
 			if _overlap(raw_rect_of(p), raw_rect_of(t)):
 				p["boost"] = float(p["boost"]) * float(td["p"])
+
+
+# 群居（flock）：盤面上同一種動物越多，每隻的點數越高。
+# 放置／移除／移動時（recalc_boost）算一次快取在 flock_add，碰撞時不必重新掃描。
+const FLOCK_MAX := 8   # 最多算 8 隻
+var region_cache: Dictionary = {}   # v4.67：區域 → 機台上夥伴數（不含鐵樁、園方設施），_recalc_flock 更新
+
+
+func region_counts() -> Dictionary:
+	return region_cache
+
+
+func _recalc_flock() -> void:
+	var count: Dictionary = {}
+	var region_n: Dictionary = {}
+	region_cache = region_n
+	for p in parts:
+		if not alive(p) or bool(p.get("seed", false)):
+			continue
+		var id := String(p["id"])
+		count[id] = int(count.get(id, 0)) + 1
+		var rd: Dictionary = DB.def(id)
+		if not bool(rd.get("wild", false)):
+			var rg := String(rd.get("region", ""))
+			region_n[rg] = int(region_n.get(rg, 0)) + 1
+	for p in parts:
+		if not alive(p):
+			continue
+		var d: Dictionary = DB.def(String(p["id"]))
+		# v4.63 地盤（herd_*）：盤面上同區域的夥伴（含自己）達 herd_min 隻，接力改成 herd_combo，差額快取在 combo_add
+		if d.has("herd_min"):
+			var hn := int(region_n.get(String(d.get("herd_region", d.get("region", ""))), 0))
+			if hn >= int(d["herd_min"]):
+				p["combo_add"] = int(d.get("herd_combo", d["combo"])) - int(d["combo"])
+			else:
+				p.erase("combo_add")
+		if String(d["eff"]) != "flock":
+			p.erase("flock_add")
+			continue
+		var n := mini(FLOCK_MAX, int(count.get(String(p["id"]), 1)))
+		p["flock_add"] = float(d.get("flock_step", 2.0)) * float(n - 1)
 
 
 func _overlap(a: Rect2, b: Rect2) -> bool:
@@ -475,6 +462,27 @@ func fields() -> Array:
 
 
 # 洞口：只有「下層的 zone」才是洞口，效果帶（field）不算
+# 底部終點站第幾格（0..LAND_CELLS-1）
+func slot_index(x: float) -> int:
+	var w := (G.FX1 - G.FX0) / float(G.LAND_CELLS)
+	return clampi(int(floor((x - G.FX0) / w)), 0, G.LAND_CELLS - 1)
+
+
+# 這個 x 落點的終點站基本倍率（沒被終點站動物蓋住時用）；被封條封住的格子是 0
+func slot_mul_at(x: float) -> float:
+	var i := slot_index(x)
+	if slot_seals.has(i):
+		return 0.0
+	if i < slot_muls.size():
+		return float(slot_muls[i])
+	return 1.0
+
+
+# 這個落點是不是被封條封住、而且沒有終點站動物蓋掉封條（v4.59）
+func slot_sealed(x: float) -> bool:
+	return slot_seals.has(slot_index(x)) and pocket_at(x).is_empty()
+
+
 func pocket_at(x: float) -> Dictionary:
 	for p in parts:
 		if not alive(p) or int(p["layer"]) != DB.L_BOTTOM:

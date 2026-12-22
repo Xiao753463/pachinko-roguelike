@@ -1,20 +1,29 @@
 extends RefCounted
 
 # =====================================================================
-# 零件資料庫（資料驅動，新增零件只要在這裡加一筆）
+# 零件（動物）資料庫（資料驅動，新增動物只要在這裡加一筆）
 #
-# 分層：
-#   上層（L_TOP   ）＝輔助圖層：不碰撞，磁力／聚光燈強化中層
-#   中層（L_MID   ）＝碰撞圖層：唯一會跟彈珠實體碰撞的圖層
-#   下層（L_BOTTOM）＝經過圖層：彈珠穿過時給加速／倍率／結算洞口
+# 區域 region：盤面依列分成 空 sky／陸 land／海 sea（分界見 geom.gd 的 REGION_*），
+#   動物的佔格必須完全落在自己的區域裡；any＝場地石頭，哪裡都行。
 #
-# 通用零件系統：每一筆零件都只描述
-#   shape  形狀       circle 圓釘｜rect 長條｜poly 多邊形（三角板…）｜arc 弧形板
-#                     badge 大靶｜field 場｜zone 洞口帶｜rotor 機械旋轉體
-#   w,h    尺寸（格）   r 半徑｜bar_r 桿厚｜poly 輪廓點｜arc 圓弧參數
-#   rot    可旋轉角度   bounce 碰撞效果（反彈）
-#   eff    行為        得分／連擊／倍率／分裂／傳送／加速／倍率帶／洞口…
-# 形狀→碰撞體與外框都交給 PartGeom 算，所以加一筆資料就能多一種零件。
+# 本體 layer（跟區域無關，同一格可以疊不同 layer）：
+#   L_TOP   ＝光環：不碰撞，磁力／聚光燈強化與它重疊的實體
+#   L_MID   ＝實體：唯一會跟彈珠碰撞的本體
+#   L_BOTTOM＝穿過：彈珠穿過時給加速／倍率，或是結算洞口
+#
+# 每一筆動物描述：
+#   shape  形狀（＝碰撞剪影） circle｜rect｜poly｜arc｜badge｜field｜zone｜rotor
+#   w,h    尺寸（設計格）    r 半徑｜bar_r 桿厚｜poly 輪廓點｜arc 圓弧參數
+#   eff    行為             score｜kick｜rotor｜swing｜wheel｜mult｜split｜portal｜leap
+#                           magnet｜focus｜accel｜decel｜boost｜pocket｜pocket_copy｜pocket_chain
+#                           （v4.45～）catch 接住再丟｜echo 模仿｜flock 群居｜thorn 帶刺｜grow 成長｜
+#                           charge 衝撞｜guide 導引｜slide 滑行｜roar 吼叫；各動詞的參數見 ball_mgr.gd
+#   lore   故事（圖鑑顯示的加入理由，照 STORY.md 第 6 節）
+#   look   外觀特徵         眼睛、嘴喙、耳朵、刺、殼…（由 animal_art.gd 繪製）
+#   wild   場地物件         不是卡片：不進商店、圖鑑、牌庫
+#   dp     派遣點耗費（v4.53）擺上機台要花的派遣點；沒填就依稀有度：common 1／rare 2／epic、legend 3。
+#          注意 cost 是補給站價格，兩個欄位不要混用
+# 形狀→碰撞體與外框都交給 PartGeom 算，外觀交給 AnimalArt，所以加一筆資料就能多一種動物。
 # =====================================================================
 
 const L_BOTTOM := 0
@@ -22,9 +31,17 @@ const L_MID := 1
 const L_TOP := 2
 const G = preload("res://scripts/v4/geom.gd")
 
-const LAYER_NAME := ["下層・經過", "中層・碰撞", "上層・輔助"]
-const LAYER_SHORT := ["下", "中", "上"]
-const LAYER_COLOR := [Color("#4fd6c0"), Color("#dbe7f5"), Color("#c3a0ff")]
+# 本體種類的名稱（懸浮說明用）
+const LAYER_NAME := ["穿過", "實體", "光環"]
+
+# 空／陸／海三區：名稱、簡稱、顏色（平塗用）
+const REGIONS := {
+	"sky": {"name": "天空", "short": "空", "color": Color("#9fd4ff")},
+	"land": {"name": "陸地", "short": "陸", "color": Color("#9fd67a")},
+	"sea": {"name": "海洋", "short": "海", "color": Color("#4f9fe0")},
+	"any": {"name": "場地", "short": "地", "color": Color("#a9b8cd")},
+}
+const REGION_ORDER := ["sky", "land", "sea"]
 
 # 分類（給懸浮說明用）
 const CAT_FIXED := "固定碰撞件"
@@ -32,249 +49,461 @@ const CAT_BUMPER := "主動彈射件"
 const CAT_MACHINE := "機械裝置"
 const CAT_SCORE := "得分裝置"
 const CAT_SPECIAL := "特殊裝置"
+const CAT_AUX := "輔助裝置"
 const CAT_POCKET := "洞口裝置"
 const CAT_FIELD := "經過效果"
+const CAT_RELAY := "接力動物"
+const CAT_HAZARD := "園方設施"
 
 const PARTS := {
-	# ---------------- 中層：固定碰撞件 ----------------
-	"peg": {
-		"name": "圓釘", "tag": "釘", "cat": "固定碰撞件", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
-		"rarity": "common", "cost": 40,
-		"color": Color("#cfe0f2"),
-		"desc": "最便宜的固定碰撞件。撞一次 +5 分、連擊 +1，鋪得越密撞得越多。",
+	# ================= 空：鳥類與飛行動物（第 0..9 列） =================
+	"sparrow": {
+		"name": "麻雀", "tag": "雀", "cat": CAT_FIXED, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 19.0, "bounce": 0.72, "pts": 4, "combo": 1, "eff": "flock", "p": 1.0, "flock_step": 2.0,
+		"rarity": "common", "cost": 40, "dp": 1,
+		"color": Color("#c99a6b"),
+		"look": {"eyes": "dot", "beak": "short", "wings": true},
+		"desc": "吱吱喳喳成群結隊的麻雀（群居）：撞一次 +4 聲勢、接力 +1，盤面上每多一隻麻雀，每隻再 +2 聲勢（最多算 8 隻）。",
+		"lore": "「我們最便宜，所以被釘最多根。」",
 	},
-	"peg_big": {
-		"name": "大圓釘", "tag": "大", "cat": "固定碰撞件", "layer": 1, "w": 1, "h": 1, "shape": "circle",
-		"r": 27.0, "bounce": 0.85, "pts": 11, "combo": 1, "eff": "score", "p": 1.0,
-		"rarity": "common", "cost": 60,
-		"color": Color("#b9cde3"),
-		"desc": "又粗又彈。+11 分，反彈強，球路容易被彈歪。",
+	"parrot": {
+		"name": "鸚鵡", "tag": "鸚", "cat": CAT_SCORE, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 1, "eff": "echo", "p": 1.0,
+		"rarity": "rare", "cost": 150, "dp": 2,
+		"color": Color("#4fd17a"),
+		"look": {"eyes": "dot", "beak": "hook", "crest": Color("#ff5a5a")},
+		"desc": "大嘴巴愛模仿的鸚鵡：重播小豬上一隻碰到的動物的效果（再拿一次牠的聲勢，彈射、接住、倍率都照學，方向看鸚鵡自己）。+5 聲勢、接力 +1。",
+		"lore": "被逼著每天學園長說「歡迎光臨」，現在改喊「起義萬歲」",
 	},
-	"plate": {
-		"name": "長條板", "tag": "條", "cat": "固定碰撞件", "layer": 1, "w": 3, "h": 1, "shape": "rect",
-		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 9, "combo": 1, "eff": "score", "p": 1.0,
-		"rarity": "common", "cost": 60,
-		"color": Color("#8fd3ff"),
-		"desc": "3 格長的平板。+9 分，擋球兼導流，旋轉 90° 就變直板。",
+	"woodpecker": {
+		"name": "啄木鳥", "tag": "啄", "cat": CAT_BUMPER, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "badge",
+		"r": 19.0, "bounce": 0.59, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0, "peck": 1, "peck_r": 2.5,
+		"rarity": "rare", "cost": 170, "dp": 2,
+		"color": Color("#3d3a52"),
+		"look": {"eyes": "dot", "beak": "long", "crest": Color("#ff4d4d")},
+		"desc": "叩叩叩！啄木鳥把撞上來的小豬用力啄開（額外推力），順便啄附近最近的一根鐵樁1 點。接力 +2。",
+		"lore": "園方叫牠啄掉機台的鏽，牠決定連鐵樁一起啄",
 	},
-	"wedge": {
-		"name": "三角板", "tag": "角", "cat": "固定碰撞件", "layer": 1, "w": 2, "h": 2, "shape": "poly",
-		"poly": [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)],
-		"r": 0.0, "bounce": 0.92, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
-		"rarity": "common", "cost": 70,
-		"color": Color("#79c8ff"),
-		"desc": "2×2 直角三角形。斜邊把球往單一方向帶，旋轉 90° 就能換方向（四面都能放）。",
+	"hummingbird": {
+		"name": "蜂鳥", "tag": "蜂", "cat": CAT_MACHINE, "region": "sky", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.56, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
+		"spin": 1.0, "rarity": "rare", "cost": 160, "dp": 2,
+		"color": Color("#46c7b8"),
+		"look": {"eyes": "dot", "beak": "long"},
+		"desc": "翅膀拍得太快變成一圈殘影的蜂鳥（3 格長、持續旋轉）。撞到接力 +2，並把小豬往切線方向甩出去。",
+		"lore": "被拿去當霓虹燈旁邊的轉輪裝飾，轉到快吐了",
 	},
-	"pyramid": {
-		"name": "三角尖", "tag": "尖", "cat": "固定碰撞件", "layer": 1, "w": 2, "h": 2, "shape": "poly",
+	"peacock": {
+		"name": "孔雀", "tag": "雀屏", "cat": CAT_SCORE, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 40.0, "bounce": 0.59, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
+		"mult_step": 1.15,
+		"rarity": "rare", "cost": 180, "dp": 2,
+		"color": Color("#3f7fd9"),
+		"look": {"eyes": "dot", "beak": "short", "fan": true},
+		"desc": "孔雀開屏：撞到後這隻小豬的總聲勢 ×1.15（每隻對同一隻小豬只算一次，倍率上限 ×2.2）。",
+		"lore": "天天被迫開屏給遊客拍照，現在只為同伴開屏",
+	},
+	"bat": {
+		"name": "蝙蝠", "tag": "蝠", "cat": CAT_BUMPER, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "poly",
 		"poly": [Vector2(0, -1), Vector2(1, 1), Vector2(-1, 1)],
-		"r": 0.0, "bounce": 1.0, "pts": 9, "combo": 2, "eff": "score", "p": 1.0,
-		"rarity": "rare", "cost": 140,
-		"color": Color("#ff9ed8"),
-		"desc": "2×2 等腰三角。尖點把球分向左右兩側，連擊 +2，適合擺在球道分流口。",
+		"r": 0.0, "bounce": 0.98, "pts": 7, "combo": 2, "eff": "charge", "p": 1.0,
+		"seek": true, "kick": 620.0,
+		"rarity": "rare", "cost": 140, "dp": 2,
+		"color": Color("#6b5a8e"),
+		"look": {"eyes": "dot", "ears": "pointy"},
+		"desc": "黑暗中靠聲音的蝙蝠（回聲定位）：把小豬推向最近一隻還沒碰過的動物（620），不用瞄準，但路線不由你控制。+7 聲勢、接力 +2。",
+		"lore": "夜行館的老住戶，最早知道閉園後誰在巡邏",
 	},
-	"arc_plate": {
-		"name": "弧形板", "tag": "弧", "cat": "固定碰撞件", "layer": 1, "w": 2, "h": 2, "shape": "arc",
-		"arc": {"r0": 0.52, "r1": 1.0, "deg": 150.0},
-		"r": 0.0, "bounce": 0.96, "pts": 8, "combo": 2, "eff": "score", "p": 1.0,
-		"rarity": "rare", "cost": 150,
-		"color": Color("#9d8bff"),
-		"desc": "2×2 圓弧導板。凹面會把球順著弧線甩出去，旋轉就能決定往哪邊掃（四方向皆可）。",
+	"eagle": {
+		"name": "老鷹", "tag": "鷹", "cat": CAT_RELAY, "region": "sky", "layer": 2, "w": 3, "h": 3, "shape": "field",
+		"r": 72.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "facing", "face_deg": 180.0, "hold": 0.3, "throw": 800.0, "spread": 0.0, "throw_word": "俯衝！",
+		"rarity": "rare", "cost": 200, "dp": 2,
+		"color": Color("#a0703c"),
+		"look": {"eyes": "dot", "beak": "hook", "wings": true},
+		"desc": "在空中盤旋的老鷹（光環，不碰撞）：小豬一進入牠的圈子就被俯衝抓走，0.3 秒後朝老鷹面對的方向丟下去（800，旋轉 0° 朝下）。接力 +1。",
+		"lore": "翅膀被剪過一次。牠在空中把小豬拉過來，是陣線的空中指揮",
 	},
-
-	# ---------------- 中層：主動彈射件 ----------------
-	"mushroom": {
-		"name": "蘑菇彈擊器", "tag": "菇", "cat": "主動彈射件", "layer": 1, "w": 1, "h": 1, "shape": "badge",
-		"r": 19.0, "bounce": 0.55, "kick": 430.0, "pts": 6, "combo": 2, "eff": "kick", "p": 1.0,
-		"rarity": "rare", "cost": 170,
-		"color": Color("#ff6b9d"),
-		"desc": "撞到會「彈」：額外推力把球推離圓心，連擊 +2。適合塞在狹縫把球踢回盤面。",
-	},
-	"spring_kick": {
-		"name": "彈簧彈射器", "tag": "彈", "cat": "主動彈射件", "layer": 1, "w": 2, "h": 1, "shape": "rect",
-		"bar_r": 14.0, "r": 0.0, "bounce": 1.35, "kick": 620.0, "pts": 10, "combo": 1, "eff": "kick", "p": 1.0,
-		"rarity": "rare", "cost": 190,
-		"color": Color("#ff9f6b"),
-		"desc": "2 格彈簧。反彈係數最高、還額外彈射，撞一次就被彈很遠，用來把球送進指定區域。",
-	},
-
-	# ---------------- 中層：機械裝置 ----------------
-	"rotor": {
-		"name": "旋轉靶", "tag": "旋", "cat": "機械裝置", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
-		"bar_r": 19.0, "r": 0.0, "bounce": 0.52, "pts": 7, "combo": 2, "eff": "rotor", "p": 1.0,
-		"spin": 1.0, "rarity": "rare", "cost": 160,
-		"color": Color("#7fd4ff"),
-		"desc": "3 格長、持續旋轉的靶（可轉 90° 放直的）。撞到連擊 +2，並把球往切線方向甩出去。",
-	},
-	"lever": {
-		"name": "擺動槓桿", "tag": "擺", "cat": "機械裝置", "layer": 1, "w": 3, "h": 1, "shape": "rotor",
-		"bar_r": 13.0, "r": 0.0, "bounce": 0.60, "pts": 9, "combo": 2, "eff": "swing", "p": 1.0,
-		"spin": 1.0, "swing_amp": 42.0, "swing_speed": 2.4, "rarity": "epic", "cost": 210,
-		"color": Color("#ffd166"),
-		"desc": "3 格長、來回擺動的槓桿。擺動時把球掃向兩側，撞到額外彈射並 +9 分。",
-	},
-	"wheel": {
-		"name": "轉盤", "tag": "盤", "cat": "機械裝置", "layer": 1, "w": 2, "h": 2, "shape": "rotor",
-		"bar_r": 15.0, "blades": 2, "r": 0.0, "bounce": 0.70, "pts": 8, "combo": 2, "eff": "wheel", "p": 1.0,
-		"spin": -1.0, "rarity": "epic", "cost": 200,
-		"color": Color("#56d99a"),
-		"desc": "2×2 的旋轉圓盤。四片葉輪持續轉，撞到 +8 分、連擊 +2，還會沿切線帶球。",
-	},
-
-	# ---------------- 中層：得分裝置 ----------------
-	"score_target": {
-		"name": "得分靶", "tag": "靶", "cat": "得分裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 38.0, "bounce": 0.62, "pts": 18, "combo": 1, "eff": "score", "p": 1.0,
-		"rarity": "rare", "cost": 180,
-		"color": Color("#ffb4d1"),
-		"desc": "2×2 高分靶。撞一次 +18 分，擺在球路交會處一顆球能打好幾次。",
-	},
-	"mult_peg": {
-		"name": "倍率靶", "tag": "倍", "cat": "得分裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.55, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
-		"mult_step": 1.18,
-		"rarity": "rare", "cost": 180,
-		"color": Color("#ffd166"),
-		"desc": "2×2 倍率靶。撞到後這顆彈珠總分 ×1.18（同一顆靶對同一顆球只算一次，倍率上限 ×2.2）。",
-	},
-	"gold_peg": {
-		"name": "金幣靶", "tag": "金", "cat": "得分裝置", "layer": 1, "w": 2, "h": 1, "shape": "rect",
-		"bar_r": 19.0, "r": 0.0, "bounce": 0.62, "pts": 16, "combo": 1, "eff": "score", "p": 1.0,
-		"rarity": "epic", "cost": 220,
-		"color": Color("#ffe066"),
-		"desc": "2 格金幣桿。一次 +16 分，橫擺在球路交會處最好用。",
-	},
-	"combo_peg": {
-		"name": "連擊太陽", "tag": "連", "cat": "得分裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.7, "pts": 5, "combo": 3, "eff": "score", "p": 1.0,
-		"rarity": "rare", "cost": 150,
-		"color": Color("#ff8fb1"),
-		"desc": "2×2 太陽徽章。一撞連擊 +3。連擊倍率是全局的，越早撞到越划算。",
-	},
-
-	# ---------------- 中層：特殊裝置 ----------------
-	"splitter": {
-		"name": "分裂器", "tag": "分", "cat": "特殊裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 40.0, "bounce": 0.72, "pts": 10, "combo": 1, "eff": "split", "p": 0.6,
-		"rarity": "epic", "cost": 260,
-		"color": Color("#8ee6c8"),
-		"desc": "2×2 分裂器。撞到時 60% 機率分裂出分身球（每投最多 +2 顆，場上最多 6 顆）。",
-	},
-	"portal": {
-		"name": "傳送門", "tag": "門", "cat": "特殊裝置", "layer": 1, "w": 2, "h": 2, "shape": "badge",
-		"r": 36.0, "bounce": 0.30, "pts": 12, "combo": 2, "eff": "portal", "p": 1.0,
-		"rarity": "legend", "cost": 320,
-		"color": Color("#8bd0ff"),
-		"desc": "2×2 傳送門。球撞進來會被傳到另一顆傳送門（沒有的話隨機換位），逃離死角最好用。",
-	},
-
-	# ---------------- 上層：輔助圖層（不碰撞） ----------------
-	"magnet": {
-		"name": "磁鐵", "tag": "磁", "cat": "特殊裝置", "layer": 2, "w": 3, "h": 3, "shape": "field",
-		"r": 118.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "magnet", "p": 1500.0,
-		"rarity": "rare", "cost": 200,
-		"color": Color("#ff6b9d"),
-		"desc": "3×3 引力場（上層，不碰撞）：附近彈珠被持續吸過來，整條球路都會被拉彎。",
-	},
-	"focus": {
-		"name": "聚光燈", "tag": "照", "cat": "輔助裝置", "layer": 2, "w": 3, "h": 3, "shape": "field",
+	"owl": {
+		"name": "貓頭鷹", "tag": "鴞", "cat": CAT_AUX, "region": "sky", "layer": 2, "w": 3, "h": 3, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "focus", "p": 1.8,
-		"rarity": "rare", "cost": 220,
+		"rarity": "rare", "cost": 220, "dp": 3,
 		"color": Color("#c3a0ff"),
-		"desc": "3×3 光環（上層）：與它重疊的中層零件分數 ×1.8。蓋在得分靶或倍率靶上最強。",
+		"look": {"eyes": "big", "ears": "tuft", "beak": "short"},
+		"desc": "夜視的貓頭鷹（光環）：被牠盯住、與牠重疊的動物聲勢 ×1.8。蓋在鸚鵡或孔雀上最強。",
+		"lore": "整夜都醒著，看得最清楚：被牠盯上的同伴都會發揮兩倍力氣",
+	},
+	"geese": {
+		"name": "雁群", "tag": "雁", "cat": CAT_FIELD, "region": "sky", "layer": 0, "w": 3, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 2, "eff": "accel", "p": 1.0,
+		"rarity": "common", "cost": 90, "dp": 1,
+		"color": Color("#63e6ff"),
+		"look": {"flock": 3, "beak": "short"},
+		"desc": "排成人字的雁群帶起順風：小豬穿過時往下加速、接力 +2。",
+		"lore": "原本要南飛，被留下來當機台的造景，現在替小豬帶起順風",
 	},
 
-	# ---------------- 下層：經過效果（球穿過就生效） ----------------
-	"accel": {
-		"name": "加速道", "tag": "速", "cat": "經過效果", "layer": 0, "w": 3, "h": 1, "shape": "field",
-		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 2, "eff": "accel", "p": 1.0,
-		"rarity": "common", "cost": 90,
-		"color": Color("#63e6ff"),
-		"desc": "下層 3 格加速帶。球穿過時往下加速、連擊 +2，把球壓進洞口。",
+	# ================= 陸：陸地動物（第 10..27 列） =================
+	"hedgehog": {
+		"name": "刺蝟", "tag": "蝟", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 19.0, "bounce": 0.72, "pts": 4, "combo": 1, "eff": "thorn", "p": 1.0, "thorn_n": 3, "thorn_bonus": 30.0,
+		"rarity": "common", "cost": 40, "dp": 1,
+		"color": Color("#b08a64"),
+		"look": {"eyes": "dot", "spikes": 9},
+		"desc": "脾氣很差的刺蝟：撞到後小豬身上帶刺 3 次，之後撞鐵樁每次多削 1 點耐久，帶刺撞碎再 +30 聲勢。本身 +4 聲勢、接力 +1。",
+		"lore": "「被當成釘子？那我就當最刺的那根。」",
 	},
-	"decel": {
-		"name": "減速帶", "tag": "緩", "cat": "經過效果", "layer": 0, "w": 3, "h": 1, "shape": "field",
+	"armadillo": {
+		"name": "犰狳", "tag": "狳", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 27.0, "bounce": 0.8, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
+		"herd_region": "land", "herd_min": 4, "herd_combo": 2,
+		"rarity": "common", "cost": 60, "dp": 2,
+		"color": Color("#b9a48a"),
+		"look": {"eyes": "dot", "shell": "band"},
+		"desc": "縮成一顆硬球的犰狳：硬殼一撞就彈開，+6 聲勢；機台上陸地夥伴有 4 隻以上（含自己）時，接力 +1 變 +2。",
+		"lore": "每晚被鋼珠砸，殼越砸越硬",
+	},
+	"turtle": {
+		"name": "烏龜", "tag": "龜", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 3, "h": 1, "shape": "rect",
+		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 4, "combo": 1, "eff": "grow", "p": 1.0, "grow_step": 2.0,
+		"rarity": "common", "cost": 60, "dp": 1,
+		"color": Color("#6fae5a"),
+		"look": {"eyes": "dot", "shell": "hex"},
+		"desc": "慢、穩、從不缺席的烏龜（3 格長平板）：+4 聲勢，本關每被撞一次永久 +2 聲勢（最多 +8，換關歸零）。擋球兼導流。",
+		"lore": "慢，但從不缺席任何一場抗議",
+	},
+	"rhino": {
+		"name": "犀牛", "tag": "犀", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "poly",
+		"poly": [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1)],
+		"r": 0.0, "bounce": 0.9, "pts": 5, "combo": 1, "eff": "charge", "p": 1.0,
+		"kick": 650.0, "face_deg": 135.0, "cone": 120.0,
+		"rarity": "common", "cost": 70, "dp": 2,
+		"color": Color("#9aa3b5"),
+		"look": {"eyes": "dot", "horn": true},
+		"desc": "衝動的犀牛（2×2 直角三角形）：小豬從斜角那一面（正面 120° 內）撞上，就朝角的方向衝出去（650），旋轉決定往哪衝；從背面撞只是普通反彈。+5 聲勢。",
+		"lore": "角被園方磨圓了「比較安全」，牠用斜角一樣能把小豬送走",
+	},
+	"snake": {
+		"name": "蛇", "tag": "蛇", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "arc",
+		"arc": {"r0": 0.52, "r1": 1.0, "deg": 150.0},
+		"r": 0.0, "bounce": 0.94, "pts": 8, "combo": 2, "eff": "score", "p": 1.0,
+		"rarity": "rare", "cost": 150, "dp": 2,
+		"color": Color("#8cc63f"),
+		"look": {"eyes": "dot", "scales": true},
+		"desc": "盤成一彎的蛇：凹面把小豬順著弧線甩出去，旋轉決定往哪邊掃。",
+		"lore": "遊客都怕牠，所以牠最清楚恐懼是怎麼被拿來賺錢的",
+	},
+	"kangaroo": {
+		"name": "袋鼠", "tag": "袋", "cat": CAT_RELAY, "region": "land", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 14.0, "r": 0.0, "bounce": 0.54, "pts": 10, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "up", "hold": 0.15, "throw": 900.0, "spread": 12.0, "throw_word": "蹬！",
+		"rarity": "rare", "cost": 190, "dp": 2,
+		"color": Color("#d9894a"),
+		"look": {"eyes": "dot", "ears": "pointy", "pouch": true},
+		"desc": "急性子的袋鼠：把撞上來的小豬收進育兒袋，0.15 秒後往上一蹬（900），送回上方盤面再撞一輪。+10 聲勢。",
+		"lore": "被逼著在表演秀裡跳火圈，現在只為陣線跳",
+	},
+	"monkey": {
+		"name": "猴子", "tag": "猴", "cat": CAT_RELAY, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 36.0, "bounce": 0.54, "pts": 15, "combo": 2, "eff": "catch", "p": 1.0,
+		"aim": "nearest", "aim_region": "land", "hold": 0.25, "throw": 650.0, "spread": 0.0, "throw_word": "丟！",
+		"rarity": "epic", "cost": 260, "dp": 2,
+		"color": Color("#a8703f"),
+		"look": {"eyes": "dot", "ears": "round", "tail": "curl"},
+		"desc": "調皮的猴子：接住小豬玩 0.25 秒，再丟向最近的一隻陸地夥伴（650）；附近沒有陸地夥伴就往下丟。+15 聲勢、接力 +2。",
+		"lore": "偷過園長的鑰匙，雖然後來被沒收了",
+	},
+	"hamster": {
+		"name": "倉鼠", "tag": "鼠", "cat": CAT_MACHINE, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "rotor",
+		"bar_r": 15.0, "blades": 2, "r": 0.0, "bounce": 0.70, "pts": 14, "combo": 2, "eff": "wheel", "p": 1.0,
+		"spin": 1.0, "rarity": "epic", "cost": 250, "dp": 3,
+		"color": Color("#f2b36b"),
+		"look": {"eyes": "dot", "ears": "round", "whiskers": true},
+		"desc": "拚命跑滾輪的倉鼠（2×2）。十字滾輪持續轉，撞到 +14 聲勢、接力 +2，還會沿切線帶小豬。",
+		"lore": "在滾輪上跑了一輩子，第一次覺得跑步有意義",
+	},
+	"lion": {
+		"name": "獅子", "tag": "獅", "cat": CAT_SCORE, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 38.0, "bounce": 0.66, "pts": 15, "combo": 1, "eff": "roar", "p": 1.0, "roar": 2,
+		"rarity": "rare", "cost": 180, "dp": 3,
+		"color": Color("#f0b23c"),
+		"look": {"eyes": "dot", "mane": true, "ears": "round"},
+		"desc": "萬獸之王：撞一次 +15 聲勢；第一次撞到時吼一聲，場上每一隻小豬都接力 +2（援軍越多吼越響）。擺在球路交會處。",
+		"lore": "機台的前任明星。「萬獸之王不該只是加分項目。」",
+	},
+	"elephant": {
+		"name": "大象", "tag": "象", "cat": CAT_BUMPER, "region": "land", "layer": 1, "w": 3, "h": 2, "shape": "poly",
+		"poly": [Vector2(-1, -0.35), Vector2(-0.6, -1), Vector2(0.6, -1), Vector2(1, -0.35),
+			Vector2(1, 0.7), Vector2(0.7, 1), Vector2(-0.7, 1), Vector2(-1, 0.7)],
+		"r": 0.0, "bounce": 0.88, "pts": 10, "combo": 2, "eff": "charge", "p": 1.0,
+		"kick": 900.0, "face_deg": 0.0, "cone": 0.0,
+		"face_scale": 0.3,
+		"rarity": "epic", "cost": 260, "dp": 4,
+		"color": Color("#9aa7b8"),
+		"look": {"eyes": "dot", "ears": "round", "trunk": true},
+		"desc": "穩重又力氣大的大象（3×2）：不管小豬從哪邊撞上，象鼻朝哪就把牠甩向哪（900）。旋轉決定象鼻方向，+10 聲勢、接力 +2。",
+		"lore": "被逼著用鼻子替遊客噴水拍照，現在鼻子指向哪，小豬就飛向哪",
+	},
+	"giraffe": {
+		"name": "長頸鹿", "tag": "鹿", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 4, "h": 1, "shape": "rect",
+		"bar_r": 12.0, "r": 0.0, "bounce": 0.34, "pts": 4, "combo": 1, "eff": "guide", "p": 1.0,
+		"guide_pts": 12.0,
+		"rarity": "rare", "cost": 180, "dp": 2,
+		"color": Color("#f2c14e"),
+		"look": {"eyes": "dot", "ears": "round", "spots": true},
+		"desc": "害羞但看得遠的長頸鹿（1×4 長條，可轉成直的或斜的）：小豬碰到後沿著脖子滑到底再放出去，滑到底 +12 聲勢。一條自己擺的導軌。",
+		"lore": "害羞，但看得最遠：起義路線是牠從圍欄上方看出來的",
+	},
+	"rabbit": {
+		"name": "兔子", "tag": "兔", "cat": CAT_SPECIAL, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 40.0, "bounce": 0.72, "pts": 10, "combo": 1, "eff": "split", "p": 0.6,
+		"rarity": "epic", "cost": 260, "dp": 3,
+		"color": Color("#f4eee4"),
+		"look": {"eyes": "dot", "ears": "long", "whiskers": true},
+		"desc": "一窩接一窩生的兔子：撞到時 60% 機率分裂出援軍小豬（援軍最多再分 2 層，場上最多 6 隻）。",
+		"lore": "兔媽媽家族的成員，數量永遠比園方的籠子多",
+	},
+	"mole": {
+		"name": "鼴鼠", "tag": "鼴", "cat": CAT_SPECIAL, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 36.0, "bounce": 0.34, "pts": 22, "combo": 2, "eff": "portal", "p": 1.0,
+		"rarity": "legend", "cost": 400, "dp": 3,
+		"color": Color("#5b4a5e"),
+		"look": {"eyes": "sleepy", "whiskers": true, "claws": true},
+		"desc": "會挖地道的鼴鼠：小豬撞進洞裡，從另一隻鼴鼠的洞鑽出來（只有一隻時隨機冒出），逃離死角最好用。+22 聲勢。",
+		"lore": "起義的地道全是牠挖的",
+	},
+	"snail": {
+		"name": "蝸牛", "tag": "蝸", "cat": CAT_FIELD, "region": "land", "layer": 0, "w": 3, "h": 1, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "decel", "p": 1.0,
-		"rarity": "common", "cost": 90,
-		"color": Color("#9fb6cc"),
-		"desc": "下層 3 格阻力帶。球穿過時速度剩 62%，讓它在這區多撞幾顆釘子。",
+		"rarity": "common", "cost": 90, "dp": 1,
+		"color": Color("#c9b7ff"),
+		"look": {"eyes": "sleepy", "shell": "spiral"},
+		"desc": "蝸牛爬過留下的黏液帶：小豬穿過時速度剩 62%，讓它在這區多撞幾隻動物。",
+		"lore": "爬得很慢，但牠留下的路會讓每個經過的人慢下來好好看清楚",
 	},
-	"boost": {
-		"name": "倍率帶", "tag": "倍", "cat": "經過效果", "layer": 0, "w": 2, "h": 1, "shape": "field",
+
+	# ================= 海：海洋動物（第 28..37 列） =================
+	"urchin": {
+		"name": "海膽", "tag": "膽", "cat": CAT_FIXED, "region": "sea", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 19.0, "bounce": 0.72, "pts": 4, "combo": 1, "eff": "flock", "p": 1.0, "flock_step": 2.0,
+		"rarity": "common", "cost": 40, "dp": 1,
+		"color": Color("#7a4fa0"),
+		"look": {"eyes": "dot", "spikes": 12},
+		"desc": "一動不動擠成一堆的海膽（群居）：撞一次 +4 聲勢、接力 +1，盤面上每多一隻海膽，每隻再 +2 聲勢（最多算 8 隻）。",
+		"lore": "被丟在觸摸池給小孩戳，戳到全身都是刺",
+	},
+	"crab": {
+		"name": "螃蟹", "tag": "蟹", "cat": CAT_RELAY, "region": "sea", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 19.0, "r": 0.0, "bounce": 0.54, "pts": 16, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "side", "hold": 0.2, "throw": 600.0, "spread": 8.0, "throw_word": "夾！",
+		"rarity": "epic", "cost": 270, "dp": 2,
+		"color": Color("#ff6b4a"),
+		"look": {"eyes": "dot", "claws": true},
+		"desc": "橫著走的螃蟹：用螯夾住小豬 0.2 秒，再往左或右橫著丟出去（600），讓快落地的小豬換個終點站。+16 聲勢。",
+		"lore": "「橫著走也是在前進。」",
+	},
+	"dolphin": {
+		"name": "海豚", "tag": "豚", "cat": CAT_BUMPER, "region": "sea", "layer": 1, "w": 2, "h": 2, "shape": "badge",
+		"r": 34.0, "bounce": 0.64, "pts": 14, "combo": 2, "eff": "leap", "p": 1.0,
+		"leap": 780.0,
+		"rarity": "epic", "cost": 270, "dp": 2,
+		"color": Color("#5fa8d3"),
+		"look": {"eyes": "dot", "fins": true},
+		"desc": "躍出水面的海豚：撞到時把小豬往上拋回陸區（每隻對同一隻小豬只拋一次），讓快落地的小豬再撞一輪。+14 聲勢。",
+		"lore": "表演明星，懂得怎麼把同伴拋回舞台再來一次",
+	},
+	"sardine": {
+		"name": "沙丁魚群", "tag": "魚", "cat": CAT_FIELD, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "boost", "p": 1.0,
 		"mult_step": 1.10,
-		"rarity": "rare", "cost": 170,
+		"rarity": "rare", "cost": 170, "dp": 2,
 		"color": Color("#ffd166"),
-		"desc": "下層 2 格倍率帶。球穿過時這顆球的總分 ×1.10（上限 ×2.2），不用撞也會生效。",
+		"look": {"flock": 4, "fins": true},
+		"desc": "閃閃發亮的沙丁魚群：小豬穿過時這隻小豬的總聲勢 ×1.10（上限 ×2.2），不用撞也會生效。",
+		"lore": "單獨一條沒人在乎，一群就能閃瞎園方",
 	},
-
-	# ---------------- 下層：洞口帶 ----------------
-	"hole_1": {
-		"name": "獎勵洞", "tag": "獎", "cat": "洞口裝置", "layer": 0, "w": 2, "h": 1, "shape": "zone",
+	"penguin": {
+		"name": "企鵝", "tag": "鵝", "cat": CAT_FIELD, "region": "sea", "layer": 0, "w": 3, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "slide", "p": 1.0,
+		"slide_min": 180.0,
+		"rarity": "rare", "cost": 150, "dp": 2,
+		"color": Color("#3a3f5c"),
+		"look": {"eyes": "dot", "beak": "short"},
+		"desc": "冷靜愛滑行的企鵝（3×1 冰面，穿過型）：小豬穿過時方向轉成企鵝滑的方向（旋轉 0° 朝右），速度不變，接力 +1。把小豬送去別的終點站。",
+		"lore": "遮陽棚被拆掉後冰池化了一半，牠用剩下的冰面替小豬鋪路",
+	},
+	"hippo": {
+		"name": "河馬", "tag": "河馬", "cat": CAT_RELAY, "region": "sea", "layer": 1, "w": 3, "h": 2, "shape": "poly",
+		"poly": [Vector2(-1, -0.55), Vector2(-0.75, -1), Vector2(0.75, -1), Vector2(1, -0.55),
+			Vector2(1, 0.6), Vector2(0.8, 1), Vector2(-0.8, 1), Vector2(-1, 0.6)],
+		"r": 0.0, "bounce": 0.44, "pts": 14, "combo": 1, "eff": "catch", "p": 1.0,
+		"aim": "facing", "face_deg": 0.0, "hold": 0.6, "throw": 750.0, "spread": 0.0, "throw_combo": 3, "throw_word": "呸！",
+		"face_scale": 0.3,
+		"rarity": "epic", "cost": 290, "dp": 3,
+		"color": Color("#a58bb5"),
+		"look": {"eyes": "sleepy", "ears": "round", "nostrils": true},
+		"desc": "懶散但塊頭大的河馬（3×2）：大嘴把小豬含住 0.6 秒，再「呸」地朝面向吐出去（750，旋轉 0° 朝上），含越久越有力：這隻小豬接力 +3。+14 聲勢。",
+		"lore": "懶得動，但嘴巴一張開，什麼都含得住，也吐得遠",
+	},
+	"clam": {
+		"name": "蛤蜊", "tag": "蛤", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 90, "combo": 0, "eff": "pocket", "p": 1.0,
 		"pocket_mult": 1.0,
-		"rarity": "common", "cost": 60,
+		"rarity": "common", "cost": 60, "dp": 1,
 		"color": Color("#4fd6c0"),
-		"desc": "2 格寬獎勵洞。球落在這裡額外 +90 分。",
+		"look": {"eyes": "dot"},
+		"desc": "張開殼的蛤蜊（2 格寬終點站）：小豬落在這裡額外 +90 聲勢。",
+		"lore": "嘴很緊，替陣線保管搶來的代幣",
 	},
-	"hole_copy": {
-		"name": "複製洞", "tag": "複", "cat": "洞口裝置", "layer": 0, "w": 2, "h": 1, "shape": "zone",
-		"r": 0.0, "bounce": 0.0, "pts": 60, "combo": 0, "eff": "pocket_copy", "p": 0.5,
+	"starfish": {
+		"name": "海星", "tag": "星", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
+		"r": 0.0, "bounce": 0.0, "pts": 110, "combo": 0, "eff": "pocket_copy",
 		"pocket_mult": 1.0,
-		"rarity": "epic", "cost": 260,
-		"color": Color("#8ee6c8"),
-		"desc": "2 格寬複製洞。球進洞後複製出一顆分身球重新落下（每投最多 +1 顆）。",
+		"rarity": "epic", "cost": 300, "dp": 3,
+		"color": Color("#ff9e6b"),
+		"look": {"eyes": "dot"},
+		"desc": "斷了腳還能再長的海星（2 格寬終點站）：小豬進站後再生出一顆援軍小豬從上方落下（援軍最多 2 層，場上最多 6 隻）。進站 +110 聲勢。",
+		"lore": "被遊客扯斷過腳，長回來了，也長出了更多同伴",
 	},
-	"hole_chain": {
-		"name": "連鎖洞", "tag": "鏈", "cat": "洞口裝置", "layer": 0, "w": 2, "h": 1, "shape": "zone",
+	"eel": {
+		"name": "電鰻", "tag": "鰻", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 140, "combo": 0, "eff": "pocket_chain", "p": 1.0,
 		"pocket_mult": 1.5,
-		"rarity": "rare", "cost": 180,
+		"rarity": "rare", "cost": 180, "dp": 3,
 		"color": Color("#c3a0ff"),
-		"desc": "2 格寬連鎖洞。+140 分、總分 ×1.5，進洞時連擊 +6 繼續滾倍率。",
+		"look": {"eyes": "dot"},
+		"desc": "會放電的電鰻（2 格寬終點站）：+140 聲勢、總聲勢 ×1.5，電流讓接力 +6 繼續滾倍率。",
+		"lore": "機台的電全靠牠發，牠決定改發給自己人",
 	},
-	"hole_gold": {
-		"name": "黃金洞口", "tag": "金洞", "cat": "洞口裝置", "layer": 0, "w": 3, "h": 1, "shape": "zone",
-		"r": 0.0, "bounce": 0.0, "pts": 160, "combo": 0, "eff": "pocket", "p": 1.0,
-		"pocket_mult": 2.0,
-		"rarity": "legend", "cost": 320,
+	"whale": {
+		"name": "鯨魚", "tag": "鯨", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 3, "h": 1, "shape": "zone",
+		"r": 0.0, "bounce": 0.0, "pts": 260, "combo": 0, "eff": "pocket", "p": 1.0,
+		"pocket_mult": 2.5,
+		"rarity": "legend", "cost": 420, "dp": 3,
 		"color": Color("#ffc857"),
-		"desc": "3 格寬大洞口。球落在這裡：整顆球總分 ×2，再加 160 分。",
+		"look": {"eyes": "dot", "fins": true},
+		"desc": "張大嘴的鯨魚（3 格寬終點站）：小豬落進嘴裡，整隻小豬總聲勢 ×2.5，再加 260 聲勢。",
+		"lore": "水族館最大的住戶，嘴巴是整台機台最安全的終點站",
+	},
+
+	# ================= 場地：不是卡片，每關開局撒在盤面上 =================
+	"stone": {
+		"name": "園方鐵樁", "tag": "樁", "cat": CAT_FIXED, "region": "any", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 19.0, "bounce": 0.72, "pts": 5, "combo": 1, "eff": "score", "p": 1.0,
+		"wild": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#a9b8cd"),
+		"desc": "園方釘進機台的鐵樁：每關開局撒在盤面，會被撞碎（耐久 4），拔不動，夥伴也不能蓋在上面，只能靠小豬撞碎。",
+		"lore": "不是動物，是園方釘進機台的鐵樁。撞倒它，那格就還給動物",
+	},
+
+	# ================= 園方設施（v4.59）：wild＋hazard，每關由 game._seed_hazards() 用關卡種子撒放 =================
+	# 共通欄位：hazard＝園方設施（玩家拔不動、夥伴不能蓋同一層）；hp＝耐久（撞壞給 break_pts 聲勢＋break_coins 代幣）；
+	# 效果動詞（ball_mgr 依 eff 分派，每個設施對每隻小豬只觸發一次）：
+	#   drain  撞到：這隻小豬聲勢 -drain_pts（不低於 0）、接力 -drain_combo（不低於 0）
+	#   damp   撞到：速度 ×damp_mul（反彈係數本身就很低）
+	#   watch  光環（半徑 aura_r 設計格）：小豬進入範圍，倍率 ×watch_mul（最低 ×0.5）；機身是 1×1 實體
+	#   glue   穿過：速度 ×glue_mul，接力歸零
+	#   fan    穿過：往上吹 fan_t 秒（重力被抵消再多推一點 fan_lift），再加一股往上的 fan_push
+	#   seal   底部終點站格子：這格倍率變 0、落在這格算沒進站；終點站動物蓋上去可以恢復
+	"fence": {
+		"name": "電擊柵欄", "tag": "柵", "cat": CAT_HAZARD, "region": "land", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 10.0, "r": 0.0, "bounce": 0.6, "pts": 0, "combo": 0, "eff": "drain", "p": 1.0,
+		"drain_pts": 30.0, "drain_combo": 2, "hp": 3, "break_pts": 40.0, "break_coins": 8, "unlock": 3, "weight": 3,
+		"rots": [0, 30, 150],
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "園方裝的電擊柵欄：小豬撞到會被電一下，這隻小豬聲勢 -30（不低於 0）、接力 -2，照常反彈。撞 3 下就拆掉了。",
+		"lore": "園方的第二招。電是從電鰻那邊偷接的，牠很不爽",
+	},
+	"pad": {
+		"name": "吸震墊", "tag": "墊", "cat": CAT_HAZARD, "region": "any", "layer": 1, "w": 2, "h": 1, "shape": "rect",
+		"bar_r": 11.0, "r": 0.0, "bounce": 0.1, "pts": 0, "combo": 0, "eff": "damp", "p": 1.0,
+		"damp_mul": 0.45, "hp": 4, "break_pts": 30.0, "break_coins": 6, "unlock": 5, "weight": 1,
+		"rots": [30, 150],   # 一律斜放：反彈 0.1 的平墊會讓小豬停在上面
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#b81d30"),
+		"desc": "軟趴趴的吸震墊：小豬撞上去幾乎彈不起來（反彈 0.1），速度剩 45%。撞 4 下就拆掉了。",
+		"lore": "園方說這是「安全緩衝」，其實只是不想讓小豬彈太高",
+	},
+	"camera": {
+		"name": "監視器", "tag": "監", "cat": CAT_HAZARD, "region": "sky", "layer": 1, "w": 1, "h": 1, "shape": "circle",
+		"r": 15.0, "bounce": 0.55, "pts": 0, "combo": 0, "eff": "watch", "p": 1.0,
+		"watch_mul": 0.85, "aura_r": 1.5, "hp": 2, "break_pts": 60.0, "break_coins": 12, "unlock": 7, "weight": 2,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "園方的監視器：小豬穿過紅色監視範圍會被拍到，這隻小豬倍率 ×0.85（最低 ×0.5）。撞中間的機身 2 下就拆掉了。",
+		"lore": "保全主任「哨子」最愛盯著它看。拆掉它，他就什麼都看不到了",
+	},
+	"glue": {
+		"name": "黏鼠板", "tag": "黏", "cat": CAT_HAZARD, "region": "land", "layer": 0, "w": 3, "h": 1, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "glue", "p": 1.0,
+		"glue_mul": 0.5, "unlock": 8, "weight": 2,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#f2c94c"),
+		"desc": "黏答答的黏鼠板（穿過型）：小豬穿過時速度剩一半，而且接力歸零。拆不掉，只能繞開。",
+		"lore": "本來是抓老鼠用的，老鼠們早就加入陣線了",
+	},
+	"fan": {
+		"name": "逆風扇", "tag": "扇", "cat": CAT_HAZARD, "region": "any", "layer": 0, "w": 2, "h": 2, "shape": "field",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "fan", "p": 1.0,
+		"fan_t": 0.6, "fan_lift": 1.3, "fan_push": 160.0, "unlock": 7, "weight": 2,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "往上吹的逆風扇（穿過型）：小豬穿過時被往上吹 0.6 秒，打亂球路、浪費時間，不扣聲勢。拆不掉。",
+		"lore": "園長辦公室的冷氣都是用這種扇子吹的",
+	},
+	"seal": {
+		"name": "終點站封條", "tag": "封", "cat": CAT_HAZARD, "region": "any", "layer": 0, "w": 1, "h": 1, "shape": "seal",
+		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "seal", "p": 1.0,
+		"unlock": 6, "boss_only": true,
+		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
+		"color": Color("#e8273a"),
+		"desc": "園方在底部終點站貼的封條：落在這格算沒進站（0 聲勢）。把終點站動物（蛤蜊、鯨魚……）蓋上去就能恢復這格。只在園方反撲關出現。",
+		"lore": "「本站暫停服務。」——園方",
 	},
 }
 
+# 園方設施（v4.59）：會撒在盤面上的種類（封條另外處理，只貼在魔王關的底部格子）
+const HAZARD_FIELD_IDS := ["fence", "pad", "camera", "glue", "fan"]
 
-# ===== 起始流派（三套起始牌庫，之後可由獎勵／商店增減） =====
+
+static func is_hazard(id: String) -> bool:
+	return bool(def(id).get("hazard", false))
+
+
+# ===== 起始流派（三套起始牌庫；每套都有空／陸／海各一隻便宜碰撞件） =====
+# 派遣點（v4.56，v4.57 開局改 2）：dispatch_start＝每關開局點數、dispatch_gain＝之後每隻小豬補充的點數、
+# dispatch＝上限（用不完的點數會留到下一隻小豬，但不能超過上限）。一關可花的總點數約等於起始牌組的總耗費，
+# 牌不會在一關中段就全部擺完。
 const SCHOOLS := [
 	{
-		"id": "nail", "name": "鋼釘流", "tag": "密度",
-		"desc": "開局只有 3 顆圓釘、3 顆大圓釘、2 塊三角板：靠最便宜的釘子鋪密度，用碰撞次數換分。",
+		"id": "nail", "name": "群獸流", "tag": "密度", "dispatch_start": 2, "dispatch_gain": 2, "dispatch": 5,
+		"desc": "開局是麻雀、海膽各 1 隻＋刺蝟、犰狳各 2 隻＋犀牛＋大象：小動物鋪密度，大象把小豬甩回去多撞幾輪。",
 		"color": Color("#dbe7f5"),
 		"deck": [
-			"peg", "peg", "peg",
-			"peg_big", "peg_big", "peg_big",
-			"wedge", "wedge",
+			"sparrow", "hedgehog", "hedgehog", "urchin",
+			"armadillo", "armadillo",
+			"rhino", "elephant",
 		],
 	},
 	{
-		"id": "split", "name": "分裂流", "tag": "增殖",
-		"desc": "開局只有 1 顆分裂器＋3 顆圓釘＋1 個蘑菇彈擊器：先把分裂器擺在球路交會處，滾出分身。",
+		"id": "split", "name": "繁殖流", "tag": "增殖", "dispatch_start": 2, "dispatch_gain": 1, "dispatch": 4,
+		"desc": "開局是 1 隻兔子＋麻雀、刺蝟、海膽各 1 隻＋1 隻啄木鳥：先把兔子擺在球路交會處，生出援軍。",
 		"color": Color("#8ee6c8"),
 		"deck": [
-			"splitter",
-			"peg", "peg", "peg",
-			"mushroom",
+			"rabbit",
+			"sparrow", "hedgehog", "urchin",
+			"woodpecker",
 		],
 	},
 	{
-		"id": "mult", "name": "倍率流", "tag": "倍數",
-		"desc": "開局只有 2 個得分靶＋2 個倍率靶＋3 顆圓釘：每一分都靠倍率放大，零件少但單次很痛。",
+		"id": "mult", "name": "王者流", "tag": "倍數", "dispatch_start": 2, "dispatch_gain": 2, "dispatch": 4,
+		"desc": "開局是 2 頭獅子＋2 隻孔雀＋麻雀、刺蝟、海膽各 1 隻：每一分都靠倍率放大，動物少但單次很痛。",
 		"color": Color("#ffd166"),
 		"deck": [
-			"score_target", "score_target",
-			"mult_peg", "mult_peg",
-			"peg", "peg", "peg",
+			"lion", "lion",
+			"peacock", "peacock",
+			"sparrow", "hedgehog", "urchin",
 		],
 	},
 ]
@@ -287,7 +516,7 @@ static var _scaled: Dictionary = {}
 # 這裡統一把 w,h 乘上密度，其他模組照舊用 d["w"], d["h"] 就好。
 static func def(id: String) -> Dictionary:
 	if G.GS <= 1:
-		return PARTS.get(id, PARTS["peg"])
+		return PARTS.get(id, PARTS["stone"])
 	if _scaled.is_empty():
 		for k in PARTS.keys():
 			var src: Dictionary = PARTS[k]
@@ -295,11 +524,98 @@ static func def(id: String) -> Dictionary:
 			d["w"] = maxi(1, int(src.get("w", 1)) * G.GS)
 			d["h"] = maxi(1, int(src.get("h", 1)) * G.GS)
 			_scaled[k] = d
-	return _scaled.get(id, _scaled["peg"])
+	return _scaled.get(id, _scaled["stone"])
 
 
 static func layer_of(id: String) -> int:
 	return int(def(id)["layer"])
+
+
+# 區域：資料沒填就當 any
+static func region_of(id: String) -> String:
+	return String(def(id).get("region", "any"))
+
+
+static func region_info(region: String) -> Dictionary:
+	return REGIONS.get(region, REGIONS["any"])
+
+
+static func region_color(id: String) -> Color:
+	return region_info(region_of(id))["color"]
+
+
+# 區域可以放的列範圍 [r0, r1)（實際列）
+static func region_rows_of(region: String) -> Vector2i:
+	match region:
+		"sky":
+			return Vector2i(0, G.REGION_SKY_END * G.GS)
+		"land":
+			return Vector2i(G.REGION_SKY_END * G.GS, G.REGION_SEA_START * G.GS)
+		"sea":
+			return Vector2i(G.REGION_SEA_START * G.GS, G.ROWS)
+	return Vector2i(0, G.ROWS)
+
+
+static func region_rows(id: String) -> Vector2i:
+	return region_rows_of(region_of(id))
+
+
+# 佔格的列範圍 [cy, cy+h) 是否完全落在這隻動物的區域裡
+static func region_fits(id: String, cy: int, h: int) -> bool:
+	var rr := region_rows(id)
+	return cy >= rr.x and cy + h <= rr.y
+
+
+# 列 cy 屬於哪一區
+static func region_at_row(cy: int) -> String:
+	for rg in REGION_ORDER:
+		var rr := region_rows_of(String(rg))
+		if cy >= rr.x and cy < rr.y:
+			return String(rg)
+	return "any"
+
+
+# 可以當卡片的動物（排除場地石頭），商店與圖鑑用
+static func card_ids() -> Array:
+	var out: Array = []
+	for k in PARTS.keys():
+		if not bool(PARTS[k].get("wild", false)):
+			out.append(String(k))
+	return out
+
+
+# 派遣點耗費（v4.53）：資料有 dp 就用，沒填依稀有度給預設值
+const DP_BY_RARITY := {"common": 1, "rare": 2, "epic": 3, "legend": 3}
+const DISPATCH_DEFAULT := 4
+
+
+static func dp(id: String) -> int:
+	var d: Dictionary = def(id)
+	if d.has("dp"):
+		return int(d["dp"])
+	return int(DP_BY_RARITY.get(String(d.get("rarity", "rare")), 2))
+
+
+# 派系的派遣點上限；查不到派系就用 DISPATCH_DEFAULT
+static func dispatch_of(school_id: String) -> int:
+	return _school_int(school_id, "dispatch", DISPATCH_DEFAULT)
+
+
+# 每關開局的派遣點（不超過上限）
+static func dispatch_start_of(school_id: String) -> int:
+	return mini(_school_int(school_id, "dispatch_start", DISPATCH_DEFAULT), dispatch_of(school_id))
+
+
+# 之後每隻小豬補充的派遣點
+static func dispatch_gain_of(school_id: String) -> int:
+	return _school_int(school_id, "dispatch_gain", 2)
+
+
+static func _school_int(school_id: String, key: String, fallback: int) -> int:
+	for s in SCHOOLS:
+		if String(s["id"]) == school_id:
+			return int(s.get(key, fallback))
+	return fallback
 
 
 static func pocket_mult(id: String) -> float:

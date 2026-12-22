@@ -32,7 +32,7 @@ func _ready() -> void:
 
 	# 懸浮說明：找一個分裂星，把說明視窗釘在盤面中間
 	for i in game.board.parts.size():
-		if String(game.board.parts[i]["id"]) == "splitter" and game.board.alive(game.board.parts[i]):
+		if String(game.board.parts[i]["id"]) == "rabbit" and game.board.alive(game.board.parts[i]):
 			game.hover_idx = i
 			break
 	if game.hover_idx < 0:
@@ -58,7 +58,7 @@ func _ready() -> void:
 	game.pull_drag = false
 
 	# 拖曳預覽：抓第一張未放置的牌拖到盤面中間（先把本球額度還原成 3，示意圖才是綠的）
-	game.place_left = game.PLACE_PER_BALL
+	game.place_left = game.place_cap()
 	for i in game.hand.size():
 		if not bool(game.hand[i]["placed"]):
 			game.drag_idx = i
@@ -86,7 +86,7 @@ func _ready() -> void:
 		await _frames(3)
 		await _save("v4_12_quota")
 		game.drag_idx = -1
-		game.place_left = game.PLACE_PER_BALL
+		game.place_left = game.place_cap()
 		game._drag_update(Vector2(-200, -200))
 
 	# 旋轉預覽：抓一張三角牌轉 90°，確認示意圖跟著轉
@@ -126,16 +126,16 @@ func _ready() -> void:
 	await _save("v4_9_path")
 
 	# 特殊球種：HUD 球數列懸浮說明（5 顆球各自一種球種）
-	game.loadout = ["basic", "oil", "fat", "blade", "spider"]
+	game.loadout = ["basic", "confetti", "bag", "blade", "spider"]
 	game.hover_ball = 1
 	await _frames(3)
 	await _save("v4_13_balltip")
 	game.hover_ball = -1
 
-	# 油膩珠：邊飛邊滴油，盤面留下一條油痕
+	# 彩帶珠：邊飛邊撒彩帶，盤面留下一條彩帶
 	game.state = "flying"
 	game.state_t = 0.0
-	game.balls.spawn(Vector2(150, 250), Vector2(330, -25), Color("#ffd45e"), 0, {}, "oil")
+	game.balls.spawn(Vector2(150, 250), Vector2(330, -25), BDB.tint("confetti"), 0, {}, "confetti")
 	await _physics(46)
 	await _save("v4_15_oil")
 
@@ -145,25 +145,16 @@ func _ready() -> void:
 	await _physics(5)
 	await _save("v4_16_spider")
 
-	# 大肥珠 vs 刀珠削路障
+	# （v4.38 路障系統已刪除，原本的 v4_14_obstacles 截圖段落拿掉）
 	game.web_shots.clear()
-	if game.board.obstacles.size() > 0:
-		var oc: Vector2 = game.board.center_of_ob(0)
-		# 先讓這塊木箱吃兩次刀（10 → 4），耐久條變紅比較看得出來
-		game.board.damage_obstacle(0, 3)
-		game.board.damage_obstacle(0, 3)
-		game.balls.spawn(oc + Vector2(-2, -96), Vector2(0, 560), Color("#9fe8ff"), 0, {}, "blade")
-		game.balls.spawn(oc + Vector2(150, 150), Vector2(-110, 70), Color("#ff9ec2"), 0, {}, "fat")
-		await _physics(14)
-		await _save("v4_14_obstacles")
 	game.balls.clear_all()
 	game.state = "build"
 	await _frames(2)
 
 	# 新球種一覽：6 顆不同球排一排（凍結住，純看外觀）＋ HUD 換成新球種
-	game.loadout = ["ember", "hive", "rubber", "fuse", "mult"]
+	game.loadout = ["ember", "hive", "beat", "fuse", "mult"]
 	game.hover_ball = 2
-	var row: Array = ["ember", "hive", "rubber", "fuse", "mult", "lucky"]
+	var row: Array = ["ember", "hive", "beat", "fuse", "mult", "lucky"]
 	for i in range(row.size()):
 		var b = game.balls.spawn(Vector2(120.0 + float(i) * 96.0, 430.0), Vector2.ZERO,
 			BDB.tint(String(row[i])), 0, {}, String(row[i]))
@@ -176,7 +167,7 @@ func _ready() -> void:
 	await _frames(2)
 
 	# 火焰珠：沿路留火痕
-	game.oil_marks.clear()
+	game.confetti_marks.clear()
 	game.ember_marks.clear()
 	game.state = "flying"
 	game.state_t = 0.0
