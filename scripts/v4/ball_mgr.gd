@@ -32,7 +32,6 @@ const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
 const MAX_NUDGE := 4
-const NUDGE_STEP := 0.5       # 每多救一次，推力多這麼多
 const HIT_COOLDOWN_MS := 110
 # 落地分：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
 const LAND_BASE := 70.0
@@ -272,8 +271,6 @@ func _nudge(b: RigidBody2D, t: float, v: Vector2, replace: bool) -> void:
 		_settle(b, SETTLE_STUCK)
 		return
 	b.set_meta("nudge_t", t)
-	# v4.80：一次比一次用力（×1、1.5、2、2.5），掉進凹槽的小豬才爬得出來
-	v *= 1.0 + NUDGE_STEP * float(n - 1)
 	b.linear_velocity = v if replace else b.linear_velocity + v
 	if host.has_method("on_ball_nudge"):
 		host.on_ball_nudge(b, n, MAX_NUDGE)
