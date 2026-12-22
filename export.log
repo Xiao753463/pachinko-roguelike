@@ -19,7 +19,7 @@ MCP | plugin disabled in headless mode
 [   0% ] [90m[1m_update_scan_actions[22m | Started 掃描動作中... (5 steps)[39m[0m
 [   0% ] [90m[1m_update_scan_actions[22m | v4_72_aim.png[39m[0m
 [  16% ] [90m[1m_update_scan_actions[22m | v4_72_board.png[39m[0m
-[  33% ] [90m[1m_update_scan_actions[22m | v4_72_flight_p30.png[39m[0m
+[  33% ] [90m[1m_update_scan_actions[22m | v4_72_flight_p35.png[39m[0m
 [  50% ] [90m[1m_update_scan_actions[22m | v4_72_flight_p100.png[39m[0m
 [  66% ] [90m[1m_update_scan_actions[22m | v4_72_landed.png[39m[0m
 [92m[ DONE ][39m [1m_update_scan_actions[22m
@@ -33,7 +33,7 @@ MCP | plugin disabled in headless mode
 [   0% ] [90m[1mreimport[22m | 執行預先重新匯入作業…[39m[0m
 [   0% ] [90m[1mreimport[22m | v4_72_aim.png[39m[0m
 [  16% ] [90m[1mreimport[22m | v4_72_board.png[39m[0m
-[  33% ] [90m[1mreimport[22m | v4_72_flight_p30.png[39m[0m
+[  33% ] [90m[1mreimport[22m | v4_72_flight_p35.png[39m[0m
 [  50% ] [90m[1mreimport[22m | v4_72_flight_p100.png[39m[0m
 [  66% ] [90m[1mreimport[22m | v4_72_landed.png[39m[0m
 [  83% ] [90m[1mreimport[22m | 完成素材匯入...[39m[0m
@@ -95,7 +95,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  11% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/dock_panels/dock_palette.gdc[39m[0m
 [  11% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/dock_panels/log_viewer.gdc[39m[0m
 [  11% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/dock_panels/port_picker_panel.gdc[39m[0m
-[  12% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/dock_panels/status_dot.gdc[39m[0m
+[  11% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/dock_panels/status_dot.gdc[39m[0m
 [  12% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/export/mcp_export_plugin.gdc[39m[0m
 [  12% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/_node_validator.gdc[39m[0m
 [  12% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/_param_validators.gdc[39m[0m
@@ -145,7 +145,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  22% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/shader_handler.gdc[39m[0m
 [  22% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/signal_handler.gdc[39m[0m
 [  22% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/test_handler.gdc[39m[0m
-[  23% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/texture_handler.gdc[39m[0m
+[  22% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/texture_handler.gdc[39m[0m
 [  23% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/theme_handler.gdc[39m[0m
 [  23% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/tilemap_handler.gdc[39m[0m
 [  23% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/handlers/tileset_handler.gdc[39m[0m
@@ -154,7 +154,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  24% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/runtime/draw_recipe.gdc[39m[0m
 [  24% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/runtime/editor_logger.gdc[39m[0m
 [  24% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/runtime/game_helper.gdc[39m[0m
-[  25% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/runtime/game_logger.gdc[39m[0m
+[  24% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/runtime/game_logger.gdc[39m[0m
 [  25% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/runtime/validation_logger.gdc[39m[0m
 [  25% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/testing/script_error_capture.gdc[39m[0m
 [  25% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/testing/test_runner.gdc[39m[0m
@@ -186,7 +186,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  31% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/release_verifier.gdc[39m[0m
 [  31% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/resource_builders.gdc[39m[0m
 [  31% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/resource_inspector.gdc[39m[0m
-[  32% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/resource_io.gdc[39m[0m
+[  31% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/resource_io.gdc[39m[0m
 [  32% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/scene_path.gdc[39m[0m
 [  32% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/screenshot_encode.gdc[39m[0m
 [  32% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/script_work.gdc[39m[0m
@@ -204,7 +204,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  34% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/uv_cache_cleanup.gdc[39m[0m
 [  34% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/uv_resolution_policy.gdc[39m[0m
 [  34% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/variant_serializer.gdc[39m[0m
-[  35% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/windows_port_reservation.gdc[39m[0m
+[  34% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/utils/windows_port_reservation.gdc[39m[0m
 [  35% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/client_configurator.gdc[39m[0m
 [  35% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/connection.gdc[39m[0m
 [  35% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/dispatcher.gdc[39m[0m
@@ -213,7 +213,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  36% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/migration_coordinator.gdc[39m[0m
 [  36% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/migration_fallback.gdc[39m[0m
 [  36% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/plugin.gdc[39m[0m
-[  37% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/telemetry.gdc[39m[0m
+[  36% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/telemetry.gdc[39m[0m
 [  37% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/tool_catalog.gdc[39m[0m
 [  37% ] [90m[1msavepack[22m | 儲存檔案：res://addons/godot_ai/vision_routing.gdc[39m[0m
 [  37% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/lcd_sheet.png-21ebdee48b689eec861b3dca21c0fa64.ctex[39m[0m
@@ -238,7 +238,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  41% ] [90m[1msavepack[22m | 儲存檔案：res://scripts/build_main.gdc[39m[0m
 [  41% ] [90m[1msavepack[22m | 儲存檔案：res://scripts/main.gdc[39m[0m
 [  41% ] [90m[1msavepack[22m | 儲存檔案：res://scripts/parts_db.gdc[39m[0m
-[  42% ] [90m[1msavepack[22m | 儲存檔案：res://scripts/run_state.gdc[39m[0m
+[  41% ] [90m[1msavepack[22m | 儲存檔案：res://scripts/run_state.gdc[39m[0m
 [  42% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/crop_rail.png-54fa85b11c7a561059faa064d5bca1a7.ctex[39m[0m
 [  42% ] [90m[1msavepack[22m | 儲存檔案：res://shots/crop_rail.png.import[39m[0m
 [  42% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/pig_shot.png-a91cce3c5ce820e8045abe0b3a06a77b.ctex[39m[0m
@@ -255,8 +255,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  43% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_3c_pull.png.import[39m[0m
 [  43% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_3_build_parts.png-9cc33721f9b74f26dc9b06d89aa24828.ctex[39m[0m
 [  43% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_3_build_parts.png.import[39m[0m
-[  44% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_4_drag.png-f9d3ab9d489e04ca318b23e1401bf0f3.ctex[39m[0m
-[  44% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_4_drag.png.import[39m[0m
+[  43% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_4_drag.png-f9d3ab9d489e04ca318b23e1401bf0f3.ctex[39m[0m
+[  43% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_4_drag.png.import[39m[0m
 [  44% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_5_flying.png-b3f72cf5a90d0f408b4fe3fe3aeb7e79.ctex[39m[0m
 [  44% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_5_flying.png.import[39m[0m
 [  44% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_6_settle.png-ce3fe8d687b012a7284cf9106d99dae8.ctex[39m[0m
@@ -273,8 +273,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  45% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_10_combo.png.import[39m[0m
 [  45% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_11_rotate.png-70105b8e7970c9056be7737a6643d083.ctex[39m[0m
 [  45% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_11_rotate.png.import[39m[0m
-[  46% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_12_quota.png-b3ac76bc8f915ef28a29a5353e198d07.ctex[39m[0m
-[  46% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_12_quota.png.import[39m[0m
+[  45% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_12_quota.png-b3ac76bc8f915ef28a29a5353e198d07.ctex[39m[0m
+[  45% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_12_quota.png.import[39m[0m
 [  46% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_13_balltip.png-ed8a6f39aeff88d56b5f27daae28fbcd.ctex[39m[0m
 [  46% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_13_balltip.png.import[39m[0m
 [  46% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_14_obstacles.png-8d79363cc5533060d4346b561dee187b.ctex[39m[0m
@@ -291,8 +291,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  47% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_19_fuse.png.import[39m[0m
 [  47% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_20_codex_parts.png-15e0601530badd1110defd43723c0769.ctex[39m[0m
 [  47% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_20_codex_parts.png.import[39m[0m
-[  48% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_21_codex_balls.png-fe94d5466ea3e1cdfb2b3116370e982a.ctex[39m[0m
-[  48% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_21_codex_balls.png.import[39m[0m
+[  47% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_21_codex_balls.png-fe94d5466ea3e1cdfb2b3116370e982a.ctex[39m[0m
+[  47% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_21_codex_balls.png.import[39m[0m
 [  48% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_22_tray_mid.png-498b6beb8703b16caa19800b5f6724ca.ctex[39m[0m
 [  48% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_22_tray_mid.png.import[39m[0m
 [  48% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_23_zoom_flight.png-dd77b28dc78de66737d6afa382b61689.ctex[39m[0m
@@ -309,8 +309,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  49% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_25_flight_score_top.png.import[39m[0m
 [  49% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_28_gate_fly.png-089c8910f037a899173dedcaf54ae0e4.ctex[39m[0m
 [  49% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_28_gate_fly.png.import[39m[0m
-[  50% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_28_gate_pop.png-f36298524e91695baf32d525ddb94550.ctex[39m[0m
-[  50% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_28_gate_pop.png.import[39m[0m
+[  49% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_28_gate_pop.png-f36298524e91695baf32d525ddb94550.ctex[39m[0m
+[  49% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_28_gate_pop.png.import[39m[0m
 [  50% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_29_flight_combo.png-8ee58da3ba300de6b9ba157c348c2e65.ctex[39m[0m
 [  50% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_29_flight_combo.png.import[39m[0m
 [  50% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_30_boss_l3.png-f294984ad781906e31591be88992d5f9.ctex[39m[0m
@@ -319,8 +319,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  50% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_30_boss_l6.png.import[39m[0m
 [  50% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_30_boss_l9.png-82e855d5d8050037a1af8232b720b848.ctex[39m[0m
 [  50% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_30_boss_l9.png.import[39m[0m
-[  51% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_32_rot_free.png-87d91db9e28514100cd32bb4beb2bc7f.ctex[39m[0m
-[  51% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_32_rot_free.png.import[39m[0m
+[  50% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_32_rot_free.png-87d91db9e28514100cd32bb4beb2bc7f.ctex[39m[0m
+[  50% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_32_rot_free.png.import[39m[0m
 [  51% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_33_rot_box.png-28d57dbeb3bf882879dacfd391322dac.ctex[39m[0m
 [  51% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_33_rot_box.png.import[39m[0m
 [  51% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_34_grid_dense.png-1e0c3a91f4ec31447522bf4bfcab633f.ctex[39m[0m
@@ -337,8 +337,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  52% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_37_boss_msg.png.import[39m[0m
 [  52% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_37_build.png-fd6106cccd80aefd86adf4690a13868a.ctex[39m[0m
 [  52% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_37_build.png.import[39m[0m
-[  53% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_37_codex_cover.png-08845fb834776e14313e1ba60ef64c0a.ctex[39m[0m
-[  53% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_37_codex_cover.png.import[39m[0m
+[  52% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_37_codex_cover.png-08845fb834776e14313e1ba60ef64c0a.ctex[39m[0m
+[  52% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_37_codex_cover.png.import[39m[0m
 [  53% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_37_over_3balls.png-50f22ff83da823d096dbec762843a2af.ctex[39m[0m
 [  53% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_37_over_3balls.png.import[39m[0m
 [  53% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_37_select.png-98cb8eba5c3ca0055bc39482073bc72b.ctex[39m[0m
@@ -355,8 +355,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  54% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_39_select.png.import[39m[0m
 [  54% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_39_showcase.png-47a1668298f287ac6990a9e7cd1c6a46.ctex[39m[0m
 [  54% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_39_showcase.png.import[39m[0m
-[  55% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_39_tooltip.png-fcd57ce1e9228d780a505e1d7de6de96.ctex[39m[0m
-[  55% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_39_tooltip.png.import[39m[0m
+[  54% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_39_tooltip.png-fcd57ce1e9228d780a505e1d7de6de96.ctex[39m[0m
+[  54% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_39_tooltip.png.import[39m[0m
 [  55% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_40_build.png-8ec0dcf15f41fa3440588d742a17348a.ctex[39m[0m
 [  55% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_40_build.png.import[39m[0m
 [  55% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_40_clear.png-62764ae514cefaf091079d1e5b99e1ec.ctex[39m[0m
@@ -373,8 +373,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  56% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_41_confetti_trail.png.import[39m[0m
 [  56% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_41_ember_trail.png-dc90181e9c405cd57fa41cf072a38f52.ctex[39m[0m
 [  56% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_41_ember_trail.png.import[39m[0m
-[  57% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_42_ball_row.png-37b9faa8e296ac0de95824279f217cc1.ctex[39m[0m
-[  57% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_42_ball_row.png.import[39m[0m
+[  56% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_42_ball_row.png-37b9faa8e296ac0de95824279f217cc1.ctex[39m[0m
+[  56% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_42_ball_row.png.import[39m[0m
 [  57% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_42_board_pigs.png-59f98f27bd67a10d2aca08e764fac3ac.ctex[39m[0m
 [  57% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_42_board_pigs.png.import[39m[0m
 [  57% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_42_codex_pigs.png-b119c9ff573f86cfcae7fe171a2cb58b.ctex[39m[0m
@@ -391,8 +391,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  58% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_codex.png.import[39m[0m
 [  58% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_codex_balls.png-f2a34aa67eb5ec4cf89c67727a0076e7.ctex[39m[0m
 [  58% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_codex_balls.png.import[39m[0m
-[  59% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_intro_l1.png-f5fd07ff1bb9b0450906ed964f373f17.ctex[39m[0m
-[  59% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_intro_l1.png.import[39m[0m
+[  58% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_intro_l1.png-f5fd07ff1bb9b0450906ed964f373f17.ctex[39m[0m
+[  58% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_intro_l1.png.import[39m[0m
 [  59% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_intro_l6.png-7d1e904fb83ee8f153b740565976148d.ctex[39m[0m
 [  59% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_intro_l6.png.import[39m[0m
 [  59% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_intro_l9.png-e85d15b68753a107bf68e1d94a8b6399.ctex[39m[0m
@@ -409,8 +409,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  60% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_select.png.import[39m[0m
 [  60% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_shop.png-5b03908e3a79daea79fea7c419306d5a.ctex[39m[0m
 [  60% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_shop.png.import[39m[0m
-[  61% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_shop_broke.png-262faf2da5ed5efd9aacbb2ce0ada586.ctex[39m[0m
-[  61% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_shop_broke.png.import[39m[0m
+[  60% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_43_shop_broke.png-262faf2da5ed5efd9aacbb2ce0ada586.ctex[39m[0m
+[  60% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_43_shop_broke.png.import[39m[0m
 [  61% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_45_catch.png-06cf56c363e57f4d6df9d04a083efd5d.ctex[39m[0m
 [  61% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_45_catch.png.import[39m[0m
 [  61% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_45_showcase.png-6034dfc29838da9e603312bedac860dc.ctex[39m[0m
@@ -419,8 +419,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  61% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_47_animals.png.import[39m[0m
 [  61% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_47_animals_colliders.png-4d7c650718a20916591d88423efea96b.ctex[39m[0m
 [  61% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_47_animals_colliders.png.import[39m[0m
-[  62% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_47_showcase.png-7fd11f724c308adb88058a427f1577ff.ctex[39m[0m
-[  62% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_47_showcase.png.import[39m[0m
+[  61% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_47_showcase.png-7fd11f724c308adb88058a427f1577ff.ctex[39m[0m
+[  61% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_47_showcase.png.import[39m[0m
 [  62% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_48_animals.png-e8525ae7327c28aceb6bff8face72343.ctex[39m[0m
 [  62% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_48_animals.png.import[39m[0m
 [  62% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_48_animals_colliders.png-35da210f56063d178629f3574573e993.ctex[39m[0m
@@ -437,8 +437,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  63% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_49_select.png.import[39m[0m
 [  63% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_49_shop.png-059223f900543763dd9796647721b316.ctex[39m[0m
 [  63% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_49_shop.png.import[39m[0m
-[  64% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_52_sell_after.png-04e9a6b49501217765eb9fd8c56ca364.ctex[39m[0m
-[  64% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_52_sell_after.png.import[39m[0m
+[  63% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_52_sell_after.png-04e9a6b49501217765eb9fd8c56ca364.ctex[39m[0m
+[  63% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_52_sell_after.png.import[39m[0m
 [  64% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_52_sell_broke.png-81d528b19a828d0069ffb438e556304f.ctex[39m[0m
 [  64% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_52_sell_broke.png.import[39m[0m
 [  64% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_52_sell_many.png-a733d87f87e258db5eb694482ddaf4b7.ctex[39m[0m
@@ -455,8 +455,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  65% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_53_hand_full.png.import[39m[0m
 [  65% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_53_hand_spent.png-a8d4fe9f4d2380d9e77e9be3b376050f.ctex[39m[0m
 [  65% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_53_hand_spent.png.import[39m[0m
-[  66% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_53_select.png-cc1368af051b7deeac95dd3f8d6e8c0f.ctex[39m[0m
-[  66% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_53_select.png.import[39m[0m
+[  65% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_53_select.png-cc1368af051b7deeac95dd3f8d6e8c0f.ctex[39m[0m
+[  65% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_53_select.png.import[39m[0m
 [  66% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_53_tip.png-e77fb2b42ff8574b0b5b45f91730b06e.ctex[39m[0m
 [  66% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_53_tip.png.import[39m[0m
 [  66% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_55_build.png-3196397a1081ca8c11edad7e22d45ed3.ctex[39m[0m
@@ -473,8 +473,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  66% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_59_showcase.png.import[39m[0m
 [  66% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_59_tip_camera.png-07df4be33f955052487769f43247f8b4.ctex[39m[0m
 [  66% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_59_tip_camera.png.import[39m[0m
-[  67% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_59_tip_fan.png-4ea24619a3c494a6912ab57775d8a9d9.ctex[39m[0m
-[  67% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_59_tip_fan.png.import[39m[0m
+[  66% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_59_tip_fan.png-4ea24619a3c494a6912ab57775d8a9d9.ctex[39m[0m
+[  66% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_59_tip_fan.png.import[39m[0m
 [  67% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_59_tip_fence.png-1db7709b2e9dce9a73bc125d6b9e4264.ctex[39m[0m
 [  67% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_59_tip_fence.png.import[39m[0m
 [  67% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_59_tip_seal.png-ec7f0813b33242dd7e718588239ebee7.ctex[39m[0m
@@ -491,8 +491,8 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  68% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_65_hud_boss.png.import[39m[0m
 [  68% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_65_intro_l4.png-97d95fb5b99930f5e6b774f5289616bf.ctex[39m[0m
 [  68% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_65_intro_l4.png.import[39m[0m
-[  69% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_65_loot_l3.png-23aef1b80ce6486a9e420119aabbee3e.ctex[39m[0m
-[  69% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_65_loot_l3.png.import[39m[0m
+[  68% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_65_loot_l3.png-23aef1b80ce6486a9e420119aabbee3e.ctex[39m[0m
+[  68% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_65_loot_l3.png.import[39m[0m
 [  69% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_65_loot_l6_full.png-a553a650bab4d9ac145cb93a5a128939.ctex[39m[0m
 [  69% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_65_loot_l6_full.png.import[39m[0m
 [  69% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_65_shop.png-9b976c5e630b4d1312bbccafed9b9a5c.ctex[39m[0m
@@ -501,16 +501,16 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  69% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_65_shop_held_tip.png.import[39m[0m
 [  69% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_65_shop_tip.png-5b93a64a138080f7a5deecfb0b1198ea.ctex[39m[0m
 [  69% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_65_shop_tip.png.import[39m[0m
-[  70% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_67_codex_relics.png-101dd25ffee2aac61a247d8baaf96128.ctex[39m[0m
-[  70% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_67_codex_relics.png.import[39m[0m
+[  69% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_67_codex_relics.png-101dd25ffee2aac61a247d8baaf96128.ctex[39m[0m
+[  69% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_67_codex_relics.png.import[39m[0m
 [  70% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_67_hud_relics.png-11740409308fd81927ff104681a7c1d8.ctex[39m[0m
 [  70% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_67_hud_relics.png.import[39m[0m
 [  70% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_68_stuck_cue.png-a8b20e84f5c8e2cd5ba12ab0d5adee94.ctex[39m[0m
 [  70% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_68_stuck_cue.png.import[39m[0m
 [  70% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_69_ball_feel.png-25271cc4a18b639990d018d5c707dded.ctex[39m[0m
 [  70% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_69_ball_feel.png.import[39m[0m
-[  71% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_70_cross.png-613d3230d7249e3853581449eadb6860.ctex[39m[0m
-[  71% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_70_cross.png.import[39m[0m
+[  70% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_70_cross.png-613d3230d7249e3853581449eadb6860.ctex[39m[0m
+[  70% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_70_cross.png.import[39m[0m
 [  71% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_71_mouth.png-a5e72549472fb256009c3d0c6aecf0a4.ctex[39m[0m
 [  71% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_71_mouth.png.import[39m[0m
 [  71% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_aim.png-5bcd8ef393b9ffa1fbf075f9f2af921e.ctex[39m[0m
@@ -519,10 +519,12 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  71% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_72_board.png.import[39m[0m
 [  71% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_flight.png-0191309f6baae5aa721b8fd0d1f488b6.ctex[39m[0m
 [  71% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_72_flight.png.import[39m[0m
-[  72% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_flight_p20.png-40b020bc8eb7a253fc00f4a3f9d0dc8d.ctex[39m[0m
-[  72% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_72_flight_p20.png.import[39m[0m
+[  71% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_flight_p20.png-40b020bc8eb7a253fc00f4a3f9d0dc8d.ctex[39m[0m
+[  71% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_72_flight_p20.png.import[39m[0m
 [  72% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_flight_p30.png-e17c8844d9ad688fbd5000dc8bd2a0da.ctex[39m[0m
 [  72% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_72_flight_p30.png.import[39m[0m
+[  72% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_flight_p35.png-a8b12d9ca9c912ec6a6991229e09045f.ctex[39m[0m
+[  72% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_72_flight_p35.png.import[39m[0m
 [  72% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_flight_p100.png-607247fa0cfa3ad34bfa7ad2f4363674.ctex[39m[0m
 [  72% ] [90m[1msavepack[22m | 儲存檔案：res://shots/v4_72_flight_p100.png.import[39m[0m
 [  72% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/imported/v4_72_landed.png-1517d0a65597e6a56a0141e262775662.ctex[39m[0m
@@ -536,7 +538,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  74% ] [90m[1msavepack[22m | 儲存檔案：res://tests/ball_look_shot.gdc[39m[0m
 [  74% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-46b41129bc0c56e162ba0f9911d94fc3-ball_look_shot.scn[39m[0m
 [  74% ] [90m[1msavepack[22m | 儲存檔案：res://tests/ball_type_test.gdc[39m[0m
-[  74% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-2df68c2e2bf80158fd2ae62c81e7ea3c-ball_type_test.scn[39m[0m
+[  75% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-2df68c2e2bf80158fd2ae62c81e7ea3c-ball_type_test.scn[39m[0m
 [  75% ] [90m[1msavepack[22m | 儲存檔案：res://tests/boss_test.gdc[39m[0m
 [  75% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-fbee44b4ab543a05a8f15ae0912e3365-boss_test.scn[39m[0m
 [  75% ] [90m[1msavepack[22m | 儲存檔案：res://tests/catch_shot.gdc[39m[0m
@@ -545,7 +547,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  76% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-5bf1127c9ac0fd093358ff5a050bf418-catch_test.scn[39m[0m
 [  76% ] [90m[1msavepack[22m | 儲存檔案：res://tests/clear_shot.gdc[39m[0m
 [  76% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-51351d9b89e26713747bf8e782094f1f-clear_shot.scn[39m[0m
-[  76% ] [90m[1msavepack[22m | 儲存檔案：res://tests/consume_test.gdc[39m[0m
+[  77% ] [90m[1msavepack[22m | 儲存檔案：res://tests/consume_test.gdc[39m[0m
 [  77% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-de1a75321e01c659cb43b6add10b82c0-consume_test.scn[39m[0m
 [  77% ] [90m[1msavepack[22m | 儲存檔案：res://tests/cross_play.gdc[39m[0m
 [  77% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-30df315009a950d8e29a8e337dd0061b-cross_play.scn[39m[0m
@@ -554,7 +556,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  78% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-55666e486ba07b9cb0acb9045c9786f6-cross_shot.scn[39m[0m
 [  78% ] [90m[1msavepack[22m | 儲存檔案：res://tests/deck_test.gdc[39m[0m
 [  78% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-66f1e32985818e0bb773d7131501ee98-deck_test.scn[39m[0m
-[  78% ] [90m[1msavepack[22m | 儲存檔案：res://tests/dispatch_shot.gdc[39m[0m
+[  79% ] [90m[1msavepack[22m | 儲存檔案：res://tests/dispatch_shot.gdc[39m[0m
 [  79% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-3c4ca61c41aa74a8211edbf67e3f3aad-dispatch_shot.scn[39m[0m
 [  79% ] [90m[1msavepack[22m | 儲存檔案：res://tests/dispatch_test.gdc[39m[0m
 [  79% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-0b5924f1165338655091c07672f87095-dispatch_test.scn[39m[0m
@@ -595,7 +597,7 @@ MCP | export: stripping autoload/_mcp_game_helper from the exported pack (restor
 [  87% ] [90m[1msavepack[22m | 儲存檔案：res://tests/relic_shot.gdc[39m[0m
 [  87% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-bf5d2a7416247b201f5d1a0d7d60830a-relic_shot.scn[39m[0m
 [  87% ] [90m[1msavepack[22m | 儲存檔案：res://tests/relic_test.gdc[39m[0m
-[  87% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-c4c28b1c49f3bfc211cc84f21e058e6a-relic_test.scn[39m[0m
+[  88% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-c4c28b1c49f3bfc211cc84f21e058e6a-relic_test.scn[39m[0m
 [  88% ] [90m[1msavepack[22m | 儲存檔案：res://tests/rot_test.gdc[39m[0m
 [  88% ] [90m[1msavepack[22m | 儲存檔案：res://.godot/exported/133200997/export-be824a44ee24c6191a3a0514c871d952-rot_test.scn[39m[0m
 [  88% ] [90m[1msavepack[22m | 儲存檔案：res://tests/sell_shot.gdc[39m[0m

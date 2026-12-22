@@ -512,7 +512,7 @@ func _build_frame() -> void:
 	# v4.72：盤面頂端不封頂，圓弧整個搬到盤面上方的「軌道頭部」；
 	# 球從洞口（盤面上方約 130px）以拋物線掉進天空區，任何格子都不必禁放。
 	_wall(Vector2((G.FX0 - 2.0 + G.RAIL_CH_X + 20.0) * 0.5, G.HEAD_CEIL),
-		Vector2(G.RAIL_CH_X + 20.0, G.HEAD_CEIL), 4.0, 0.30)                        # 天花板（v4.72d 拉高到 44）
+		Vector2(G.RAIL_CH_X + 20.0, G.HEAD_CEIL), 4.0, 0.30)                        # 天花板（v4.72e 拉到 12）
 	_wall(Vector2(G.FX0 - 2.0, (G.HEAD_CEIL + G.LAND_Y) * 0.5),
 		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, 0.40)                                  # 左牆（補到天花板）
 	_wall(Vector2(G.FX1 + 2.0, (G.HEAD_CEIL + G.LAND_Y) * 0.5),

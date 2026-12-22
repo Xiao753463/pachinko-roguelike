@@ -1105,10 +1105,10 @@ func _launch(power: float) -> void:
 			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
 			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
 		ball.set_meta("gret", false)
-		# v4.72d：球要「往上射」不是往下砸——出洞口 30° 往左上，先明顯爬升再滑出去，
-		# 力道只決定飛多遠（1 格 300 → 10 格 700）。
-		var ang := deg_to_rad(30.0)
-		var spd := lerpf(300.0, 700.0, power)
+		# v4.72e：要「衝上天」——出洞口 42° 往左上，球會明顯爬升一大段再滑出去，
+		# 力道只決定飛多遠（1 格 380 → 10 格 660）。
+		var ang := deg_to_rad(42.0)
+		var spd := lerpf(380.0, 660.0, power)
 		ball.set_meta("gvel", Vector2(-cos(ang), -sin(ang)) * spd)
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
