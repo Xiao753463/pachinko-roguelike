@@ -1,0 +1,125 @@
+extends Node2D
+
+# v4.74：兩種擺放方式的檢查
+#   1) 點一下手牌 → 抓著（drag_hold）→ 移動 → 再點一下才放下
+#   2) 按住拖曳（移動超過門檻）→ 放開就放下（原本的方式不受影響）
+#   3) 抓著時滾輪↑＝順時針（+15°）、滾輪↓＝逆時針（-15°）
+#   godot --headless --fixed-fps 120 --path . "res://tests/hold_place_test.tscn"
+
+const DB = preload("res://scripts/v4/part_db.gd")
+const G = preload("res://scripts/v4/geom.gd")
+
+var game: Node2D
+var fails := 0
+
+
+func _ready() -> void:
+	game = load("res://Game.tscn").instantiate()
+	add_child(game)
+	await _frames(6)
+	game.debug = true
+	game.start_run("nail")
+	await _frames(10)
+	game.state = "build"
+	game.intro_t = 0.0
+	await _frames(2)
+
+	_check_tap_grab()
+	await _frames(2)
+	_check_drag_still_works()
+	await _frames(2)
+	if fails == 0:
+		print("HOLD_PLACE ALL OK")
+	else:
+		print("HOLD_PLACE FAILS ", fails)
+	get_tree().quit()
+
+
+# 找一個「這張卡放得下」的格子，回傳該格中心的螢幕座標
+func _find_valid_spot(hi: int) -> Vector2:
+	var id := String(game.hand[hi]["id"])
+	var rot := int(game.hand[hi].get("rot", 0))
+	var fp: Vector2i = game.board.foot(id, rot)
+	for cy in range(0, G.ROWS - fp.y + 1):
+		for cx in range(0, G.COLS - fp.x + 1):
+			if game.board.can_place(id, cx, cy, fp.x, fp.y, -1) and DB.region_fits(id, cy, fp.y):
+				return Vector2(G.FX0 + (float(cx) + float(fp.x) * 0.5) * G.CELL,
+					G.FY0 + (float(cy) + float(fp.y) * 0.5) * G.CELL)
+	return Vector2(-9999, -9999)
+
+
+func _check_tap_grab() -> void:
+	var hi := 0
+	var card: Rect2 = game._hand_rect(hi)
+	var cpos := card.get_center()
+	var before: int = game.board.parts.size()
+
+	game._on_press(cpos)
+	game._on_release(cpos)
+	_check("tap_grab_holds", game.drag_hold and game.drag_idx == hi)
+	_check("tap_grab_not_placed", game.board.parts.size() == before)
+
+	# 抓著時滾輪往上 → 角度 +15（順時針）
+	var r0: int = game.drag_rot
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_WHEEL_UP
+	ev.pressed = true
+	game._unhandled_input(ev)
+	var r1: int = game.drag_rot
+	_check("wheel_up_cw", r1 == posmod(r0 + 15, 360))
+
+	ev = InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	ev.pressed = true
+	game._unhandled_input(ev)
+	_check("wheel_down_ccw", game.drag_rot == r0)
+
+	# 移到一個合法格子：預覽要合法，但還沒放下
+	var spot := _find_valid_spot(hi)
+	_check("found_spot", spot.x > -9000)
+	game._pointer_move(spot)
+	_check("hold_preview_valid", game.drag_valid)
+	_check("hold_not_placed_yet", game.board.parts.size() == before)
+
+	# 再點一下 → 放下
+	game._on_press(spot)
+	game._on_release(spot)
+	_check("hold_placed", game.board.parts.size() == before + 1)
+	_check("hold_released", not game.drag_hold and game.drag_idx < 0)
+
+
+func _check_drag_still_works() -> void:
+	# 找一張還沒擺的手牌
+	var hi := -1
+	for i in game.hand.size():
+		if not bool(game.hand[i]["placed"]):
+			hi = i
+			break
+	if hi < 0:
+		print("CHECK drag_skip (no card)")
+		return
+	var before: int = game.board.parts.size()
+	var cpos: Vector2 = game._hand_rect(hi).get_center()
+	game._on_press(cpos)
+	# 拖動超過門檻 → 不算點擊
+	game._pointer_move(cpos + Vector2(0, -60))
+	_check("drag_not_hold", not game.drag_hold)
+	var spot := _find_valid_spot(hi)
+	game._pointer_move(spot)
+	var ok: bool = game.drag_valid
+	game._on_release(spot)
+	_check("drag_preview_valid", ok)
+	_check("drag_placed", game.board.parts.size() == before + 1)
+
+
+func _check(name: String, ok: bool) -> void:
+	if ok:
+		print("CHECK ", name, " OK")
+	else:
+		fails += 1
+		print("CHECK ", name, " FAIL")
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame

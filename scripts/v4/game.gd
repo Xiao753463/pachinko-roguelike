@@ -350,6 +350,11 @@ var drag_rot := 0
 var drag_cell := Vector2i(-1, -1)
 var drag_valid := false
 var drag_region_ok := true      # 拖曳中的動物是否在自己的區域（空／陸／海）裡
+# v4.74：新增「點一下抓起、再點一下放下」的擺放方式（跟原本按住拖曳並存）
+var drag_tap_ok := false        # 手牌按著還沒移動 → 放開就進入抓著模式
+var drag_press_pos := Vector2.ZERO
+var drag_press_ms := 0
+var drag_hold := false          # 抓著中：跟著滑鼠跑，點一下才放下
 var place_left := DB.DISPATCH_DEFAULT   # 本隻小豬剩下的派遣點
 var place_extra := 0   # 額外派遣點（獎勵用，目前沒有來源；每顆球加在派系預算上）
 var move_idx := -1
@@ -1057,6 +1062,8 @@ func level_to_pull(lv: int) -> float:
 func fire() -> void:
 	if state != "build":
 		return
+	if drag_hold or drag_idx >= 0:
+		_hold_cancel()   # v4.74：還抓著零件就直接發射 → 先放回手牌
 	_recycle_hand()
 	state = "aim"
 	aim_t = 0.0
@@ -2708,6 +2715,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					_leave_shop()
 				return
 			KEY_ESCAPE:
+				# v4.74：抓著零件時 Esc 直接放回手牌
+				if drag_hold and drag_idx >= 0:
+					_hold_cancel()
+					message = "放回手牌"
+					message_t = 1.2
+					return
 				# 圖鑑要先判斷：從商店開圖鑑時按 Esc 只關圖鑑，不會連帶離開商店
 				if state == "codex":
 					state = codex_back
@@ -2739,7 +2752,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP
 				or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			if drag_idx >= 0 or move_idx >= 0:
-				_rotate_step(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+				# v4.74：滾輪往上＝順時針、往下＝逆時針（跟 Q／E 一致）
+				_rotate_step(1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
 	elif event is InputEventMouseMotion:
 		var mpos := get_global_mouse_position()
 		if pull_drag and state == "aim":
@@ -2752,6 +2766,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # 指標移動（滑鼠 motion；headless 測試直接呼叫）：托盤上按住的夥伴拖動夠遠就開始搬
 func _pointer_move(mpos: Vector2) -> void:
+	# v4.74：手牌按著但已經移動超過門檻 → 這是拖曳，不是「點一下抓起」
+	if drag_tap_ok and mpos.distance_to(drag_press_pos) > TAP_MAX_DIST:
+		drag_tap_ok = false
 	if pend_move_idx >= 0 and mpos.distance_to(pend_move_pos) > TAP_MAX_DIST:
 		var pi := pend_move_idx
 		pend_move_idx = -1
@@ -3014,6 +3031,24 @@ func _on_press(pos: Vector2) -> void:
 			return
 	if state != "build":
 		return
+	# v4.74：抓著中（點一下抓起）→ 這一擊就是「放下」；點發射鈕或手牌區則是取消
+	if drag_hold and drag_idx >= 0:
+		if BTN_MAIN.has_point(pos):
+			_hold_cancel()
+			fire()
+			return
+		if _hand_panel().has_point(pos):
+			_hold_cancel()
+			message = "放回手牌"
+			message_t = 1.4
+			queue_redraw()
+			return
+		if drag_valid and _place_held():
+			return
+		message = "這裡放不下——換個位置（滾輪旋轉、Esc 放回）"
+		message_t = 1.6
+		queue_redraw()
+		return
 	# v4.51：上一次拖曳的放開事件遺失（游標拖出視窗放開等）→ 先把搬到一半的夥伴放回原位，
 	# 不然牠會一直卡在 cx = -99（看不到也點不到）
 	_cancel_stale_drag()
@@ -3052,6 +3087,10 @@ func _on_press(pos: Vector2) -> void:
 		elif not bool(hand[hi]["placed"]):
 			drag_idx = hi
 			drag_rot = int(hand[hi].get("rot", 0))
+			drag_hold = false
+			drag_tap_ok = true          # v4.74：按著沒移動就放開 → 進入「抓著」模式
+			drag_press_pos = pos
+			drag_press_ms = Time.get_ticks_msec()
 			_drag_update(pos)
 		return
 	if under_animal:
@@ -3093,6 +3132,39 @@ func _is_seed(idx: int) -> bool:
 	return idx >= 0 and idx < board.parts.size() and bool(board.parts[idx].get("seed", false))
 
 
+# v4.74：把抓著的（或拖著的）手牌放到現在的格子；成功回 true 並結束抓取
+func _place_held() -> bool:
+	if drag_idx < 0 or drag_idx >= hand.size() or not drag_valid:
+		return false
+	var id := String(hand[drag_idx]["id"])
+	var idx: int = board.place(id, drag_cell.x, drag_cell.y, drag_rot, -1)
+	if idx < 0:
+		return false
+	_relocate_coins_under(drag_cell.x, drag_cell.y,
+		int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
+	_mark_placed(drag_idx, idx)
+	_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
+		DB.region_color(id), 26.0, "ring")
+	_add_shake(1.0)
+	message = "派遣點剩 %d/%d" % [place_left, place_cap()]
+	message_t = 1.4
+	drag_idx = -1
+	drag_valid = false
+	drag_hold = false
+	drag_tap_ok = false
+	queue_redraw()
+	return true
+
+
+# v4.74：取消抓取（Esc／點手牌區／點發射鈕），卡片回到手牌
+func _hold_cancel() -> void:
+	drag_idx = -1
+	drag_valid = false
+	drag_hold = false
+	drag_tap_ok = false
+	queue_redraw()
+
+
 # 放開事件遺失時的保險：搬到一半的夥伴放回原位、拖到一半的手牌取消
 func _cancel_stale_drag() -> void:
 	if move_idx >= 0:
@@ -3101,6 +3173,8 @@ func _cancel_stale_drag() -> void:
 		move_idx = -1
 	drag_idx = -1
 	drag_valid = false
+	drag_hold = false
+	drag_tap_ok = false
 
 
 func _on_release(pos: Vector2) -> void:
@@ -3117,19 +3191,23 @@ func _on_release(pos: Vector2) -> void:
 		queue_redraw()
 		return
 	if drag_idx >= 0:
+		# v4.74：只是點一下手牌（沒拖動）→ 抓起牠，等下一次點擊才放下
+		if drag_tap_ok and pos.distance_to(drag_press_pos) <= TAP_MAX_DIST \
+				and Time.get_ticks_msec() - drag_press_ms <= TAP_MAX_MS:
+			drag_tap_ok = false
+			drag_hold = true
+			_drag_update(pos)
+			message = "抓著 %s：移動滑鼠挑位置、點一下放下，滾輪↑順時針／↓逆時針，Esc 放回" % \
+				String(DB.def(String(hand[drag_idx]["id"]))["name"])
+			message_t = 2.6
+			queue_redraw()
+			return
+		drag_tap_ok = false
 		if drag_valid:
-			var id := String(hand[drag_idx]["id"])
-			var idx: int = board.place(id, drag_cell.x, drag_cell.y, drag_rot, -1)
-			_relocate_coins_under(drag_cell.x, drag_cell.y,
-				int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
-			_mark_placed(drag_idx, idx)
-			_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
-				DB.region_color(id), 26.0, "ring")
-			_add_shake(1.0)
-			message = "派遣點剩 %d/%d" % [place_left, place_cap()]
-			message_t = 1.4
+			_place_held()
 		drag_idx = -1
 		drag_valid = false
+		drag_hold = false
 		queue_redraw()
 	elif move_idx >= 0:
 		if pos.distance_to(move_press_pos) <= TAP_MAX_DIST and Time.get_ticks_msec() - move_press_ms <= TAP_MAX_MS:
@@ -5511,7 +5589,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 花派遣點派夥伴 → 其餘進棄牌區 → 發射；牌庫不足 %d 張時把棄牌洗回" % [DRAW_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 904, "聲勢過突破線就解放園區（不用打完 %d 隻），到地下補給站招募夥伴，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "機台分成 鳥園／草原區／水族館：夥伴只能放在自己的區域，終點站都在水族館", 11, COMIC.RED, 0.0)
-	COMIC.ctext(ci, font, 360, 952, "拖曳放置　點一下夥伴轉 45°　Q／E／滾輪微調 15°　彈射器發射　1／2／3 選派系　C 名冊", 11, C_SLATE, 0.0)
+	COMIC.ctext(ci, font, 360, 952, "點手牌抓起再點一次放下（或按住拖曳）　滾輪↑順時針／↓逆時針　Q／E 15°　點夥伴轉 45°　彈射器發射　C 名冊", 11, C_SLATE, 0.0)
 	# 圖鑑入口：霧白按鈕＋粗框（放在卡片與說明便條之間）
 	var cbtn := CDX_OPEN
 	COMIC.rrect(ci, Rect2(cbtn.position + Vector2(0, 6), cbtn.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))

@@ -268,7 +268,7 @@ func _tray_drag() -> void:
 	game._on_release(dot)
 	tap_ok = tap_ok and _at(si, Vector2i(cx, cy))
 	_check("tray_tap_info", tap_ok)
-	var dst := Vector2i(4, cy - 4)
+	var dst := Vector2i(4, cy - 2)
 	_drag(dot, _target_pos(id, dst, 0))
 	_check("tray_drag", _at(si, dst), "at=(%d,%d)" % [int(board.parts[si]["cx"]), int(board.parts[si]["cy"])])
 
@@ -293,7 +293,7 @@ func _rot_invalid_drop() -> void:
 func _stale_release() -> void:
 	_fresh()
 	game.place_left = 0
-	var a: int = board.place("elephant", 2, 14, 0)
+	var a: int = board.place("elephant", 2, 20, 0)
 	var b: int = board.place("elephant", 14, 22, 0)
 	game._on_press(_center(a))
 	_move(_center(a) + Vector2(60, 40))
@@ -302,6 +302,6 @@ func _stale_release() -> void:
 	var dst := _spot("elephant", 0, b, Rect2i(14, 22, 6, 4), 2)
 	_move(_target_pos("elephant", dst, 0))
 	game._on_release(_target_pos("elephant", dst, 0))
-	_check("stale_release", _at(a, Vector2i(2, 14)) and _at(b, dst),
+	_check("stale_release", _at(a, Vector2i(2, 20)) and _at(b, dst),
 		"a=(%d,%d) b=(%d,%d)" % [int(board.parts[a]["cx"]), int(board.parts[a]["cy"]),
 		int(board.parts[b]["cx"]), int(board.parts[b]["cy"])])
