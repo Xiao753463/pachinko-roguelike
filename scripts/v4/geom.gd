@@ -9,10 +9,10 @@ const VIEW_W := 720.0
 const VIEW_H := 1430.0
 
 const FX0 := 55.0
-const FY0 := 300.0
+const FY0 := 239.0           # v4.73：鳥園往上加 3 格（盤面頂端上移，陸/海與底部不動）
 const GS := 2                            # 網格密度：每個設計格切成幾格（零件 w,h 會 ×GS）
 const COLS := 28
-const ROWS := 38
+const ROWS := 41           # v4.73：38 → 41（鳥園 +3 列）
 const CELL := 610.0 / 30.0
 const FX1 := FX0 + COLS * CELL          # 624.3
 const FIELD_BOTTOM := FY0 + ROWS * CELL # 1072.7
@@ -29,7 +29,7 @@ const RAIL_CH_X := 675.0
 const RAIL_R_IN := 6.0
 const RAIL_R_OUT := 84.0
 const ARC_CX := 630.0
-const ARC_CY := 216.0   # 外圈頂 132、外圈底 300（剛好貼齊盤面頂端）
+const ARC_CY := 155.0   # v4.73：跟著盤面上移（外圈頂 71、外圈底 239，剛好貼齊盤面頂端）
 const ARC_DEG := 105.0
 const LAUNCH_Y := 1046.0
 
@@ -40,7 +40,7 @@ const PULL_MAX := 120.0
 const KNOB_Y := 1006.0
 
 # 機台上方軌道頭部：屋頂（球的硬上限）、盤面頂端、軌道槽底
-const HEAD_ROOF := 132.0        # 頭部屋頂（畫面上盤面背景的上緣，純視覺）
+const HEAD_ROOF := 71.0        # 頭部屋頂（畫面上盤面背景的上緣，純視覺）
 const HEAD_CEIL := 12.0         # v4.72e：物理天花板再拉到最頂（球心最低 37），讓球可以「衝上天」
 const RAIL_BOT := 1050.0        # 軌道槽底（彈簧與通道牆的下端）
 
@@ -49,8 +49,8 @@ const ARC_BLOCK_COLS := 0
 const ARC_BLOCK_ROWS := 0
 
 # 空／陸／海三區的分界（設計列，乘 GS 後是實際列）：空 0..9、陸 10..27、海 28..37
-const REGION_SKY_END := 5
-const REGION_SEA_START := 14
+const REGION_SKY_END := 8
+const REGION_SEA_START := 17
 
 
 static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:

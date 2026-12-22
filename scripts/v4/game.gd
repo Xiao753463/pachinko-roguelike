@@ -1105,10 +1105,10 @@ func _launch(power: float) -> void:
 			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
 			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
 		ball.set_meta("gret", false)
-		# v4.72e：要「衝上天」——出洞口 42° 往左上，球會明顯爬升一大段再滑出去，
-		# 力道只決定飛多遠（1 格 380 → 10 格 660）。
+		# v4.73：鳥園加高 3 格後洞口上移到 y=111.5，天花板只在 37，
+		# 所以速度上限壓到 540（爬升 62px），仍維持「衝上天」的 42°。
 		var ang := deg_to_rad(42.0)
-		var spd := lerpf(380.0, 660.0, power)
+		var spd := lerpf(350.0, 540.0, power)
 		ball.set_meta("gvel", Vector2(-cos(ang), -sin(ang)) * spd)
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
@@ -3626,7 +3626,7 @@ func _draw_field() -> void:
 	# v4.72：整個盤面（28×38）都能擺零件，不再有禁放網底
 	# 軌道頭部的小提示：球是從上方軌道掉進鳥園的
 	var mf := _get_ui_font()
-	draw_string(mf, Vector2(G.FX0 + 14.0, G.HEAD_ROOF + 30.0), "發射軌道在上方・小豬從鳥園上空落下",
+	draw_string(mf, Vector2(G.FX0 + 14.0, G.FY0 - 12.0), "發射軌道在上方・小豬從鳥園上空落下",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.42))
 	# 盤面外框
 	COMIC.rrect_outline(self, fr, 20.0, C_INK, 5.0)
@@ -4424,7 +4424,7 @@ func _draw_rail(font: Font) -> void:
 
 func _draw_hud(font: Font) -> void:
 	# 頂部資訊列：霧白圓角板（提案的白色 HUD）＋單層硬陰影
-	var bar := Rect2(24, 14, 672, 76)
+	var bar := Rect2(24, 14, 396, 76)   # v4.73：縮成左側窄卡，右上留給球飛
 	COMIC.rrect(self, Rect2(bar.position + Vector2(0, 8), bar.size), 20.0, Color(0.03, 0.02, 0.06, 0.60))
 	COMIC.rrect(self, bar, 20.0, C_WHITE)
 	COMIC.rrect_outline(self, bar, 20.0, C_BOSS_RED if boss else C_INK, 5.0)
@@ -4438,23 +4438,21 @@ func _draw_hud(font: Font) -> void:
 	var need := ceili(target - level_score)
 	var need_s := "已突破" if need <= 0 else "離突破線 %d" % need
 	var nw := font.get_string_size(need_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	COMIC.text(self, font, Vector2(408 - nw, 44), need_s, 11, COMIC.RED if need <= 0 else C_INK, 0.0)
-	var track := Rect2(120, 54, 288, 10)
+	COMIC.text(self, font, Vector2(292 - nw, 44), need_s, 11, COMIC.RED if need <= 0 else C_INK, 0.0)
+	var track := Rect2(120, 54, 176, 10)
 	COMIC.rrect(self, track, 5.0, Color("#dcd8ea"))
 	COMIC.rrect(self, Rect2(track.position, Vector2(maxf(6.0, track.size.x * frac), track.size.y)), 5.0, COMIC.RED)
 	# 分數：大字在右、目標小字在上
 	var s := "%d" % int(level_score)
 	var sw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-	COMIC.text(self, font, Vector2(560 - sw, 72), s, 30, C_INK, 0.0)
+	COMIC.text(self, font, Vector2(404 - sw, 72), s, 30, C_INK, 0.0)
 	var tw := font.get_string_size("/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	COMIC.text(self, font, Vector2(560 - tw, 42), "/ %d" % int(target), 12, C_BOSS_RED if boss else C_SLATE, 0.0)
+	COMIC.text(self, font, Vector2(404 - tw, 42), "/ %d" % int(target), 12, C_BOSS_RED if boss else C_SLATE, 0.0)
 	# 得分稅提示（魔王關）
 	if score_tax < 0.999:
 		COMIC.text(self, font, Vector2(120, 84), "管理費・聲勢 ×%.2f" % score_tax, 12, COMIC.RED, 0.0)
 	# 彈珠進度文字（球種圖示改畫在發射處左側，見 _draw_ball_row）
-	COMIC.text(self, font, Vector2(588, 74), "%d/%d" % [mini(ball_index + 1, balls_max), balls_max],
-		15, C_SLATE, 0.0)
-	COMIC.text(self, font, Vector2(588, 44), "小豬", 12, C_SLATE, 0.0)
+	# v4.73：右上留給球飛，小豬進度改看下方待命托盤的圓點
 	# 金幣存量：HUD 下方的小金幣膠囊
 	COMIC.rrect(self, Rect2(26, 96, 122, 30), 15.0, Color("#ffe066"))
 	COMIC.rrect_outline(self, Rect2(26, 96, 122, 30), 15.0, C_INK, 3.0)
