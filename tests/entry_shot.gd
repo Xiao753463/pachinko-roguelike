@@ -39,8 +39,12 @@ func _ready() -> void:
 	game.board.place("kingfisher", 16, 3, 0, -1)
 	game.board.place("snake", 10, 14, 0, -1)
 	await _snap("v4_72_board")
+	var pw := 1.0
+	for a0 in OS.get_cmdline_user_args():
+		if String(a0).begins_with("power="):
+			pw = float(String(a0).substr(6))
 	game.score.begin_shot()
-	game._launch(1.0)
+	game._launch(pw)
 	var waited := 0
 	for i in 400:
 		await get_tree().physics_frame
@@ -51,7 +55,7 @@ func _ready() -> void:
 				break
 	if "floaters" in game:
 		game.floaters.clear()
-	await _snap("v4_72_flight")
+	await _snap("v4_72_flight_p%d" % int(pw * 100.0))
 	for i in 900:
 		await get_tree().physics_frame
 		if game.state != "flying":

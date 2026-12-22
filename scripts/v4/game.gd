@@ -1107,12 +1107,14 @@ func _launch(power: float) -> void:
 		ball.set_meta("gret", false)
 		# v4.72：洞口在盤面上方約 127 px，球帶著一點上揚分量離口（8°～14°），
 		# 走拋物線掉進鳥園；力道越大水平速度越快、落點越偏左。
-		var ang := deg_to_rad(lerpf(-12.0, -9.0, power))
-		var spd := lerpf(150.0, 330.0, power)
+		# v4.72b：太小力會「像被減速」，出口速度拉到 460～800（原本 150～330）；
+		# 小力往斜下、大力往斜上，速度快的同時水平位移不會失控。
+		var ang := deg_to_rad(lerpf(14.0, -5.0, power))
+		var spd := lerpf(460.0, 800.0, power)
 		ball.set_meta("gvel", Vector2(-cos(ang), sin(ang)) * spd)
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
-	ball.set_meta("gspeed", 2400.0)
+	ball.set_meta("gspeed", 3200.0)
 
 
 func _after_shot() -> void:
