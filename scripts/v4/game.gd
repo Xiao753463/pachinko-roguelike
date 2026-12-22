@@ -1121,10 +1121,11 @@ func _launch(power: float) -> void:
 		# v4.73：鳥園加高 3 格後洞口上移到 y=111.5，天花板只在 37，
 		# 所以速度上限壓到 540（爬升 62px），仍維持「衝上天」的 42°。
 		var ang := deg_to_rad(42.0)
-		var spd := lerpf(350.0, 540.0, power)
+		var spd := lerpf(350.0, 540.0, power) * G.BALL_SPEED
 		ball.set_meta("gvel", Vector2(-cos(ang), -sin(ang)) * spd)
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
+	# 軌道滑行不乘 BALL_SPEED：每格位移再大，出口交給物理時會卡到軌道內壁彈回來
 	ball.set_meta("gspeed", 3200.0)
 
 

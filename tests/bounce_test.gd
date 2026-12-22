@@ -2,13 +2,13 @@ extends Node
 
 # v4.79 彈回高度（headless，真的盤面＋真的小豬）：從動物正上方 500 px 放下，量第一次彈回多高
 #   godot --headless --fixed-fps 120 --path . "res://tests/bounce_test.tscn"
-#   水獺 0.55 → 60%、刺蝟 0.72 → 70%、青蛙 0.88 → 95%（容許 ±2%）；所有球種結果相同
+#   水獺 0.55 → 50%、刺蝟 0.72 → 65%、青蛙 0.88 → 85%（v4.80）（容許 ±2%）；所有球種結果相同
 
 const G = preload("res://scripts/v4/geom.gd")
 const DB = preload("res://scripts/v4/part_db.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
 const DROP := 500.0
-const WANT := {"otter": 0.60, "hedgehog": 0.70, "frog": 0.95}
+const WANT := {"otter": 0.50, "hedgehog": 0.65, "frog": 0.85}
 
 var game: Node2D = null
 var fails := 0
@@ -75,5 +75,32 @@ func _ready() -> void:
 		lo = minf(lo, h2)
 		hi = maxf(hi, h2)
 	_check("same_for_all_balls", hi - lo < 0.01, "%.3f..%.3f" % [lo, hi])
+	# 空盤真發射：每種力道都要進得了盤面；路線不該隨 BALL_SPEED 改變，時間才會
+	game.balls.set_physics_process(true)
+	for pw in [0.1, 0.3, 0.5, 0.7, 0.85, 1.0]:
+		game.board.reset()
+		await get_tree().physics_frame
+		game._launch(pw)
+		var b: RigidBody2D = game.balls.balls[-1]
+		var t0 := -1.0
+		var info := "沒進盤面"
+		var ok := false
+		var apex := INF
+		for f in 480:
+			await get_tree().physics_frame
+			if not is_instance_valid(b) or bool(b.get_meta("settled")):
+				break
+			if b.freeze:
+				continue
+			if t0 < 0.0:
+				t0 = f
+			apex = minf(apex, b.position.y)
+			if b.position.x < G.FX1 and b.position.y > G.FY0 + 400.0:
+				ok = true
+				info = "x=%.0f apex=%.0f t=%.2fs v=%.0f" % [b.position.x, apex, (f - t0) / 120.0, b.linear_velocity.length()]
+				break
+		_check("launch_%.2f" % pw, ok, info)
+		game.balls.clear_all()
+		await get_tree().process_frame
 	print("RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])
 	get_tree().quit()

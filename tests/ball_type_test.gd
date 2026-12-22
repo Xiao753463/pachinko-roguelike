@@ -270,7 +270,7 @@ func _test_fuse() -> void:
 	_check("fuse_wait", _near(b.linear_velocity.x, 50.0, 0.5), str(b.linear_velocity))
 	bm._type_step(b, 0.7)
 	var v: Vector2 = b.linear_velocity
-	_check("fuse_burst", absf(v.x) <= 360.0 and v.y >= -900.0 and v.y <= -560.0 and game.score.combo == 2, str(v))
+	_check("fuse_burst", absf(v.x) <= 360.0 * G.BALL_SPEED and v.y >= -900.0 * G.BALL_SPEED and v.y <= -560.0 * G.BALL_SPEED and game.score.combo == 2, str(v))
 	b.linear_velocity = Vector2(10, 10)
 	bm._type_step(b, 5.0)
 	_check("fuse_once", _near(b.linear_velocity.x, 10.0, 0.5), str(b.linear_velocity))
@@ -281,7 +281,7 @@ func _test_spider() -> void:
 	var b := _ball("spider", Vector2(360, 600), Vector2(100, 0))
 	var ok: bool = bm.web_pull(Vector2(360, 300))
 	var v: Vector2 = b.linear_velocity
-	_check("spider_pull", ok and _near(v.x, 0.0, 0.5) and _near(v.y, -820.0, 0.5), str(v))
+	_check("spider_pull", ok and _near(v.x, 0.0, 0.5) and _near(v.y, -820.0 * G.BALL_SPEED, 0.5), str(v))
 	_check("spider_once", not bm.web_pull(Vector2(0, 0)), "")
 	_kill(b)
 	var b2 := _ball("basic", Vector2(360, 600), Vector2(100, 0))

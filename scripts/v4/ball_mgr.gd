@@ -32,6 +32,7 @@ const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
 const MAX_NUDGE := 4
+const NUDGE_STEP := 0.5       # 每多救一次，推力多這麼多
 const HIT_COOLDOWN_MS := 110
 # 落地分：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
 const LAND_BASE := 70.0
@@ -46,7 +47,7 @@ const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平�
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
 const BALL_MASS := 0.70
 # v4.57：動物推出小豬的力道（彈射、衝撞、躍起、接住再丟）全域放大，彈得更大力
-const IMPULSE_SCALE := 1.25
+const IMPULSE_SCALE := 1.25 * G.BALL_SPEED
 # 接住再丟（catch）：每顆球最多被接 CATCH_MAX 次；被接住時球凍結、壽命暫停、卡球救援忽略
 const CATCH_MAX := 6
 const CATCH_SNAP := 0.08   # 從碰撞點移到動物手上／嘴裡的時間
@@ -249,13 +250,13 @@ func _physics_process(delta: float) -> void:
 			b.set_meta("trk", [])
 			b.set_meta("hitlog", [])
 			var side := -1.0 if randf() < 0.5 else 1.0
-			_nudge(b, t, Vector2(side * randf_range(220.0, 320.0), -260.0), true)
+			_nudge(b, t, Vector2(side * randf_range(220.0, 320.0), -260.0) * G.BALL_SPEED, true)
 		elif b.linear_velocity.length() < IDLE_SPEED:
 			var idle := float(b.get_meta("idle")) + delta
 			b.set_meta("idle", idle)
 			if idle > IDLE_LIMIT:
 				b.set_meta("idle", 0.0)
-				_nudge(b, t, Vector2(randf_range(-210, 210), -230.0), false)
+				_nudge(b, t, Vector2(randf_range(-210, 210), -230.0) * G.BALL_SPEED, false)
 		else:
 			b.set_meta("idle", 0.0)
 		i -= 1
@@ -271,6 +272,8 @@ func _nudge(b: RigidBody2D, t: float, v: Vector2, replace: bool) -> void:
 		_settle(b, SETTLE_STUCK)
 		return
 	b.set_meta("nudge_t", t)
+	# v4.80：一次比一次用力（×1、1.5、2、2.5），掉進凹槽的小豬才爬得出來
+	v *= 1.0 + NUDGE_STEP * float(n - 1)
 	b.linear_velocity = v if replace else b.linear_velocity + v
 	if host.has_method("on_ball_nudge"):
 		host.on_ball_nudge(b, n, MAX_NUDGE)
@@ -372,13 +375,13 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 		if fcombo > 0:
 			score.add_combo(fcombo)
 		if eff == "accel":
-			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0)
+			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0) * G.BALL_SPEED
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
 		elif eff == "slide":
 			# 滑行（企鵝）：方向轉成企鵝面向（旋轉 0° 朝右），速率不變（太慢的球給一點底速，免得停在冰上）
 			var sdir := Vector2.RIGHT.rotated(deg_to_rad(float(int(f.get("rot", 0)))))
-			b.linear_velocity = sdir * maxf(b.linear_velocity.length(), float(d.get("slide_min", 180.0)))
+			b.linear_velocity = sdir * maxf(b.linear_velocity.length(), float(d.get("slide_min", 180.0)) * G.BALL_SPEED)
 		elif eff == "boost":
 			score.ball_mult = minf(score.mult_cap, score.ball_mult * float(d.get("mult_step", 1.10)))
 			if host.has_method("on_ball_mult"):
@@ -449,7 +452,7 @@ func _hazard_effect(b: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 		"fan":
 			b.set_meta("fan_left", float(d.get("fan_t", 0.6)))
 			b.gravity_scale = G.BALL_GRAVITY * (1.0 - float(d.get("fan_lift", 1.0)))
-			b.linear_velocity.y = minf(b.linear_velocity.y, 0.0) - float(d.get("fan_push", 0.0))
+			b.linear_velocity.y = minf(b.linear_velocity.y, 0.0) - float(d.get("fan_push", 0.0)) * G.BALL_SPEED
 			_stuck_grace(b)
 		_:
 			return
@@ -570,7 +573,7 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 	b.set_meta("fuse_on", false)
 	var bvx := float(_bp(b, "burst_vx", 360.0))
 	var bvy: Array = _bp(b, "burst_vy", [-900.0, -560.0])
-	b.linear_velocity = Vector2(randf_range(-bvx, bvx), randf_range(float(bvy[0]), float(bvy[1])))
+	b.linear_velocity = Vector2(randf_range(-bvx, bvx), randf_range(float(bvy[0]), float(bvy[1]))) * G.BALL_SPEED
 	score.add_combo(int(_bp(b, "burst_combo", 2)))
 	if host.has_method("on_fuse_burst"):
 		host.on_fuse_burst(b.position)
@@ -718,17 +721,17 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		dir = dir.normalized()
 		if eff == "swing":
 			var tan := Vector2(-dir.y, dir.x)
-			ball.linear_velocity += tan * 260.0 + dir * 120.0
+			ball.linear_velocity += (tan * 260.0 + dir * 120.0) * G.BALL_SPEED
 		elif eff == "wheel":
 			var tan2 := Vector2(-dir.y, dir.x)
 			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
-			ball.linear_velocity += tan2 * 220.0 * sgn + dir * 90.0
+			ball.linear_velocity += (tan2 * 220.0 * sgn + dir * 90.0) * G.BALL_SPEED
 		else:
 			ball.linear_velocity += dir * float(d.get("kick", 400.0)) * IMPULSE_SCALE
 	elif eff == "leap":
 		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
 		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
-		ball.linear_velocity = Vector2(side * 160.0 + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
+		ball.linear_velocity = Vector2(side * 160.0 * G.BALL_SPEED + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
 		if host.has_method("on_leap"):
 			host.on_leap(ball, board.center_of(p))
 	elif eff == "portal":
@@ -736,7 +739,7 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 	elif eff == "rotor":
 		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
 		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
-		ball.linear_velocity += tangent * 210.0 * spin
+		ball.linear_velocity += tangent * 210.0 * spin * G.BALL_SPEED
 	elif eff == "thorn":
 		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus
 		ball.set_meta("thorns", maxi(int(ball.get_meta("thorns")), int(d.get("thorn_n", 3))))
@@ -943,8 +946,8 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	var keep: Vector2 = Vector2.ZERO
 	if float(d.get("keep_mul", 0.0)) > 0.0:
 		keep = ball.linear_velocity * float(d.get("keep_mul", 0.0))
-		if keep.length() > 420.0:
-			keep = keep.normalized() * 420.0
+		if keep.length() > 420.0 * G.BALL_SPEED:
+			keep = keep.normalized() * 420.0 * G.BALL_SPEED
 	ball.freeze = true
 	ball.linear_velocity = Vector2.ZERO
 	ball.angular_velocity = 0.0
@@ -1032,8 +1035,8 @@ func charge_dir(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> Ve
 # 導引（guide）：長頸鹿。小豬貼著長條身體的那一側，沿長軸滑到底，滑到底再拿 guide_pts 的分。
 # 方向：撞上時沿長軸的速度分量；分量太小就往下滑（橫擺時沿原本的水平方向）。
 # =====================================================================
-const GUIDE_MIN := 420.0
-const GUIDE_MAX := 900.0
+const GUIDE_MIN := 420.0 * G.BALL_SPEED
+const GUIDE_MAX := 900.0 * G.BALL_SPEED
 
 
 func _guide_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
@@ -1201,7 +1204,7 @@ func _portal_late(src: RigidBody2D, from_idx: int) -> void:
 	else:
 		target = board.center_of(dest)
 	src.set_meta("portal_lock", Time.get_ticks_msec())
-	var spd: float = maxf(src.linear_velocity.length(), 700.0)
+	var spd: float = maxf(src.linear_velocity.length(), 700.0 * G.BALL_SPEED)
 	var ang := randf_range(deg_to_rad(60.0), deg_to_rad(120.0))
 	src.position = target - Vector2(0.0, 46.0)
 	src.linear_velocity = Vector2(cos(ang), sin(ang)) * spd
@@ -1221,7 +1224,7 @@ func _split_late(src: RigidBody2D) -> void:
 func _split(src: RigidBody2D) -> void:
 	var used2: Dictionary = (src.get_meta("used") as Dictionary).duplicate()
 	var child := spawn(src.position + Vector2(randf_range(-12, 12), -2),
-		src.linear_velocity * 0.72 + Vector2(randf_range(-160, 160), randf_range(-40, 90)),
+		src.linear_velocity * 0.72 + Vector2(randf_range(-160, 160), randf_range(-40, 90)) * G.BALL_SPEED,
 		Color("#8ee6c8"), int(src.get_meta("splits")) + 1, used2, String(src.get_meta("btype")))
 	if child == null:
 		return
@@ -1232,7 +1235,7 @@ func _split(src: RigidBody2D) -> void:
 # 複製洞：進洞後從盤面頂端再掉一顆分身球（和進洞的球同一球種）
 func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary, btype: String = BDB.BASIC) -> void:
 	var child := spawn(Vector2(pos.x, G.FY0 + 40.0),
-		Vector2(randf_range(-220.0, 220.0), 600.0), Color("#8ee6c8"), splits, used, btype)
+		Vector2(randf_range(-220.0, 220.0), 600.0) * G.BALL_SPEED, Color("#8ee6c8"), splits, used, btype)
 	if child == null:
 		return
 	if host.has_method("on_ball_split"):
@@ -1270,7 +1273,7 @@ func web_pull(target: Vector2) -> bool:
 	dir = dir.normalized()
 	b.set_meta("web_used", true)
 	var spd: float = maxf(b.linear_velocity.length() * float(_bp(b, "web_keep", 0.9)),
-		float(_bp(b, "web_speed", 820.0)))
+		float(_bp(b, "web_speed", 820.0)) * G.BALL_SPEED)
 	b.linear_velocity = dir * spd
 	b.set_meta("path", (b.get_meta("path") as Array))
 	if host.has_method("on_web_shot"):
