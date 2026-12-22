@@ -108,7 +108,7 @@ func _ready() -> void:
 	_check("leap_once", b.linear_velocity.y > 0.0, "v=%s" % b.linear_velocity)
 	game.balls.clear_all()
 
-	# ---- 觸控旋轉 ----
+	# ---- v4.75：點一下盤面夥伴＝抓起（不再直接轉 45°）；抓著時原地再點一下才轉 45° ----
 	board.reset()
 	game.state = "build"
 	var ti: int = board.place("turtle", 10, land.x + 6, 0)
@@ -116,8 +116,13 @@ func _ready() -> void:
 	game._on_press(tc)
 	game._on_release(tc)
 	var tp: Dictionary = board.parts[ti]
-	_check("tap_rotate", int(tp["rot"]) == 45 and DB.region_fits("turtle", int(tp["cy"]), int(tp["ch"])),
-		"rot=%d cy=%d ch=%d" % [int(tp["rot"]), int(tp["cy"]), int(tp["ch"])])
+	_check("tap_grab", game.move_hold and int(tp["rot"]) == 0, "hold=%s rot=%d" % [game.move_hold, int(tp["rot"])])
+	# 抓著時原地再點一下 → 轉 45 度，且仍在自己的區域
+	game._pointer_move(tc)
+	game._on_press(tc)
+	var tp2: Dictionary = board.parts[ti]
+	_check("tap_rotate", int(tp2["rot"]) == 45 and DB.region_fits("turtle", int(tp2["cy"]), int(tp2["ch"])),
+		"rot=%d cy=%d ch=%d" % [int(tp2["rot"]), int(tp2["cy"]), int(tp2["ch"])])
 
 	print("ANIMAL_REGION %s fails=%d" % ["ALL OK" if fails == 0 else "HAS FAIL", fails])
 	get_tree().quit()

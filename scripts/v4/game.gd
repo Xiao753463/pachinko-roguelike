@@ -364,6 +364,10 @@ var move_origin := Vector2i(-1, -1)
 # 觸控旋轉：在盤面動物上「點一下」（沒拖動就放開）＝原地轉 45 度；手機沒有 Q／E 和滾輪
 var move_press_pos := Vector2.ZERO
 var move_press_ms := 0
+# v4.75：盤面上的夥伴也套用「點一下抓起、再點一下放下」
+var move_tap_ok := false        # 按著還沒移動 → 放開就進入搬動抓取模式
+var move_hold := false          # 抓著中：跟著滑鼠跑，點一下才放下
+var move_rot0 := 0              # v4.75：抓起當下的角度（判斷「原地點一下」要不要轉 45°）
 const TAP_ROT_STEP := 45
 const TAP_MAX_DIST := 10.0
 const TAP_MAX_MS := 350
@@ -1064,6 +1068,8 @@ func fire() -> void:
 		return
 	if drag_hold or drag_idx >= 0:
 		_hold_cancel()   # v4.74：還抓著零件就直接發射 → 先放回手牌
+	if move_hold and move_idx >= 0:
+		_move_hold_cancel()   # v4.75：還抓著盤面夥伴就直接發射 → 先放回原位
 	_recycle_hand()
 	state = "aim"
 	aim_t = 0.0
@@ -2721,6 +2727,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					message = "放回手牌"
 					message_t = 1.2
 					return
+				# v4.75：抓著盤面夥伴時 Esc 放回原位
+				if move_hold and move_idx >= 0:
+					_move_hold_cancel()
+					message = "放回原位"
+					message_t = 1.2
+					return
 				# 圖鑑要先判斷：從商店開圖鑑時按 Esc 只關圖鑑，不會連帶離開商店
 				if state == "codex":
 					state = codex_back
@@ -2769,6 +2781,9 @@ func _pointer_move(mpos: Vector2) -> void:
 	# v4.74：手牌按著但已經移動超過門檻 → 這是拖曳，不是「點一下抓起」
 	if drag_tap_ok and mpos.distance_to(drag_press_pos) > TAP_MAX_DIST:
 		drag_tap_ok = false
+	# v4.75：盤面夥伴同理 —— 移動超過門檻就是拖曳，不是「點一下抓起」
+	if move_tap_ok and mpos.distance_to(move_press_pos) > TAP_MAX_DIST:
+		move_tap_ok = false
 	if pend_move_idx >= 0 and mpos.distance_to(pend_move_pos) > TAP_MAX_DIST:
 		var pi := pend_move_idx
 		pend_move_idx = -1
@@ -3051,6 +3066,44 @@ func _on_press(pos: Vector2) -> void:
 		return
 	# v4.51：上一次拖曳的放開事件遺失（游標拖出視窗放開等）→ 先把搬到一半的夥伴放回原位，
 	# 不然牠會一直卡在 cx = -99（看不到也點不到）
+	# v4.75：盤面夥伴抓著中 → 這一擊就是放下（原地點一下＝轉 45°）
+	if move_hold and move_idx >= 0:
+		_drag_update(pos)   # 點下去的瞬間位置可能還沒觸發 pointer_move，先重算落點
+		if BTN_MAIN.has_point(pos):
+			_move_hold_cancel()
+			fire()
+			return
+		if _hand_panel().has_point(pos) and _hand_owner(move_idx) >= 0:
+			var rid := String(board.parts[move_idx]["id"])
+			return_to_hand(move_idx)
+			move_hold = false
+			move_idx = -1
+			message = "收回%s，派遣點剩 %d/%d" % [String(DB.def(rid)["name"]), place_left, place_cap()]
+			message_t = 1.6
+			queue_redraw()
+			return
+		var mp: Dictionary = board.parts[move_idx]
+		if drag_cell == move_origin and posmod(move_rot - move_rot0, 360) == 0:
+			# 原地點一下：轉 45°（手機沒有滾輪也能轉）
+			_tap_rotate(move_idx)
+			move_hold = false
+			move_idx = -1
+			queue_redraw()
+			return
+		if drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot):
+			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]),
+				int(mp["cw"]), int(mp["ch"]))
+			message = "%s 移到 (%d,%d)" % [String(DB.def(String(mp["id"]))["name"]), drag_cell.x, drag_cell.y]
+			message_t = 1.2
+			move_hold = false
+			move_idx = -1
+			drag_valid = false
+			queue_redraw()
+			return
+		message = "這裡放不下——換個位置（滾輪旋轉、Esc 放回原位）"
+		message_t = 1.6
+		queue_redraw()
+		return
 	_cancel_stale_drag()
 	pend_move_idx = -1
 	var under := _part_at(pos)
@@ -3121,9 +3174,12 @@ func _begin_move(pi: int, pos: Vector2) -> void:
 		return
 	move_idx = pi
 	move_rot = int(board.parts[pi]["rot"])
+	move_rot0 = move_rot
 	move_origin = Vector2i(int(board.parts[pi]["cx"]), int(board.parts[pi]["cy"]))
 	move_press_pos = pos
 	move_press_ms = Time.get_ticks_msec()
+	move_hold = false
+	move_tap_ok = true          # v4.75：按著沒移動就放開 → 進入「抓著」模式
 	board.place_unoccupy(pi)
 	_drag_update(pos)
 
@@ -3171,10 +3227,23 @@ func _cancel_stale_drag() -> void:
 		# place_unoccupy 不改 rot，所以 parts[...]["rot"] 就是原本的角度
 		board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
 		move_idx = -1
+	move_hold = false
+	move_tap_ok = false
 	drag_idx = -1
 	drag_valid = false
 	drag_hold = false
 	drag_tap_ok = false
+
+
+# v4.75：取消盤面夥伴的抓取（Esc／點發射鈕），放回原位
+func _move_hold_cancel() -> void:
+	if move_idx >= 0:
+		board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
+	move_idx = -1
+	move_hold = false
+	move_tap_ok = false
+	drag_valid = false
+	queue_redraw()
 
 
 func _on_release(pos: Vector2) -> void:
@@ -3210,12 +3279,18 @@ func _on_release(pos: Vector2) -> void:
 		drag_hold = false
 		queue_redraw()
 	elif move_idx >= 0:
-		if pos.distance_to(move_press_pos) <= TAP_MAX_DIST and Time.get_ticks_msec() - move_press_ms <= TAP_MAX_MS:
-			_tap_rotate(move_idx)
-			move_idx = -1
-			drag_valid = false
+		# v4.75：只是點一下盤面夥伴（沒拖動）→ 抓起來，等下一次點擊才放下
+		if move_tap_ok and pos.distance_to(move_press_pos) <= TAP_MAX_DIST \
+				and Time.get_ticks_msec() - move_press_ms <= TAP_MAX_MS:
+			move_tap_ok = false
+			move_hold = true
+			_drag_update(pos)
+			message = "抓著 %s：移動挑位置、點一下放下（原地點一下＝轉 45°），滾輪↑順／↓逆，Esc 放回" % \
+				String(DB.def(String(board.parts[move_idx]["id"]))["name"])
+			message_t = 2.6
 			queue_redraw()
 			return
+		move_tap_ok = false
 		if _hand_panel().has_point(pos) and _hand_owner(move_idx) >= 0:
 			# 拖回手牌區：收回本球剛擺的夥伴，退還派遣點
 			var rid := String(board.parts[move_idx]["id"])
@@ -3230,6 +3305,7 @@ func _on_release(pos: Vector2) -> void:
 			# 舊版 move_to 失敗後夥伴就卡在 cx = -99（消失、沒有碰撞、再也點不到）；改成用原角度放回
 			board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
 		move_idx = -1
+		move_hold = false
 		drag_valid = false
 		queue_redraw()
 
@@ -5589,7 +5665,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 花派遣點派夥伴 → 其餘進棄牌區 → 發射；牌庫不足 %d 張時把棄牌洗回" % [DRAW_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 904, "聲勢過突破線就解放園區（不用打完 %d 隻），到地下補給站招募夥伴，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "機台分成 鳥園／草原區／水族館：夥伴只能放在自己的區域，終點站都在水族館", 11, COMIC.RED, 0.0)
-	COMIC.ctext(ci, font, 360, 952, "點手牌抓起再點一次放下（或按住拖曳）　滾輪↑順時針／↓逆時針　Q／E 15°　點夥伴轉 45°　彈射器發射　C 名冊", 11, C_SLATE, 0.0)
+	COMIC.ctext(ci, font, 360, 952, "點手牌／點夥伴抓起再點一次放下（或按住拖曳）　滾輪↑順時針／↓逆時針　Q／E 15°　抓著原地點＝轉 45°　C 名冊", 11, C_SLATE, 0.0)
 	# 圖鑑入口：霧白按鈕＋粗框（放在卡片與說明便條之間）
 	var cbtn := CDX_OPEN
 	COMIC.rrect(ci, Rect2(cbtn.position + Vector2(0, 6), cbtn.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))
