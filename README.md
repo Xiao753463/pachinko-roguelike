@@ -1432,3 +1432,15 @@ python tests/make_font.py
 - 回歸：`move_test` 440、`hold_place_test` 26、`animal_region_test` 52、`hazard_test` 108、`ball_type_test` 62、
   `part_fix_test` 19、`catch_test` 19、`elephant_test` 8、`stuck_test` 12、`dispatch_test` 10、`consume_test` 6、
   `ui_ux_test` 12、`ui_fix_test` 6、`sell_test`、`deck_test` 全綠。
+
+## v4.78 球種不能再自訂物理，全球種質量統一 0.70
+（2026-12-22；收回 v4.69 的 `mass`／`bounce`／`friction` 覆寫，回到 v4.41「全球種統一物理」）
+- `ball_mgr.BALL_MASS` 0.80 → **0.70**，12 種小豬全部一樣；`spawn()` 不再讀球種資料的物理欄位，填了也會被忽略。
+- 圓仔拿掉 `mass 0.72／bounce 0.65／friction 0.08`，回到引擎預設材質，v4.69 的「反彈高度約 2.8 倍」跟著取消；圖鑑說明改回「標準小豬。沒有特殊能力，但最穩定。」
+- 質量只影響用「力」推球的效果（老鷹磁力約強 14%）；重力、撞固定物件的反彈、動物直接給的速度都跟質量無關。
+- 測試：`ball_type_test` 的 `physics_uniform`／`physics_ignore_data` 改驗 0.70，並加驗 `bounce`／`friction` 被忽略，全過。
+  `hazard_test`（1 項）、`move_test`（114 項）、`relic_test`（1 項）、`verb_test`（1 項）失敗，在 v4.77 就有而且失敗數相同，跟這版無關；其餘回歸全過。
+- sim5（3 關，各跑 2 次）：
+  - 群獸流：第 1 關 634／700 OVER（兩次）；v4.77 是過第 1 關、第 2 關 694／770 OVER。
+  - 繁殖流：814／795，第 3 關 561／902 OVER（兩次）；v4.77 是第 1 關 370／700 OVER。
+  - 王者流：1144／1387，第 3 關 1321 過、730／902 OVER 各一次；v4.77 兩次都三關全過。

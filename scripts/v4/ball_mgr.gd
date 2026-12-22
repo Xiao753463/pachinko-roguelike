@@ -44,7 +44,7 @@ const SETTLE_STUCK := "停止"    # 推滿 MAX_NUDGE 次還卡住：0 分沒收
 const STUCK_CUE := 2.2
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
-const BALL_MASS := 0.8
+const BALL_MASS := 0.70
 # v4.57：動物推出小豬的力道（彈射、衝撞、躍起、接住再丟）全域放大，彈得更大力
 const IMPULSE_SCALE := 1.25
 # 接住再丟（catch）：每顆球最多被接 CATCH_MAX 次；被接住時球凍結、壽命暫停、卡球救援忽略
@@ -88,8 +88,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	var br: float = float(bdef.get("r", G.BALL_R))
 	var ball := RigidBody2D.new()
 	ball.position = pos
-	# 質量：全球種預設 BALL_MASS；球種可用 mass 覆寫（v4.69 圓仔改輕）
-	ball.mass = float(bdef.get("mass", BALL_MASS))
+	ball.mass = BALL_MASS
 	ball.linear_damp = 0.02
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
@@ -98,12 +97,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.collision_mask = 2
 	ball.contact_monitor = true
 	ball.max_contacts_reported = 6
-	# 物理材質：全球種共用預設材質；球種可用 bounce／friction 覆寫（v4.69 圓仔改彈）
-	if bdef.has("bounce"):
-		var pmat := PhysicsMaterial.new()
-		pmat.bounce = clampf(float(bdef["bounce"]), 0.0, 1.0)
-		pmat.friction = float(bdef.get("friction", 0.10))
-		ball.physics_material_override = pmat
+	# 物理材質：全球種都用預設材質（不覆寫），彈性一致
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = br

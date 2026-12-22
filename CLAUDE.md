@@ -36,7 +36,7 @@ one section per version. Read the section for whatever system you touch.
   A new ball type is one entry in `ball_db.gd` `TYPES` plus its id in `SPECIALS`. Ball behavior dispatches on the type's `eff`
   (cached as meta `beff`) and reads its numbers with `BDB.param(id, key, default)`; never branch on a ball id.
   Don't special-case them in `board` or drawing code.
-  All balls share `BALL_MASS` and the default physics material (v4.41): a ball type must not change speed or bounciness, so don't add per-type `mass`/`mat_bounce`.
+  All balls share `BALL_MASS` (0.70) and the default physics material (v4.41, restored in v4.78): a ball type must not change speed or bounciness, so don't add per-type `mass`/`mat_bounce`/`bounce`/`friction`.
 - **Grid density:** `G.GS = 2`. Part data uses design cells; `DB.def()` multiplies `w,h` by `GS` (board is 28×38 cells,
   `CELL = 610/30`). Anything placed or scattered on the grid (pegs, coins, ban zones, arc-blocked area) must scale by `GS`.
   Tooltips still show design-cell sizes.

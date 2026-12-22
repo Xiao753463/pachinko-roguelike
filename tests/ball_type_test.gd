@@ -113,15 +113,15 @@ func _test_physics() -> void:
 	var info := ""
 	for id in ["basic"] + BDB.SPECIALS:
 		var b := _ball(String(id))
-		if not _near(b.mass, 0.8, 0.0001) or b.physics_material_override != null:
+		if not _near(b.mass, 0.70, 0.0001) or b.physics_material_override != null:
 			ok = false
 			info += "%s(m=%.2f) " % [id, b.mass]
 		_kill(b)
 	_check("physics_uniform", ok, info)
-	# 外部註冊的球種就算帶 mass／mat_bounce 也被忽略
-	BDB.register("t_heavy", {"name": "測試重", "r": 30.0, "mass": 3.0, "mat_bounce": 1.0, "eff": ""})
+	# 外部註冊的球種就算帶 mass／mat_bounce／bounce／friction 也被忽略
+	BDB.register("t_heavy", {"name": "測試重", "r": 30.0, "mass": 3.0, "mat_bounce": 1.0, "bounce": 1.0, "friction": 0.0, "eff": ""})
 	var bh := _ball("t_heavy")
-	_check("physics_ignore_data", _near(bh.mass, 0.8, 0.0001) and bh.physics_material_override == null, "m=%.2f" % bh.mass)
+	_check("physics_ignore_data", _near(bh.mass, 0.70, 0.0001) and bh.physics_material_override == null, "m=%.2f" % bh.mass)
 	_kill(bh)
 	BDB.unregister("t_heavy")
 
