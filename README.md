@@ -1432,3 +1432,19 @@ python tests/make_font.py
 - 回歸：`move_test` 440、`hold_place_test` 26、`animal_region_test` 52、`hazard_test` 108、`ball_type_test` 62、
   `part_fix_test` 19、`catch_test` 19、`elephant_test` 8、`stuck_test` 12、`dispatch_test` 10、`consume_test` 6、
   `ui_ux_test` 12、`ui_fix_test` 6、`sell_test`、`deck_test` 全綠。
+
+## v4.78 旋轉改成 5 度一格（所有有面向的動物都能 360 度自由轉）
+
+- `ROT_STEP` 15 → **5**：`Q`／`E`（含長按連轉）、滾輪上下都是一次 5 度，角度範圍 0～355 連續整圈；
+  `R` 仍是快速 90 度、抓著時原地點一下仍是 45 度快轉。HUD 底部提示改成「Q／E 5°」。
+- 面向相關的行為（`catch` 接住後朝面向噴、`charge` 衝撞方向、`leap` 跳躍方向、`disp` 投擲方向、
+  大象象鼻、鱷魚咬甩、青蛙跳、翠鳥俯衝…共 12 種帶 `aim`／`face_deg`／`hop_cells` 或 `eff`
+  屬轉向類的動物）全部吃同一個 `face_vec()`：方向＝`rot + face_deg`，所以 5 度刻度下也是連續的，
+  不再有任何「只有 90 度」的殘留。
+- 佔格跟著 5 度刻度走（沿用 v4.77 的「按實際輪廓」），所以細角度不會因為邊界框暴漲而放不下去。
+- 驗證：新增 `tests/rot5_test.tscn`（11 項）——手牌／盤面兩條路徑一次都是 5 度、連按 72 次剛好繞一圈、
+  355 + 5 會回到 0、12 種轉向動物在 0～355 每個 5 度刻度的 `face_vec` 與 `foot` 都正確、
+  大象 355 度時象鼻幾乎朝上偏左 5 度、大象 5 度就有逐格 mask。
+- 同時修掉三個「早就紅了但沒人發現」的舊測試：`move_test` 的 `_fits`／`_at` 改成帶 rot 與 mask
+  （554/554 全綠）、`hazard_test` 的電擊柵欄改用陸區實際列（109 檢查全綠）、
+  `ball_type_test` 的物理一致性改成 v4.69 之後的規則（基本珠 mass 0.72＋bounce 0.65、註冊球種可覆寫 mass）。

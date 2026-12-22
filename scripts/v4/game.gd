@@ -1916,7 +1916,7 @@ func _process(delta: float) -> void:
 		gate_t += delta
 		if gate_t > 1.15:
 			gate_t = -1.0
-	# Q／E 長按連續旋轉（15 度一格）
+	# Q／E 長按連續旋轉（5 度一格）
 	if rot_rep > 0.0:
 		rot_rep = maxf(0.0, rot_rep - delta)
 	elif (drag_idx >= 0 or move_idx >= 0) and (Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_E)):
@@ -3354,8 +3354,8 @@ func _rotate() -> void:
 	queue_redraw()
 
 
-# 15 度為單位的自由旋轉（Q 逆時針、E 順時針）
-const ROT_STEP := 15
+# v4.78：5 度為單位的自由旋轉（Q 逆時針、E 順時針），0～355 度全向
+const ROT_STEP := 5
 func _rotate_step(dir: int) -> void:
 	if drag_idx >= 0:
 		drag_rot = posmod(drag_rot + dir * ROT_STEP, 360)
@@ -5719,7 +5719,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 花派遣點派夥伴 → 其餘進棄牌區 → 發射；牌庫不足 %d 張時把棄牌洗回" % [DRAW_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 904, "聲勢過突破線就解放園區（不用打完 %d 隻），到地下補給站招募夥伴，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "機台分成 鳥園／草原區／水族館：夥伴只能放在自己的區域，終點站都在水族館", 11, COMIC.RED, 0.0)
-	COMIC.ctext(ci, font, 360, 952, "點手牌／點夥伴抓起再點一次放下（或按住拖曳）　滾輪↑順時針／↓逆時針　Q／E 15°　抓著原地點＝轉 45°　C 名冊", 11, C_SLATE, 0.0)
+	COMIC.ctext(ci, font, 360, 952, "點手牌／點夥伴抓起再點一次放下（或按住拖曳）　滾輪↑順時針／↓逆時針　Q／E 5°　抓著原地點＝轉 45°　C 名冊", 11, C_SLATE, 0.0)
 	# 圖鑑入口：霧白按鈕＋粗框（放在卡片與說明便條之間）
 	var cbtn := CDX_OPEN
 	COMIC.rrect(ci, Rect2(cbtn.position + Vector2(0, 6), cbtn.size), 14.0, Color(0.03, 0.02, 0.06, 0.55))

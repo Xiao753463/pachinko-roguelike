@@ -179,7 +179,9 @@ func _test_effects() -> void:
 	_goto(1)
 	_clean_board()
 	# 電擊柵欄：聲勢 -30、接力 -2，只一次；下限 0
-	var fi := _hz("fence", 4, 14, 0)
+	var land_rows: Vector2i = DB.region_rows_of("land")
+	var fy := land_rows.x + 4
+	var fi := _hz("fence", 4, fy, 0)
 	var fp: Dictionary = board.parts[fi]
 	var fd: Dictionary = DB.def("fence")
 	var b := _ball(board.raw_center_of(fp) + Vector2(0, -30))
@@ -283,14 +285,16 @@ func _test_break() -> void:
 	_clean_board()
 	var coins0: int = game.coin_total
 	# 一般小豬撞電擊柵欄 3 下拆掉：+40 聲勢（這隻小豬 raw）＋8 代幣
-	var fi := _hz("fence", 4, 14, 0)
+	var land_rows: Vector2i = DB.region_rows_of("land")
+	var fy := land_rows.x + 4
+	var fi := _hz("fence", 4, fy, 0)
 	var b := _ball(Vector2(200, 400))
 	b.set_meta("raw", 50.0)
 	for k in 3:
 		bm._hazard_hit(b, board.parts[fi], DB.def("fence"), fi)
 	_check("fence_break", not board.alive(board.parts[fi]) and is_equal_approx(float(b.get_meta("raw")), 20.0 + 40.0)
 		and game.coin_total == coins0 + 8, "raw=%.0f coins=%d" % [float(b.get_meta("raw")), game.coin_total - coins0])
-	_check("fence_break_free", board.can_place("hedgehog", 4, 14, 2, 2), "格子還給動物")
+	_check("fence_break_free", board.can_place("hedgehog", 4, fy, 2, 2), "格子還給動物")
 	_kill(b)
 	# 鉗子小豬一下削 2：監視器（耐久 2）一下拆掉，+60＋12 代幣，光環跟著消失
 	coins0 = game.coin_total

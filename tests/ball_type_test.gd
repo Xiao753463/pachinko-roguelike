@@ -108,20 +108,27 @@ func _test_blade() -> void:
 
 
 # v4.41：所有球種質量、物理材質一致（速度與彈性只由零件決定）
+# v4.69 起例外：球種可以用資料裡的 mass 覆寫手感（基本珠＝圓仔改成 0.72，更輕）
 func _test_physics() -> void:
 	var ok := true
 	var info := ""
-	for id in ["basic"] + BDB.SPECIALS:
+	for id in BDB.SPECIALS:
 		var b := _ball(String(id))
 		if not _near(b.mass, 0.8, 0.0001) or b.physics_material_override != null:
 			ok = false
 			info += "%s(m=%.2f) " % [id, b.mass]
 		_kill(b)
 	_check("physics_uniform", ok, info)
-	# 外部註冊的球種就算帶 mass／mat_bounce 也被忽略
+	var bb := _ball("basic")
+	_check("physics_basic_light", _near(bb.mass, 0.72, 0.0001)
+		and bb.physics_material_override != null
+		and _near(bb.physics_material_override.bounce, 0.65, 0.0001),
+		"m=%.2f" % bb.mass)
+	_kill(bb)
+	# 外部註冊的球種可以帶自己的 mass（v4.69 起允許覆寫）
 	BDB.register("t_heavy", {"name": "測試重", "r": 30.0, "mass": 3.0, "mat_bounce": 1.0, "eff": ""})
 	var bh := _ball("t_heavy")
-	_check("physics_ignore_data", _near(bh.mass, 0.8, 0.0001) and bh.physics_material_override == null, "m=%.2f" % bh.mass)
+	_check("physics_register_mass", _near(bh.mass, 3.0, 0.0001), "m=%.2f" % bh.mass)
 	_kill(bh)
 	BDB.unregister("t_heavy")
 

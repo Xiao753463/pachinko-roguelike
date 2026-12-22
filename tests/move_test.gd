@@ -15,6 +15,7 @@ extends Node
 
 const G = preload("res://scripts/v4/geom.gd")
 const DB = preload("res://scripts/v4/part_db.gd")
+const PG = preload("res://scripts/v4/part_geom.gd")
 
 var game: Node2D = null
 var board = null
@@ -90,7 +91,7 @@ func _fits(id: String, cx: int, cy: int, rot: int, ignore := -1) -> bool:
 	var fp := _foot(id, rot)
 	if String(DB.def(id)["shape"]) == "zone" and cy != G.ROWS - fp.y:
 		return false
-	return board.can_place(id, cx, cy, fp.x, fp.y, ignore)
+	return board.can_place(id, cx, cy, fp.x, fp.y, ignore, rot)
 
 
 # 找一個放得下的格子；avoid 內的矩形（格座標）要避開
@@ -122,8 +123,14 @@ func _target_pos(id: String, cell: Vector2i, rot: int) -> Vector2:
 
 func _at(idx: int, cell: Vector2i) -> bool:
 	var p: Dictionary = board.parts[idx]
-	return board.alive(p) and int(p["cx"]) == cell.x and int(p["cy"]) == cell.y \
-		and board.occ[int(p["layer"])].get(Vector2i(cell.x, cell.y), -1) == idx
+	if not (board.alive(p) and int(p["cx"]) == cell.x and int(p["cy"]) == cell.y):
+		return false
+	# v4.77 起斜擺只佔「輪廓蓋到的格子」，邊界框左上角那格可能不在輪廓內 → 改認輪廓的第一格
+	var mask: Array = PG.cell_mask(DB.def(String(p["id"])), int(p["rot"]))
+	if mask.is_empty():
+		return board.occ[int(p["layer"])].get(cell, -1) == idx
+	var m0: Vector2i = mask[0]
+	return board.occ[int(p["layer"])].get(Vector2i(cell.x + m0.x, cell.y + m0.y), -1) == idx
 
 
 # 搬一隻已放好的夥伴到另一個合法位置
