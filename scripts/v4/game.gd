@@ -1105,13 +1105,11 @@ func _launch(power: float) -> void:
 			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
 			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
 		ball.set_meta("gret", false)
-		# v4.72：洞口在盤面上方約 127 px，球帶著一點上揚分量離口（8°～14°），
-		# 走拋物線掉進鳥園；力道越大水平速度越快、落點越偏左。
-		# v4.72b：太小力會「像被減速」，出口速度拉到 460～800（原本 150～330）；
-		# 小力往斜下、大力往斜上，速度快的同時水平位移不會失控。
-		var ang := deg_to_rad(lerpf(14.0, -5.0, power))
-		var spd := lerpf(460.0, 800.0, power)
-		ball.set_meta("gvel", Vector2(-cos(ang), sin(ang)) * spd)
+		# v4.72c：照使用者參考圖——出洞口固定往「左上 18°」噴出去，
+		# 先飛過盤面頂端再被重力拉回鳥園；力道只決定飛多遠（1 格 380 → 10 格 620）。
+		var ang := deg_to_rad(18.0)
+		var spd := lerpf(380.0, 620.0, power)
+		ball.set_meta("gvel", Vector2(-cos(ang), -sin(ang)) * spd)
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
 	ball.set_meta("gspeed", 3200.0)
