@@ -1104,7 +1104,10 @@ func _launch(power: float) -> void:
 			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
 			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
 		ball.set_meta("gret", false)
-		ball.set_meta("gvel", Vector2(-1.0, 0.10).normalized() * (640.0 + 620.0 * power))
+		# v4.71：出口角度跟著力道走（5°～20° 下壓），大力道切得比較陡，
+		# 球不會貼著最上面一排滑出去、也不容易在洞口被固定接住。
+		var ang := deg_to_rad(lerpf(5.0, 16.0, power))
+		ball.set_meta("gvel", Vector2(-cos(ang), sin(ang)) * (600.0 + 520.0 * power))
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
 	ball.set_meta("gspeed", 2400.0)
@@ -3618,11 +3621,25 @@ func _draw_field() -> void:
 		draw_line(Vector2(zone.end.x, zy), Vector2(zone.end.x, minf(zy + 10.0, zone.end.y)),
 			Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55), 2.0)
 		zy += 20.0
-	# 被發射弧線佔用的角落
-	for cy in G.ARC_BLOCK_ROWS:
-		for cx in range(G.COLS - G.ARC_BLOCK_COLS, G.COLS):
+	# 被發射弧線佔用的角落＋發射口禁放區（斜線網底，一看就知道不能擺）
+	var gcx0 := G.COLS - maxi(G.ARC_BLOCK_COLS, G.MOUTH_GUARD_COLS)
+	var gcy1 := maxi(G.ARC_BLOCK_ROWS, G.MOUTH_GUARD_ROWS)
+	for cy in gcy1:
+		for cx in range(gcx0, G.COLS):
+			if not G.blocked_cell(cx, cy):
+				continue
 			var r := G.cell_rect(cx, cy, 1, 1)
-			draw_rect(r, Color(0.04, 0.02, 0.08, 0.22), true)
+			draw_rect(r, Color(0.04, 0.02, 0.08, 0.30), true)
+			if cy < G.MOUTH_GUARD_ROWS:
+				draw_line(r.position, r.position + Vector2(r.size.x, r.size.y),
+					Color(1, 1, 1, 0.09), 1.2)
+				draw_line(r.position + Vector2(0, r.size.y), r.position + Vector2(r.size.x, 0),
+					Color(1, 1, 1, 0.09), 1.2)
+	# 發射口禁放區的小標籤
+	var mf := _get_ui_font()
+	var lbl := Vector2(G.FX0 + float(G.COLS - G.MOUTH_GUARD_COLS) * G.CELL + 5.0,
+		G.FY0 + float(G.MOUTH_GUARD_ROWS) * G.CELL - 6.0)
+	draw_string(mf, lbl, "禁止放置", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.34))
 	# 盤面外框
 	COMIC.rrect_outline(self, fr, 20.0, C_INK, 5.0)
 	# 魔王關：內圈紅色警戒框＋四角斜紋警戒塊，像被圍起來的危險場地

@@ -27,7 +27,7 @@ const RAIL_CH_X := 675.0
 const RAIL_R_IN := 6.0
 const RAIL_R_OUT := 84.0
 const ARC_CX := 630.0
-const ARC_CY := 245.0
+const ARC_CY := 238.0   # v4.71：245 → 238，出口再往上抬一點（外圈頂 238-84=154，剛好貼著機台頂框）
 const ARC_DEG := 105.0
 const LAUNCH_Y := 896.0
 
@@ -41,6 +41,12 @@ const KNOB_Y := 856.0
 const ARC_BLOCK_COLS := 4
 const ARC_BLOCK_ROWS := 10
 
+# 發射口禁放區（v4.71）：出口正前方這段不准擺零件，
+# 不然一隻動物擺在洞口就能白撿每一顆球。7 欄 × 7 列的 L 形，
+# 和上面的圓弧佔用區一起由 blocked_cell() 判定，畫圖與規則共用同一份。
+const MOUTH_GUARD_COLS := 7
+const MOUTH_GUARD_ROWS := 7
+
 # 空／陸／海三區的分界（設計列，乘 GS 後是實際列）：空 0..9、陸 10..27、海 28..37
 const REGION_SKY_END := 5
 const REGION_SEA_START := 14
@@ -53,3 +59,12 @@ static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:
 
 static func cell_center(cx: float, cy: float, w: float, h: float) -> Vector2:
 	return Vector2(FX0 + (cx + w * 0.5) * CELL, FY0 + (cy + h * 0.5) * CELL)
+
+
+# 這一格能不能擺零件（圓弧佔用 ＋ 發射口禁放）；board 與畫圖都問這一個
+static func blocked_cell(cx: int, cy: int) -> bool:
+	if cx >= COLS - ARC_BLOCK_COLS and cy < ARC_BLOCK_ROWS:
+		return true
+	if cx >= COLS - MOUTH_GUARD_COLS and cy < MOUTH_GUARD_ROWS:
+		return true
+	return false

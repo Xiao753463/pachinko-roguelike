@@ -56,7 +56,7 @@ func part_count() -> int:
 
 
 func blocked_cell(cx: int, cy: int) -> bool:
-	return cx >= G.COLS - G.ARC_BLOCK_COLS and cy < G.ARC_BLOCK_ROWS
+	return G.blocked_cell(cx, cy)
 
 
 func foot(id: String, rot: int) -> Vector2i:

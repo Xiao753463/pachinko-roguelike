@@ -29,7 +29,7 @@ func _ready() -> void:
 	game.state = "build"
 	var list := [
 		# 天空
-		["kingfisher", 2, 2, 0], ["duck", 12, 2, 0], ["kingfisher", 20, 2, 0],
+		["kingfisher", 2, 2, 0], ["duck", 10, 2, 0], ["kingfisher", 16, 2, 0],
 		# 陸地
 		["croc", 2, 12, 0], ["frog", 14, 12, 0], ["hermit", 2, 17, 0],
 		["otter", 14, 17, 0], ["duck", 2, 22, 0], ["croc", 14, 22, 0],
