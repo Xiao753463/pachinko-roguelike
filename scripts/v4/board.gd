@@ -16,7 +16,10 @@ const ROTOR_OMEGA := 2.0
 
 var parts: Array = []
 # v4.57：動物本體的反彈係數全域放大（小豬撞動物彈得更高）；牆壁與底盤不變
-const BOUNCE_BOOST := 1.2
+# v4.79：資料的 bounce → 彈回高度（落下高度的幾成，落差 500 px 實測），中間線性內插；
+# 低於第一點的（吸震墊、長頸鹿……）照比例遞減，高於最後一點的一律用最後一點
+const BOUNCE_CURVE := [Vector2(0.55, 0.60), Vector2(0.72, 0.70), Vector2(0.85, 0.95)]
+const BOUNCE_FULL := 0.985     # 材質彈性 1.0 時實測的彈回高度（少掉的是空氣阻力）
 # 底部終點站每格的基本倍率（v4.56，每關由 game 以關卡種子排列；空陣列＝全部 ×1）
 var slot_muls: Array = []
 # 被園方封條封住的終點站格子（v4.59，只在魔王關；slot 索引 → true）
@@ -344,6 +347,24 @@ func _free_body(idx: int) -> void:
 		rotors.remove_at(i)
 
 
+# 資料 bounce 對應的彈回高度比例（見 BOUNCE_CURVE）
+static func bounce_height(b: float) -> float:
+	var first: Vector2 = BOUNCE_CURVE[0]
+	if b <= first.x:
+		return first.y * pow(maxf(b, 0.0) / first.x, 2.0)
+	for i in range(1, BOUNCE_CURVE.size()):
+		var p0: Vector2 = BOUNCE_CURVE[i - 1]
+		var p1: Vector2 = BOUNCE_CURVE[i]
+		if b <= p1.x:
+			return lerpf(p0.y, p1.y, (b - p0.x) / (p1.x - p0.x))
+	return float((BOUNCE_CURVE[BOUNCE_CURVE.size() - 1] as Vector2).y)
+
+
+# 物理材質要填的彈性：彈回高度跟反彈速度的平方成正比
+static func bounce_coef(b: float) -> float:
+	return clampf(sqrt(bounce_height(b) / BOUNCE_FULL), 0.0, 1.0)
+
+
 func _spawn_body(idx: int) -> void:
 	var p: Dictionary = parts[idx]
 	var d: Dictionary = DB.def(String(p["id"]))
@@ -360,7 +381,7 @@ func _spawn_body(idx: int) -> void:
 		rb.position = ctr
 		rb.sync_to_physics = true
 		var mat := PhysicsMaterial.new()
-		mat.bounce = float(d["bounce"]) * BOUNCE_BOOST
+		mat.bounce = bounce_coef(float(d["bounce"]))
 		mat.friction = 0.06
 		rb.physics_material_override = mat
 		rb.collision_layer = 2
@@ -386,7 +407,7 @@ func _spawn_body(idx: int) -> void:
 	var sb := StaticBody2D.new()
 	sb.position = ctr
 	var mat2 := PhysicsMaterial.new()
-	mat2.bounce = float(d["bounce"]) * BOUNCE_BOOST
+	mat2.bounce = bounce_coef(float(d["bounce"]))
 	mat2.friction = 0.04
 	sb.physics_material_override = mat2
 	if shape == "arc":

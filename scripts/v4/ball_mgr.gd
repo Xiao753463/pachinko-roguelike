@@ -89,6 +89,8 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	var ball := RigidBody2D.new()
 	ball.position = pos
 	ball.mass = BALL_MASS
+	# v4.79：只用自己的 0.02，不再疊加引擎預設的 0.1（不然彈性開滿也只彈回 87%）
+	ball.linear_damp_mode = RigidBody2D.DAMP_MODE_REPLACE
 	ball.linear_damp = 0.02
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
