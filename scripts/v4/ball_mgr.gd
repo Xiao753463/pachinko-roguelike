@@ -88,7 +88,8 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	var br: float = float(bdef.get("r", G.BALL_R))
 	var ball := RigidBody2D.new()
 	ball.position = pos
-	ball.mass = BALL_MASS
+	# 質量：全球種預設 BALL_MASS；球種可用 mass 覆寫（v4.69 圓仔改輕）
+	ball.mass = float(bdef.get("mass", BALL_MASS))
 	ball.linear_damp = 0.02
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
@@ -97,7 +98,12 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.collision_mask = 2
 	ball.contact_monitor = true
 	ball.max_contacts_reported = 6
-	# 物理材質：全球種都用預設材質（不覆寫），彈性一致
+	# 物理材質：全球種共用預設材質；球種可用 bounce／friction 覆寫（v4.69 圓仔改彈）
+	if bdef.has("bounce"):
+		var pmat := PhysicsMaterial.new()
+		pmat.bounce = clampf(float(bdef["bounce"]), 0.0, 1.0)
+		pmat.friction = float(bdef.get("friction", 0.10))
+		ball.physics_material_override = pmat
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = br
