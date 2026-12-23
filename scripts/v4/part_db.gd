@@ -100,11 +100,12 @@ const PARTS := {
 	"peacock": {
 		"name": "孔雀", "tag": "雀屏", "cat": CAT_SCORE, "region": "sky", "layer": 1, "w": 2, "h": 2, "shape": "badge",
 		"r": 40.0, "bounce": 0.59, "pts": 3, "combo": 1, "eff": "mult", "p": 1.0,
-		"mult_step": 1.15,
+		"relay_mul": 1.25, "relay_cap": 2,   # v5.0：孔雀改成 ×接力 1.25（每隻每球限 2 次）
+		"tags": ["bird"],
 		"rarity": "rare", "cost": 180, "dp": 2,
 		"color": Color("#3f7fd9"),
 		"look": {"eyes": "dot", "beak": "short", "fan": true},
-		"desc": "孔雀開屏：撞到後這隻小豬的總聲勢 ×1.15（每隻對同一隻小豬只算一次，倍率上限 ×2.2）。",
+		"desc": "孔雀開屏：撞到後這隻小豬的 ×接力 ×1.25（每隻每球最多 2 次）。×接力是獨立乘算，跟＋接力分開算，沒有上限。",
 		"lore": "天天被迫開屏給遊客拍照，現在只為同伴開屏",
 	},
 	"bat": {
@@ -140,6 +141,7 @@ const PARTS := {
 	"geese": {
 		"name": "雁群", "tag": "雁", "cat": CAT_FIELD, "region": "sky", "layer": 0, "w": 3, "h": 1, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 2, "eff": "accel", "p": 1.0,
+		"tags": ["slide"],   # v5.0 滑道接駁（雁群往下大幅加速）
 		"rarity": "common", "cost": 90, "dp": 1,
 		"color": Color("#63e6ff"),
 		"look": {"flock": 3, "beak": "short"},
@@ -161,19 +163,21 @@ const PARTS := {
 		"name": "犰狳", "tag": "狳", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 1, "h": 1, "shape": "circle",
 		"r": 27.0, "bounce": 0.8, "pts": 6, "combo": 1, "eff": "score", "p": 1.0,
 		"herd_region": "land", "herd_min": 4, "herd_combo": 2,
+		"tags": ["shell"],   # v5.0 硬殼：帶電球撞上會把殼充成電容
 		"rarity": "common", "cost": 60, "dp": 2,
 		"color": Color("#b9a48a"),
 		"look": {"eyes": "dot", "shell": "band"},
-		"desc": "縮成一顆硬球的犰狳：硬殼一撞就彈開，+6 聲勢；機台上陸地夥伴有 4 隻以上（含自己）時，接力 +1 變 +2。",
+		"desc": "縮成一顆硬球的犰狳（硬殼）：+6 聲勢；陸地夥伴 4 隻以上時接力 +2。帶電小豬撞上不會耗電，反而把殼充成電容，下一顆路過的普通小豬免費帶電。",
 		"lore": "每晚被鋼珠砸，殼越砸越硬",
 	},
 	"turtle": {
 		"name": "烏龜", "tag": "龜", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 3, "h": 1, "shape": "rect",
 		"bar_r": 13.0, "r": 0.0, "bounce": 0.70, "pts": 4, "combo": 1, "eff": "grow", "p": 1.0, "grow_step": 2.0,
+		"tags": ["shell"],   # v5.0 硬殼：同享電容與拆樁共振
 		"rarity": "common", "cost": 60, "dp": 1,
 		"color": Color("#6fae5a"),
 		"look": {"eyes": "dot", "shell": "hex"},
-		"desc": "慢、穩、從不缺席的烏龜（3 格長平板）：+4 聲勢，本關每被撞一次永久 +2 聲勢（最多 +8，換關歸零）。擋球兼導流。",
+		"desc": "慢、穩、從不缺席的烏龜（3 格長平板，硬殼）：+4 聲勢，本關每被撞一次永久 +2 聲勢（最多 +8，換關歸零）。吸到鐵屑板子會變長（上限 +60%）。",
 		"lore": "慢，但從不缺席任何一場抗議",
 	},
 	"rhino": {
@@ -191,6 +195,7 @@ const PARTS := {
 		"name": "蛇", "tag": "蛇", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 2, "h": 2, "shape": "arc",
 		"arc": {"r0": 0.52, "r1": 1.0, "deg": 150.0},
 		"r": 0.0, "bounce": 0.94, "pts": 8, "combo": 2, "eff": "score", "p": 1.0,
+		"tags": ["slide"],   # v5.0 滑道：與其他滑道頭尾相接時每轉乘一段 ×接力 1.25
 		"rarity": "rare", "cost": 150, "dp": 2,
 		"color": Color("#8cc63f"),
 		"look": {"eyes": "dot", "scales": true},
@@ -244,6 +249,7 @@ const PARTS := {
 		"aim": "facing", "hold": 0.22, "throw": 900.0, "throw_word": "噴！", "keep_mul": 0.0, "spread": 0.0,
 		"kick": 900.0, "face_deg": 0.0, "cone": 0.0,
 		"face_scale": 0.3,
+		"gives": "heavy",   # v5.0：被象鼻噴出去的球會變超重（體積 ×1.5、撞硬物引發震波）
 		"rarity": "epic", "cost": 260, "dp": 4,
 		"color": Color("#9aa7b8"),
 		"look": {"eyes": "dot", "ears": "round", "trunk": true},
@@ -255,6 +261,7 @@ const PARTS := {
 		"name": "長頸鹿", "tag": "鹿", "cat": CAT_FIXED, "region": "land", "layer": 1, "w": 4, "h": 1, "shape": "rect",
 		"bar_r": 12.0, "r": 0.0, "bounce": 0.34, "pts": 4, "combo": 1, "eff": "guide", "p": 1.0,
 		"guide_pts": 12.0,
+		"tags": ["slide"],   # v5.0 滑道主幹：與蛇／企鵝／雁群接駁
 		"rarity": "rare", "cost": 180, "dp": 2,
 		"color": Color("#f2c14e"),
 		"look": {"eyes": "dot", "ears": "round", "spots": true},
@@ -282,10 +289,11 @@ const PARTS := {
 	"snail": {
 		"name": "蝸牛", "tag": "蝸", "cat": CAT_FIELD, "region": "land", "layer": 0, "w": 3, "h": 1, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "decel", "p": 1.0,
+		"gives": "slime",   # v5.0：穿過蝸牛留下黏液（速度剩 62%、可黏刺背麻雀、導電膠）
 		"rarity": "common", "cost": 90, "dp": 1,
 		"color": Color("#c9b7ff"),
 		"look": {"eyes": "sleepy", "shell": "spiral"},
-		"desc": "蝸牛爬過留下的黏液帶：小豬穿過時速度剩 62%，讓它在這區多撞幾隻動物。",
+		"desc": "蝸牛爬過留下的黏液帶（黏液煉金起點）：小豬穿過時速度剩 62% 並黏上「黏液」——可以黏刺變流星錘、背麻雀、留導電膠。",
 		"lore": "爬得很慢，但牠留下的路會讓每個經過的人慢下來好好看清楚",
 	},
 
@@ -313,6 +321,7 @@ const PARTS := {
 		"name": "海豚", "tag": "豚", "cat": CAT_BUMPER, "region": "sea", "layer": 1, "w": 2, "h": 2, "shape": "badge",
 		"r": 34.0, "bounce": 0.64, "pts": 14, "combo": 2, "eff": "leap", "p": 1.0,
 		"leap": 780.0,
+		"gives": "wet",   # v5.0：被海豚拋起就濕透（可與電鰻導電、過企鵝結冰）
 		"rarity": "epic", "cost": 270, "dp": 2,
 		"color": Color("#5fa8d3"),
 		"look": {"eyes": "dot", "fins": true},
@@ -322,17 +331,20 @@ const PARTS := {
 	"sardine": {
 		"name": "沙丁魚群", "tag": "魚", "cat": CAT_FIELD, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "boost", "p": 1.0,
-		"mult_step": 1.10,
+		"relay_mul": 1.12,   # v5.0：沙丁魚群改成 ×接力 1.12 獨立乘算
+		"gives": ["fishy", "wet"],   # 雙狀態核心：魚腥＋濕透
 		"rarity": "rare", "cost": 170, "dp": 2,
 		"color": Color("#ffd166"),
 		"look": {"flock": 4, "fins": true},
-		"desc": "閃閃發亮的沙丁魚群：小豬穿過時這隻小豬的總聲勢 ×1.10（上限 ×2.2），不用撞也會生效。",
+		"desc": "閃閃發亮的沙丁魚群：穿過就同時掛上「魚腥」＋「濕透」（開啟老鷹／河馬／鯨魚磁吸與電鰻／企鵝導電結冰），×接力 ×1.12。",
 		"lore": "單獨一條沒人在乎，一群就能閃瞎園方",
 	},
 	"penguin": {
 		"name": "企鵝", "tag": "鵝", "cat": CAT_FIELD, "region": "sea", "layer": 0, "w": 3, "h": 1, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 1, "eff": "slide", "p": 1.0,
 		"slide_min": 180.0,
+		"tags": ["slide"],
+		"ice": true,   # v5.0 超導冰球：濕透的小豬穿過會結冰暴衝 ×1.6
 		"rarity": "rare", "cost": 150, "dp": 2,
 		"color": Color("#3a3f5c"),
 		"look": {"eyes": "dot", "beak": "short"},
@@ -356,10 +368,11 @@ const PARTS := {
 		"name": "蛤蜊", "tag": "蛤", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 90, "combo": 0, "eff": "pocket", "p": 1.0,
 		"pocket_mult": 1.0,
+		"reentry": 1, "spit": "same",   # v5.0 珍珠吐回：每球 1 次不結算，裹成珍珠豬往上吐
 		"rarity": "common", "cost": 60, "dp": 1,
 		"color": Color("#4fd6c0"),
 		"look": {"eyes": "dot"},
-		"desc": "張開殼的蛤蜊（2 格寬終點站）：小豬落在這裡額外 +90 聲勢。",
+		"desc": "張開殼的蛤蜊（2 格寬終點站）：+90 聲勢。每球第 1 次進站不結束回合，把小豬裹成「珍珠豬」往上吐回（×1.5 反彈），第 2 次才正式收下。",
 		"lore": "嘴很緊，替陣線保管搶來的代幣",
 	},
 	"starfish": {
@@ -376,20 +389,24 @@ const PARTS := {
 		"name": "電鰻", "tag": "鰻", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 2, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 140, "combo": 0, "eff": "pocket_chain", "p": 1.0,
 		"pocket_mult": 1.5,
+		"gives": "volt",   # v5.0：進站就帶電（撞鐵樁秒碎、硬殼充電容、濕／黏連鎖感電）
+		"reentry": 1, "spit": "land",   # v5.0 跳電逃脫：每球 1 次，炸回陸地區中央
 		"rarity": "rare", "cost": 180, "dp": 3,
 		"color": Color("#c3a0ff"),
 		"look": {"eyes": "dot"},
-		"desc": "會放電的電鰻（2 格寬終點站）：+140 聲勢、總聲勢 ×1.5，電流再讓整投接力 +6。",
+		"desc": "會放電的電鰻（2 格寬終點站）：+140 聲勢、總聲勢 ×1.5、整投接力 +6，並讓小豬「帶電」。每球第 1 次進站會被電流炸回陸地區中央繼續撞。",
 		"lore": "機台的電全靠牠發，牠決定改發給自己人",
 	},
 	"whale": {
 		"name": "鯨魚", "tag": "鯨", "cat": CAT_POCKET, "region": "sea", "layer": 0, "w": 3, "h": 1, "shape": "zone",
 		"r": 0.0, "bounce": 0.0, "pts": 260, "combo": 0, "eff": "pocket", "p": 1.0,
 		"pocket_mult": 2.5,
+		"gives": "wet",
+		"reentry": 2, "spit": "sky",   # v5.0 永動噴泉：每球最多噴回天空區 2 次，第 3 次正式收下
 		"rarity": "legend", "cost": 420, "dp": 3,
 		"color": Color("#ffc857"),
 		"look": {"eyes": "dot", "fins": true},
-		"desc": "張大嘴的鯨魚（3 格寬終點站）：小豬落進嘴裡，整隻小豬總聲勢 ×2.5，再加 260 聲勢。",
+		"desc": "張大嘴的鯨魚（3 格寬終點站）：小豬總聲勢 ×2.5、再加 260 聲勢。每球最多 2 次從噴水孔化作水柱噴回天空區（第 3 次才正式收下並放煙火）。",
 		"lore": "水族館最大的住戶，嘴巴是整台機台最安全的終點站",
 	},
 
@@ -434,6 +451,7 @@ const PARTS := {
 		"w": 2, "h": 2, "shape": "badge",
 		"r": 32.0, "bounce": 0.60, "pts": 14, "combo": 2, "eff": "dive", "p": 1.0,
 		"dive": 900.0, "launch": 850.0, "dive_combo": 2,
+		"gives": "wet",   # v5.0：海區潛捕會把小豬弄濕
 		"rarity": "rare", "cost": 200, "dp": 4,
 		"color": Color("#2f9fc9"),
 		"look": {"eyes": "dot", "beak": "long", "crest": Color("#ff8a3d")},

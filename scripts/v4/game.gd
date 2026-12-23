@@ -2451,6 +2451,79 @@ func on_ball_mult(ball: RigidBody2D, mult: float) -> void:
 	_add_shake(SHAKE_BIG)
 
 
+# =====================================================================
+# v5.0 共用底層的視覺回饋（狀態、×接力、音爆、震波、鐵屑、回場…）
+# =====================================================================
+func on_ball_state(ball: RigidBody2D, kind: String, at: Vector2) -> void:
+	var names := {"slime": "黏液", "wet": "濕透", "fishy": "魚腥", "volt": "帶電", "heavy": "超重"}
+	var cols := {
+		"slime": Color("#5ce6a2"), "wet": Color("#5fb8ff"), "fishy": Color("#ff8fb1"),
+		"volt": Color("#ffe066"), "heavy": Color("#b07cff"),
+	}
+	var nm := String(names.get(kind, kind))
+	var col: Color = cols.get(kind, C_WARM)
+	_add_float(ball.position + Vector2(0, -26), nm, col, 16)
+	_add_fx(ball.position, Vector2.ZERO, 0.36, col, 24.0, "ring")
+
+
+func on_relay_mul(ball: RigidBody2D, mul: float, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -18), "×接力 %.2f" % mul, Color("#ff8fb1"), 18)
+	_add_fx(at, Vector2.ZERO, 0.45, Color("#ff8fb1"), 28.0, "ring")
+	_add_shake(SHAKE_BIG * 0.6)
+
+
+func on_sonic(ball: RigidBody2D, at: Vector2, sp: float) -> void:
+	_add_float(at + Vector2(0, -30), "音爆！", Color("#fff3b0"), 22)
+	_add_fx(at, Vector2.ZERO, 0.5, Color("#fff3b0"), 46.0, "ring")
+	_add_fx(at, ball.linear_velocity * 0.1, 0.3, COMIC.CREAM, 30.0, "speed")
+	_add_shake(SHAKE_BIG)
+	_hit_stop(0.05)
+
+
+func on_shockwave(_ball: RigidBody2D, ctr: Vector2, rad: float) -> void:
+	_add_float(ctr + Vector2(0, -20), "震波！", Color("#b07cff"), 17)
+	_add_fx(ctr, Vector2.ZERO, 0.42, Color("#b07cff"), rad * 0.9, "ring")
+	_add_shake(SHAKE_BIG * 0.8)
+
+
+func on_filings(ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -8), "鐵屑 +%d" % n, Color("#c9d6e6"), 13)
+	for i in 3:
+		var sdir := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 0.4)).normalized()
+		_add_fx(at, sdir * randf_range(40.0, 90.0), 0.22, Color("#a9b8cd"), 5.0, "spark")
+
+
+func on_slide_chain(ball: RigidBody2D, mul: float) -> void:
+	_add_float(ball.position + Vector2(0, -18), "接駁 ×%.2f" % mul, Color("#63e6ff"), 15)
+
+
+func on_hitch(ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -14), "搭便車 ×%d" % n, Color("#c99a6b"), 14)
+
+
+func on_mace(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -20), "流星錘！", Color("#5ce6a2"), 18)
+
+
+func on_steel_thorn(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -20), "鋼刺！", Color("#dbe6f5"), 18)
+
+
+func on_cap_charge(_ball: RigidBody2D, at: Vector2, charging: bool) -> void:
+	_add_float(at + Vector2(0, -20), "硬殼充電" if charging else "殼放電！", Color("#ffe066"), 16)
+
+
+func on_pocket_spit(ball: RigidBody2D, at: Vector2, where: String) -> void:
+	var word := "珍珠吐回！" if where == "same" else ("跳電逃脫！" if where == "land" else "噴泉！")
+	_add_float(at + Vector2(0, -26), word, Color("#8ee6c8"), 20)
+	_add_fx(at, Vector2.ZERO, 0.5, Color("#8ee6c8"), 34.0, "ring")
+	_add_shake(SHAKE_BIG)
+
+
+func on_layer_overflow(src: RigidBody2D, lv: int) -> void:
+	_add_float(src.position + Vector2(0, -22), "＋%d 層" % lv, Color("#ffd166"), 16)
+
+
 func on_ball_split(src: RigidBody2D, _child: RigidBody2D) -> void:
 	total_splits += 1
 	_relic_pulse_mod("split_decay")
@@ -5819,6 +5892,7 @@ func _dash_rect(ci: CanvasItem, r: Rect2, col: Color, wd: float) -> void:
 func _shot_eq() -> Dictionary:
 	var st: Dictionary = balls.shot_state()
 	st["score"] = _live_shot()
+	st["relay_mul"] = score.relay_mul
 	st["hype_s"] = _eq_hype(float(st["hype"]), int(st["relay"]), score_tax, float(st["score"]))
 	return st
 
@@ -5871,7 +5945,10 @@ func _draw_shot_bar(ci: CanvasItem, font: Font) -> void:
 		eq_relay_ms = now
 	var pop := 1.0 + 0.22 * clampf(1.0 - float(now - eq_relay_ms) / 160.0, 0.0, 1.0)
 	var rcol: Color = COMIC.RED if relay >= 30 else (COMIC.ORANGE if relay >= 20 else Color("#ffe066"))
+	var rmul := float(eq.get("relay_mul", 1.0))
 	var rsub := "整投共用" if combo >= 1 else "還沒接到，算 1"
+	if rmul > 1.001:
+		rsub = "＋%d × ×%.2f" % [combo, rmul]
 	_shot_cell(ci, font, cells[0], rcol, COMIC.CREAM if relay >= 30 else C_INK, "接力", str(relay), rsub, 32, pop)
 	# 聲勢：已進站＋場上小豬
 	var hsub := ""

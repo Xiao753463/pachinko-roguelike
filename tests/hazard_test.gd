@@ -438,7 +438,11 @@ func _test_seal() -> void:
 	var b2 := _ball(Vector2(x, G.LAND_Y))
 	b2.set_meta("raw", 200.0)
 	bm._settle(b2, bm.SETTLE_LANDED)
-	_check("seal_restored", game.score.hype_pool > 200.0, "total=%.0f" % game.score.hype_pool)
+	# v5.0：蛤蜊有「珍珠吐回」（每球第 1 次進站不結算），所以再落一次才會真的收下分數
+	var spat: bool = not bool(b2.get_meta("settled")) and game.score.hype_pool == 0.0
+	b2.global_position = Vector2(x, G.LAND_Y)
+	bm._settle(b2, bm.SETTLE_LANDED)
+	_check("seal_restored", spat and game.score.hype_pool > 200.0, "total=%.0f spat=%s" % [game.score.hype_pool, spat])
 	await_free(b2)
 
 

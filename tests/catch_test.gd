@@ -198,7 +198,8 @@ func _ready() -> void:
 	await _phys(1)
 	var held6: bool = bm.is_held(b6)
 	await _phys(int(float(DB.def("hippo")["hold"]) * 120.0) + 4)
-	_check("hippo_spit", held6 and not bm.is_held(b6) and b6.linear_velocity.y < -650.0 and game.score.combo - c0 == 3,
+	# v5.0：河馬吐出速度 ≥950 會觸發音爆（裂變殘影球），殘影球繼續撞會再疊連擊，所以只驗「至少 +3」
+	_check("hippo_spit", held6 and not bm.is_held(b6) and b6.linear_velocity.y < -650.0 and game.score.combo - c0 >= 3,
 		"v=%s dcombo=%d" % [b6.linear_velocity, game.score.combo - c0])
 	_kill(b6)
 

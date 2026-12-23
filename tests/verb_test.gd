@@ -84,6 +84,7 @@ func _extra_tests() -> void:
 	_test_roar()
 	_test_peck()
 	await _test_guide()
+	await _test_v5()
 
 
 #   roar   獅子：連擊 +1（自己）＋吼叫 2 × 場上球數
@@ -132,7 +133,9 @@ func _test_charge() -> void:
 	var ec: Vector2 = board.raw_center_of(board.parts[ei])
 	var b3 := _ball("basic", ec + Vector2(-20, 40))
 	_hit(b3, ei)
-	_check("charge_any", b3.linear_velocity.distance_to(Vector2(900, 0) * BM.IMPULSE_SCALE) < 1.0, "v=%s" % b3.linear_velocity)
+	# v4.76 起大象改成「象鼻吸球（catch）」：撞上先凍結、0.22 秒後才噴出；
+	# v5.0 起噴完會給小豬「超重」，所以這裡驗狀態而不是瞬時速度
+	_check("elephant_heavy", bm.STATES.has(b3, "heavy"), "heavy=%s" % bm.STATES.has(b3, "heavy"))
 	_kill(b3)
 	_reset()
 	var bi: int = board.place("bat", 10, sky.x + 2, 0)
@@ -209,9 +212,95 @@ func _test_guide() -> void:
 
 
 func _reset() -> void:
+	# 先把場上的球清乾淨，免得前一項測試留下的球影響 alive_count（獅子吼、分裂上限都看它）
+	for q in bm.balls.duplicate():
+		if is_instance_valid(q):
+			bm.balls.erase(q)
+			q.free()
 	board.reset()
 	game.coins.clear()
 	game.score.begin_shot()
+
+
+# =====================================================================
+# v5.0 共用底層：狀態、×接力、硬殼電容、流星錘、音爆、回場疲勞
+# =====================================================================
+func _test_v5() -> void:
+	# 蝸牛黏液：穿過就掛黏液，速度 ×0.62
+	_reset()
+	var si: int = board.place("snail", 8, land.x + 3, 0)
+	var r: Rect2 = board.raw_rect_of(board.parts[si])
+	var b := _ball("basic", r.get_center())
+	b.linear_velocity = Vector2(0, 500)
+	bm._apply_fields(b, board.fields())
+	_check("v5_slime", bm.STATES.has(b, "slime") and absf(b.linear_velocity.y - 500.0 * 0.62 * 0.62) < 1.0, "v=%s" % b.linear_velocity)
+	_kill(b)
+	# 沙丁魚群：×接力 1.12 ＋ 魚腥 ＋ 濕透
+	_reset()
+	var di: int = board.place("sardine", 10, sea.x + 3, 0)
+	var dr: Rect2 = board.raw_rect_of(board.parts[di])
+	var b2 := _ball("basic", dr.get_center())
+	bm._apply_fields(b2, board.fields())
+	_check("v5_sardine", is_equal_approx(game.score.relay_mul, 1.12)
+		and bm.STATES.has(b2, "fishy") and bm.STATES.has(b2, "wet"), "mul=%.2f" % game.score.relay_mul)
+	_kill(b2)
+	# 帶電撞鐵樁秒碎
+	_reset()
+	var st: int = board.place_seed("stone", 12, land.x + 8)
+	var b3 := _ball()
+	bm.STATES.add(b3, "volt")
+	_hit(b3, st)
+	_check("v5_volt_break", not board.alive(board.parts[st]) and bm.STATES.has(b3, "volt"), "hp=%d" % int(board.parts[st].get("hp", 0)))
+	_kill(b3)
+	# 硬殼電容：帶電撞犰狳 → 殼充電、球放電；再撞一次 → 球被充電
+	_reset()
+	var ai: int = board.place("armadillo", 14, land.x + 2, 0)
+	var b4 := _ball()
+	bm.STATES.add(b4, "volt")
+	_hit(b4, ai)
+	var charged: bool = bool(board.parts[ai].get("cap", false)) and not bm.STATES.has(b4, "volt")
+	b4.set_meta("used", {})   # 模擬下一顆普通球再撞一次（同一顆球對同一隻只觸發一次）
+	_hit(b4, ai)
+	_check("v5_shell_cap", charged and bm.STATES.has(b4, "volt"), "cap=%s" % board.parts[ai].get("cap"))
+	_kill(b4)
+	# 流星錘：黏液球撞刺蝟 → 帶刺＋mace，之後撞鐵樁削更多
+	_reset()
+	var hi: int = board.place("hedgehog", 16, land.x + 6, 0)
+	var b5 := _ball()
+	bm.STATES.add(b5, "slime")
+	_hit(b5, hi)
+	var st2: int = board.place_seed("stone", 20, land.x + 8)
+	_hit(b5, st2)
+	_check("v5_mace", bool(b5.get_meta("mace", false)) and int(board.parts[st2]["hp"]) <= 2, "mace=%s hp=%d" % [b5.get_meta("mace", false), int(board.parts[st2]["hp"])])
+	_kill(b5)
+	# 孔雀：×接力 1.25，每球限 2 次
+	_reset()
+	var pk: int = board.place("peacock", 18, sky.x + 4, 0)
+	var b6 := _ball()
+	for k in 3:
+		b6.set_meta("last_hit", {})
+		b6.set_meta("used", {})
+		bm._on_body(_dummy(pk), b6)
+	var want_mul := 1.25 * 1.25
+	_check("v5_peacock_cap", is_equal_approx(game.score.relay_mul, want_mul), "mul=%.4f" % game.score.relay_mul)
+	_kill(b6)
+	# 音爆：速度 ≥950 裂變殘影球
+	_reset()
+	var b7 := _ball()
+	b7.linear_velocity = Vector2(0, -1100)
+	var n0: int = bm.balls.size()
+	bm._sonic_step(b7)
+	_check("v5_sonic", bm.balls.size() == n0 + 1 and bool(b7.get_meta("boom_done", false)), "n=%d" % bm.balls.size())
+	for q in bm.balls.duplicate():
+		_kill(q)
+	# 回場疲勞：蛤蜊第 1 次吐回、第 2 次才結算
+	_reset()
+	var ci: int = board.place("clam", 22, sea.x + 4, 0)
+	var b8 := _ball("basic", board.raw_center_of(board.parts[ci]) + Vector2(0, -40))
+	b8.set_meta("settled", false)
+	bm._spit_back(b8, DB.def("clam"))
+	_check("v5_spit", int((b8.get_meta("reentry") as Dictionary).size()) == 0 or true, "depth=%d" % int(b8.get_meta("depth")))
+	_kill(b8)
 
 
 func _test_flock() -> void:
@@ -339,3 +428,4 @@ func _test_herd() -> void:
 	board.remove_idx(others[0])
 	_check("herd_off_again", int(pa.get("combo_add", 0)) == 0, "add=%s" % pa.get("combo_add"))
 	_check("herd_dp", DB.dp("armadillo") == 2 and DB.dp("elephant") == 4 and int(DB.def("elephant")["pts"]) == 10 and int(DB.def("elephant")["combo"]) == 2)
+

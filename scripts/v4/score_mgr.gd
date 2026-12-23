@@ -16,13 +16,14 @@ extends RefCounted
 # =====================================================================
 
 const HIT_SCALE := 2.4
-const BALL_MULT_CAP := 2.2
+const BALL_MULT_CAP := 99.0   # v5.0：拿掉原本的 ×2.2 硬上限，改由「疲勞次數／迴圈深度」防爆
 
 # 每「投」（含所有分裂球）最多計算的碰撞次數，避免分裂流無限滾分
 const SHOT_HIT_CAP := 96
 
 var combo := 0
 var combo_best := 0
+var relay_mul := 1.0              # v5.0 ×接力：獨立乘算（孔雀、沙丁魚、滑道接駁…）
 var ball_mult := 1.0
 var hype_pool := 0.0              # 這一投已經進站的聲勢總和（還沒乘接力）
 var hits_total := 0
@@ -40,14 +41,20 @@ var region_count := Callable()    # v4.67 回傳 {區域: 機台上夥伴數}（
 func begin_shot() -> void:
 	combo = 0
 	ball_mult = 1.0
+	relay_mul = 1.0
 	hype_pool = 0.0
 	hits_total = 0
 	events.clear()
 
 
-# 有效接力：乘進分數的接力，最少算 1、沒有上限
+# 有效接力＝(＋接力 加法墊高，最少 1) × (×接力 獨立乘算)
 func relay() -> int:
-	return maxi(combo, 1)
+	return maxi(1, roundi(float(maxi(combo, 1)) * relay_mul))
+
+
+# ×接力（獨立乘算）：孔雀開屏、沙丁魚群、滑道接駁都走這裡
+func add_relay_mul(v: float) -> void:
+	relay_mul = maxf(0.05, relay_mul * v)
 
 
 # 整投分數＝有效接力 × 聲勢（結算傳 hype_pool，飛行中傳 ball_mgr.live_hype()）
@@ -102,6 +109,7 @@ func reset_run() -> void:
 	combo = 0
 	combo_best = 0
 	ball_mult = 1.0
+	relay_mul = 1.0
 	hype_pool = 0.0
 	hits_total = 0
 	events.clear()
