@@ -1583,3 +1583,4 @@ python tests/make_font.py
 - `shots/pig_hit.gif`：基本珠砸刺蝟的固定機位特寫——星花、刺蝟閃白、`帶刺 ×3`、`+10` 分數、球體壓扁彈開。
 - 產生器：`tests/pig_gifs.tscn`（三段情境，逐幀存 PNG 並印 POS，再用 Pillow 合成 GIF）。
 - 只是素材，遊戲程式邏輯未變。
+- v4.91 補充：`shots/pig_plain_t.gif`、`pig_fire_t.gif`、`pig_hit_t.gif`（240px／24 色，檔案 <0.9MB）與 `shots/pig_*_strip.png` 關鍵格條圖，方便在聊天視窗或小圖預覽時也看得清楚。
