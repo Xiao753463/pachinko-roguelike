@@ -299,15 +299,16 @@ func _test_v5() -> void:
 		_kill(q)
 	# v5.0 修正：發射後的一般飛行再快也不該音爆 —— 改由「吃衝量才檢查」保證，
 	# 這條靠 bounce_test 的 launch_* 驗（現在全過：球不會一出發就分裂）
-	# v5.0 修正：被蜂鳥甩尾（吃衝量）甩到破 1400 才音爆
+	# v5.0 修正（第二次）：音爆只認「環境甩到」——加速道／蝸牛彈墊／冰面暴衝／旋轉體，
+	# 動物固定甩出（象鼻 900、踢、躍起、俯衝）就算球原本已經很快也不再判，避免「大象噴出去變兩顆」。
 	_reset()
 	var hb: int = board.place("hummingbird", 10, sky.x + 4, 0)
 	var b7c := _ball()
 	b7c.set_meta("hits", 1)
-	b7c.linear_velocity = Vector2(1100, 1100)   # 1556
+	b7c.linear_velocity = Vector2(1100, 1100)   # 1556 已經破門檻
 	var n1: int = bm.balls.size()
 	bm._part_effect(b7c, board.parts[hb], DB.def("hummingbird"), hb)
-	_check("sonic_rotor", bool(b7c.get_meta("boom_done", false)) or bm.balls.size() > n1,
+	_check("sonic_no_animal_boom", not bool(b7c.get_meta("boom_done", false)) and bm.balls.size() == n1,
 		"n=%d sp=%.0f" % [bm.balls.size(), b7c.linear_velocity.length()])
 	for q in bm.balls.duplicate():
 		_kill(q)

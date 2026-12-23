@@ -1674,7 +1674,6 @@ func _dolphin_fishy_leap(ball: RigidBody2D, p: Dictionary) -> bool:
 		return false
 	var dir := (best - ball.position).normalized()
 	ball.linear_velocity = dir * 780.0 * IMPULSE_SCALE + Vector2(0.0, -220.0) * G.BALL_SPEED
-	_sonic_step(ball)
 	if host.has_method("on_dolphin_aim"):
 		host.on_dolphin_aim(ball, best)
 	return true
@@ -1868,9 +1867,10 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 				var gn := _splat_glue(p)
 				if gn > 0 and host.has_method("on_glue_splat"):
 					host.on_glue_splat(ball, board.center_of(p), gn)
+			# 旋轉體是「真的被甩到」的物理碰撞，保留音爆判定；動物固定甩出（象鼻／踢／躍起／俯衝）不再判
+			_sonic_step(ball)
 		else:
 			ball.linear_velocity += dir * float(d.get("kick", 400.0)) * IMPULSE_SCALE
-		_sonic_step(ball)
 	elif eff == "leap":
 		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
 		# v5.0 海豚「鯨魚接力」：鯨魚噴回天空的球路過海豚時再被頂一次
@@ -1885,7 +1885,6 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		else:
 			var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
 			ball.linear_velocity = Vector2(side * 160.0 * G.BALL_SPEED + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
-			_sonic_step(ball)
 			if host.has_method("on_leap"):
 				host.on_leap(ball, board.center_of(p))
 	elif eff == "portal":
@@ -1904,7 +1903,6 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 			var n := _splat_glue(p)
 			if n > 0 and host.has_method("on_glue_splat"):
 				host.on_glue_splat(ball, board.center_of(p), n)
-		_sonic_step(ball)
 	elif eff == "thorn":
 		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus
 		ball.set_meta("thorns", maxi(int(ball.get_meta("thorns")), int(d.get("thorn_n", 3))))
@@ -1916,7 +1914,6 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		var cdir := charge_dir(ball, p, d, idx)
 		if cdir != Vector2.ZERO:
 			ball.linear_velocity = cdir * float(d.get("kick", 650.0)) * IMPULSE_SCALE * (1.0 + charge_mul)
-			_sonic_step(ball)
 			if charge_combo > 0:
 				score.add_combo(charge_combo)
 			if host.has_method("on_charge"):
@@ -1980,13 +1977,11 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		if DB.region_at_row(int(p["cy"])) == "sea":
 			ball.linear_velocity = Vector2(ball.linear_velocity.x * 0.25,
 				-float(d.get("launch", 850.0)) * IMPULSE_SCALE)
-			_sonic_step(ball)
 			if host.has_method("on_leap"):
 				host.on_leap(ball, board.center_of(p))
 		else:
 			ball.linear_velocity = Vector2(ball.linear_velocity.x * 0.25,
 				float(d.get("dive", 900.0)) * IMPULSE_SCALE)
-			_sonic_step(ball)
 			score.add_combo(int(d.get("dive_combo", 2)))
 			if host.has_method("on_dive"):
 				host.on_dive(ball, board.center_of(p))
@@ -2241,7 +2236,6 @@ func _advance_hold(b: RigidBody2D, delta: float) -> void:
 	b.position = h["to"]
 	b.freeze = false
 	b.linear_velocity = h["vel"]
-	_sonic_step(b)
 	_push_hold(b, int(h["pi"]), Vector2.INF)
 	b.set_meta("idle", 0.0)
 	var cmb := int(h["combo"])
