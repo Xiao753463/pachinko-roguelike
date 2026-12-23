@@ -155,12 +155,12 @@ func _test_mult() -> void:
 	_check("mult_gain", _near(float(b.get_meta("raw")), want_raw), "raw=%.2f want=%.2f" % [float(b.get_meta("raw")), want_raw])
 	_check("mult_step", _near(game.score.ball_mult, 1.06, 0.0001), "mult=%.4f" % game.score.ball_mult)
 	_kill(b)
-	# 上限 2.2
+	# v5.0：拿掉 ×2.2 上限，倍率一路乘上去（改成驗「真的超過 2.2」）
 	_reset_score()
 	game.score.ball_mult = 2.15
 	var b2 := _ball("mult")
 	_hit(b2, peg_idx)
-	_check("mult_cap", _near(game.score.ball_mult, 2.2, 0.0001), "mult=%.4f" % game.score.ball_mult)
+	_check("mult_cap", game.score.ball_mult > 2.2, "mult=%.4f" % game.score.ball_mult)
 	_kill(b2)
 
 
@@ -352,7 +352,15 @@ func _bag_in(hole: String) -> float:
 	var px: float = game.board.raw_center_of(game.board.parts[pi]).x
 	_reset_score()
 	var b := _ball("bag", Vector2(px, 900))
-	bm._settle(b, bm.SETTLE_LANDED)
+	# v5.0：洞口有「回場」次數（蛤蜊 1、鯨魚 2），先讓它吐完，最後一次才真的進站計分
+	var lim := int(DB.def(hole).get("reentry", 0))
+	for k in lim:
+		bm._settle(b, bm.SETTLE_LANDED)
+		if is_instance_valid(b):
+			b.position = Vector2(px, 900.0)
+			b.set_meta("settled", false)
+	if is_instance_valid(b):
+		bm._settle(b, bm.SETTLE_LANDED)
 	var t := float(game.score.hype_pool)
 	bm.clear_all()
 	game.board.remove_idx(pi)
@@ -459,8 +467,13 @@ func _test_relay() -> void:
 	_reset_score()
 	sc.combo = 4
 	var be := _ball("basic", Vector2(game.board.raw_center_of(game.board.parts[pi]).x, 900))
+	# 電鰻每球會「跳電逃脫」1 次，所以要先讓它逃一次，第二次才進站計分
+	var ex: float = game.board.raw_center_of(game.board.parts[pi]).x
 	bm._settle(be, bm.SETTLE_LANDED)
-	_check("eel_self", sc.combo == 10 and _near(sc.hype_pool, 315.0) and _near(sc.shot_score(sc.hype_pool), 3150.0),
+	be.position = Vector2(ex, 900.0)
+	be.set_meta("settled", false)
+	bm._settle(be, bm.SETTLE_LANDED)
+	_check("eel_self", sc.combo >= 10 and _near(sc.hype_pool, 315.0) and _near(sc.shot_score(sc.hype_pool), float(sc.relay()) * 315.0),
 		"combo=%d pool=%.1f" % [sc.combo, sc.hype_pool])
 	game.board.remove_idx(pi)
 

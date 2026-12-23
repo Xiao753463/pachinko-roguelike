@@ -158,6 +158,12 @@ var board = null
 var balls = null
 var score = null
 var deck = null
+# v5.0 麻雀彈墊：獅吼當下麻雀從原格飛到終點站的起點與時間
+var sp_fly_src: Array = []
+var sp_fly_t0: int = -99999
+# v5.0 微子彈時間：跨物種反應的時間戳與狀態
+var react_times: Array = []
+var slowmo_on := false
 var overlay: Node2D = null
 var fx_layer: FxLayer = null
 var fx: Array = []
@@ -494,8 +500,33 @@ func _ready() -> void:
 # =====================================================================
 # 流程
 # =====================================================================
+func _note_reaction() -> void:
+	# v5.0 防死鎖④ 微子彈時間：0.2 秒內觸發 ≥3 個跨物種反應 → 0.2x 慢動作 0.3 秒
+	var now := Time.get_ticks_msec()
+	react_times.append(now)
+	while react_times.size() > 0 and now - int(react_times[0]) > 200:
+		react_times.pop_front()
+	if react_times.size() >= 3 and not slowmo_on:
+		_slowmo()
+		react_times.clear()
+
+
+func _slowmo() -> void:
+	slowmo_on = true
+	Engine.time_scale = 0.2
+	if overlay != null:
+		_add_float(Vector2(G.VIEW_W * 0.5, G.FY0 + 300.0), "連鎖反應！", Color("#ffe066"), 26)
+	await get_tree().create_timer(0.3, true, false, true).timeout
+	Engine.time_scale = 1.0
+	slowmo_on = false
+
+
 func start_run(school_id: String) -> void:
 	school = school_id
+	# v5.0 微子彈時間：開新局一定把時間縮放歸零，免得慢動作卡住整局
+	Engine.time_scale = 1.0
+	slowmo_on = false
+	react_times.clear()
 	# 上一局殘留的手牌要丟掉，不然 _refill_hand 會把它們塞進新派系的棄牌區（v4.53 修正）
 	hand.clear()
 	deck = DeckScript.new(DB.deck_for(school_id))
@@ -2571,6 +2602,7 @@ func on_volt_orbs(_ball: RigidBody2D, at: Vector2) -> void:
 
 
 func on_scatter(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_note_reaction()
 	_add_float(at + Vector2(0, -22), "麻雀散羽 ×%d" % n, Color("#c99a6b"), 16)
 	_add_shake(SHAKE_BIG * 0.5)
 
@@ -2578,6 +2610,15 @@ func on_scatter(_ball: RigidBody2D, at: Vector2, n: int) -> void:
 func on_sparrow_rescue(_ball: RigidBody2D) -> void:
 	_add_float(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 120.0), "麻雀排好彈墊！", Color("#c99a6b"), 19)
 	_add_fx(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 16.0), Vector2.ZERO, 0.35, Color("#c99a6b"), 40.0, "ring")
+	# 記下場上麻雀原本站的格子，畫面上讓牠們真的從那裡飛到終點站
+	sp_fly_src.clear()
+	for q in board.parts:
+		if not board.alive(q) or String(q["id"]) != "sparrow":
+			continue
+		sp_fly_src.append(board.center_of(q))
+		if sp_fly_src.size() >= 3:
+			break
+	sp_fly_t0 = Time.get_ticks_msec()
 
 
 func on_pad_bounce(ball: RigidBody2D, at: Vector2) -> void:
@@ -2617,17 +2658,20 @@ func on_wet_splash(_ball: RigidBody2D, at: Vector2) -> void:
 
 
 func on_water_cannon(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_note_reaction()
 	_add_float(at + Vector2(0, -30), "水砲連發 ×%d" % n, Color("#3fb6ff"), 18)
 	_add_fx(at, Vector2.ZERO, 0.35, Color("#3fb6ff"), 42.0, "ring")
 
 
 func on_demolish(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_note_reaction()
 	_add_float(at + Vector2(0, -34), "音爆拆遷！×%d" % n, Color("#ff9a4d"), 20)
 	_add_shake(SHAKE_BIG)
 	_add_fx(at, Vector2.ZERO, 0.45, Color("#ffb066"), 64.0, "ring")
 
 
 func on_swat(_ball: RigidBody2D, at: Vector2, n: int, add: float) -> void:
+	_note_reaction()
 	_add_float(at + Vector2(0, -18), "氣流掃蕩 +%d" % int(round(add)), Color("#9fe0c0"), 14)
 
 
@@ -2662,6 +2706,7 @@ func on_smart_pass(_ball: RigidBody2D, at: Vector2, _target: int) -> void:
 
 
 func on_smart_pass_hit(_ball: RigidBody2D, at: Vector2, gain: float) -> void:
+	_note_reaction()
 	_add_float(at + Vector2(0, -20), "精準命中 ×1.5 +%d" % int(round(gain)), Color("#c9a7ff"), 15)
 
 
@@ -2683,6 +2728,74 @@ func on_air_relay(_ball: RigidBody2D, at: Vector2, n: int) -> void:
 
 func on_turtle_grow(_ball: RigidBody2D, at: Vector2, cw: int) -> void:
 	_add_float(at + Vector2(0, -26), "吃鐵變長 %d格" % cw, Color("#8fd6a8"), 16)
+
+
+# =====================================================================
+# v5.0 第四批：海洋區回饋
+# =====================================================================
+func on_dolphin_aim(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -26), "海豚導向！", Color("#7fd4ff"), 15)
+
+
+func on_dolphin_relay(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -30), "鯨魚接力 +3", Color("#7fd4ff"), 17)
+	_add_fx(at, Vector2.ZERO, 0.3, Color("#7fd4ff"), 36.0, "ring")
+
+
+func on_sardine_school(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -22), "魚群受驚回游！", Color("#8fd6d0"), 15)
+
+
+func on_penguin_relay(_ball: RigidBody2D, at: Vector2, add: float) -> void:
+	_add_float(at + Vector2(0, -20), "接力轉聲勢 +%d" % int(round(add)), Color("#a8e6ff"), 14)
+
+
+func on_crab_aim(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, 22), "橫向控球", Color("#ff8a5c"), 14)
+
+
+func on_crab_weapon(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -22), "武器投擲！", Color("#ff8a5c"), 16)
+
+
+func on_hippo_absorb(_ball: RigidBody2D, at: Vector2, add: float) -> void:
+	_note_reaction()
+	_add_float(at + Vector2(0, -34), "揉進合體爐 +%d" % int(round(add)), Color("#c58cff"), 16)
+
+
+func on_hippo_ferment(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -22), "發酵 +15%", Color("#c58cff"), 13)
+
+
+func on_layer_hit(_ball: RigidBody2D, at: Vector2, lay: int) -> void:
+	_note_reaction()
+	_add_float(at + Vector2(0, -30), "合體 ×%d 連爆！" % (lay + 1), Color("#c58cff"), 18)
+	_add_shake(SHAKE_BIG * 0.5)
+
+
+func on_pearl_spit(ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -30), "珍珠豬吐出！", Color("#ffe6f0"), 18)
+	_add_fx(at, Vector2.ZERO, 0.4, Color("#ffe6f0"), 44.0, "ring")
+
+
+func on_pearl_steal(_ball: RigidBody2D, at: Vector2, pts: float) -> void:
+	_add_float(at + Vector2(0, -18), "珍珠 +%d" % int(round(pts)), Color("#ffe6f0"), 13)
+
+
+func on_eel_chain(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_note_reaction()
+	_add_float(at + Vector2(0, -34), "全場感電 ×%d" % n, Color("#ffe066"), 18)
+	_add_shake(SHAKE_BIG * 0.6)
+
+
+func on_star_burst(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -34), "拆分炸彈 ×%d" % n, Color("#ffb3c1"), 18)
+	_add_fx(at, Vector2.ZERO, 0.4, Color("#ffb3c1"), 50.0, "ring")
+
+
+func on_whale_fountain(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -30), "永動噴泉！", Color("#8fd6ff"), 20)
+	_add_shake(SHAKE_BIG)
 
 
 func on_ball_split(src: RigidBody2D, _child: RigidBody2D) -> void:
@@ -5106,10 +5219,17 @@ func _draw_landing(font: Font) -> void:
 	if pads > 0:
 		var cx2 := G.VIEW_W * 0.5
 		var t := Time.get_ticks_msec() / 1000.0
+		# 剛收到吼叫的 0.5 秒內：麻雀從原本站的格子飛到終點站上方排隊
+		var fly := clampf(float(Time.get_ticks_msec() - sp_fly_t0) / 500.0, 0.0, 1.0)
+		var ease := 1.0 - pow(1.0 - fly, 2.0)
 		for k in 3:
-			var bob := 4.0 * sin(t * 6.0 + float(k) * 1.1)
-			_draw_icon(self, "sparrow", Vector2(cx2 - 40.0 + 40.0 * float(k), G.LAND_Y - 30.0 + bob), 0.62)
-		COMIC.ctext(self, font, cx2, G.LAND_Y - 48.0, "麻雀彈墊 ×%d" % pads, 13, Color("#c99a6b"), 3.0)
+			var slot := Vector2(cx2 - 40.0 + 40.0 * float(k), G.LAND_Y - 30.0 + 4.0 * sin(t * 6.0 + float(k) * 1.1))
+			var at := slot
+			if k < sp_fly_src.size() and fly < 1.0:
+				var src2: Vector2 = sp_fly_src[k]
+				at = src2.lerp(slot, ease) + Vector2(0.0, -60.0 * sin(PI * fly))
+			_draw_icon(self, "sparrow", at, 0.80 if fly >= 1.0 else 0.86)
+		COMIC.ctext(self, font, cx2, G.LAND_Y - 56.0, "麻雀彈墊 ×%d" % pads, 13, Color("#c99a6b"), 3.0)
 
 
 func _arc_band(ctr: Vector2, r0: float, r1: float, a0: float, seg: int) -> PackedVector2Array:

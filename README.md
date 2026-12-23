@@ -1706,3 +1706,31 @@ python tests/make_font.py
 - 有球掛著 `pad` 時，終點站上方直接畫 3 隻上下漂浮的麻雀＋「麻雀彈墊 ×N」，用掉才消失。
 - 獅吼觸發救球時浮字改成「麻雀排好彈墊！」並在終點站打一圈光。
 - 場上沒有麻雀時，獅吼多一行「場上沒有麻雀，救不了球」，不要讓玩家猜。
+
+## v5.0 第四批：海洋區 10 隻的跨物種交互
+（2026-12-23）
+海洋分區（列 34–40）十隻全部接上，`ball_mgr.gd` 新增「v5.0 第四批：海洋區 10 隻」區塊，`game.gd` 新增 14 個 `on_*` callback：
+
+| 動物 | 交互 | 關鍵實作 |
+| --- | --- | --- |
+| 海膽 | 在場上時，海洋洞口的分數每隻 +10%（`urchin_pocket_bonus`） | `_settle` 內對 `region_at_row(pocket.cy)=="sea"` 的洞口乘 `pmul`（def 字典沒有 `id`，只能用 `pocket["id"]`） |
+| 螃蟹 | 接住小豬時橫向夾射（`dir` 壓成水平，`x≥0.94`、`y` 夾 ±0.14）；帶刺／錘／電的球附加 `crab_cut`，撞鐵樁多 `+1` chip | `crab_aim()`＋`_catch_late`、`_on_body` chip |
+| 海豚 | 魚腥豬被彈起時導向最近沙丁魚或老鷹；若該球是鯨魚噴回（`whale_spit`）→ +3 連擊 | `_dolphin_fishy_leap()`、`_part_effect` leap 分支 |
+| 沙丁魚 | 群聚：場上有海豚或企鵝時，boost 再多給一層接力（每球每群一次） | `_sardine_school()`／`sard_used` |
+| 企鵝 | 冰面滑行時給 `5×relay()` 分（「企鵝接力」） | `_penguin_relay_pts()`，呼叫點在 `_apply_fields` slide 分支的 4-tab 同層 |
+| 河馬 | 把 0.2 秒內落進嘴裡的球吸成一顆大球（層數 +1、繼承狀態、掛 heavy）；連續進食每 0.2 秒 `raw ×1.15` | `_hippo_furnace()`、`_advance_hold` 開頭 |
+| 蛤蜊 | 吐回時 ×1.5 速度並掛珍珠，珍珠球每撞一隻動物加分 | `_spit_back(ball, rp, pid)` 新增 `pid` 參數、`_pearl_points()` |
+| 海星 | 進洞時按層數分裂成 `1+layers` 顆（繼承狀態／攜帶／鐵屑） | `_star_burst()` |
+| 電鰻 | 帶 wet／slime 的球進站前，把 1.5 格內動物各電一輪（+2 連擊） | `_eel_chain()` |
+| 鯨魚 | 噴回時掛 wet，且被海豚導引可串成連擊 | `_spit_back` `pid=="whale"` |
+
+`tests/verb_test.gd` 新增 `_test_sea()` 10 條（海膽洞口加成、螃蟹瞄準／附魔、海豚導引 dot、沙丁魚一次／兩次、企鵝 add=35、河馬 raw=115、蛤蜊 vy=-1909、海星 3 顆、電鰻 raw 0→10、鯨魚噴回 y=389）。順手清掉 `ball_type_test` 4 條 v4 舊帳（`mult_cap`、`bag_hole` 回場、`bag_gold`、`eel_self` 逃脫）。
+
+## v5.0 修正：麻雀真的飛到終點站
+上一版只是「有 `pad` 就畫 3 隻待命麻雀」，看起來仍然像憑空出現。這版改成真的飛：
+- `on_sparrow_rescue` 觸發時把場上最多 3 隻麻雀的 `board.center_of` 記進 `sp_fly_src`，並記 `sp_fly_t0`。
+- `_draw_landing` 用 `(now-t0)/500` 做 `1-(1-t)²` ease，起點→終點站上方的 slot 內插，再加 `-60*sin(PI*t)` 的拋物線弧度，0.5 秒內飛完排隊。
+- 排好後尺寸 0.80、飛行中 0.86（實際 sprite 34px），終點站上方「麻雀彈墊 ×N」上移到 `LAND_Y-56` 避免壓到洞口。
+
+## v5.0 防死鎖④：微子彈時間
+0.2 秒內若觸發 ≥3 個跨物種反應（散彈、水砲、拆遷、氣流掃蕩、聰明通道、河馬吸球、分層命中、電鰻串聯），`_note_reaction()` 就把 `Engine.time_scale` 壓到 0.2 維持 0.3 秒，浮字「連鎖反應！」；計時器用 `ignore_time_scale=true`，`start_run` 一律把 `time_scale` 歸 1，避免慢動作卡住整局。

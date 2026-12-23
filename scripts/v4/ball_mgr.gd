@@ -432,12 +432,17 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 				_sonic_step(b)
 				if host.has_method("on_ball_state"):
 					host.on_ball_state(b, "ice", b.position)
+			# v5.0 企鵝「接力轉聲勢」：每一層接力換 +5 聲勢（接力不消耗，每次穿越都算）
+			if bool(d.get("ice", false)):
+				_penguin_relay_pts(b, ctr)
 		elif eff == "boost":
 			# v5.0：沙丁魚群改成「×接力」獨立乘算（原本是 ball_mult）
 			if d.has("relay_mul"):
 				score.add_relay_mul(float(d["relay_mul"]))
 				if host.has_method("on_relay_mul"):
 					host.on_relay_mul(b, score.relay_mul, ctr)
+				# v5.0 沙丁魚「魚群回游」：海豚／企鵝在場時，魚腥豬再觸發一次倍率
+				_sardine_school(b, d, int(f["idx"]))
 			else:
 				score.ball_mult = minf(score.mult_cap, score.ball_mult * float(d.get("mult_step", 1.10)))
 				if host.has_method("on_ball_mult"):
@@ -702,6 +707,18 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		gain *= 2.0
 		if host.has_method("on_kangaroo_dive_hit"):
 			host.on_kangaroo_dive_hit(ball, board.center_of(p), gain)
+	# v5.0 河馬合體巨豬：揉進幾層就一次觸發幾次（等效放大聲勢）
+	var lay := int(ball.get_meta("layers"))
+	if lay > 0 and not bool(p.get("seed", false)):
+		gain *= (1.0 + float(lay))
+		if host.has_method("on_layer_hit"):
+			host.on_layer_hit(ball, board.center_of(p), lay)
+	# v5.0 蛤蜊珍珠豬：每次撞動物再偷抄一次進站洞口的基礎聲勢
+	var pearl := _pearl_points(ball)
+	if pearl > 0.0 and not bool(p.get("seed", false)):
+		gain += pearl
+		if host.has_method("on_pearl_steal"):
+			host.on_pearl_steal(ball, board.center_of(p), pearl)
 	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
 	if host.has_method("on_ball_hit"):
@@ -721,6 +738,9 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		# v5.0 流星錘（黏液＋刺）：掛著 mace 的球每次撞擊都算帶刺破樁
 		if bool(ball.get_meta("mace", false)) and not thorned:
 			chip2 += 2
+		# v5.0 螃蟹武器投擲：甩出去的流星錘／帶電豬沿途多削 1 點耐久
+		if bool(ball.get_meta("crab_cut", false)):
+			chip2 += 1
 		# v5.0 結霜（企鵝冰球撞過）：這一撞聲勢雙倍，用掉即消失
 		if bool(ball.get_meta("frost", false)):
 			ball.set_meta("frost", false)
@@ -1095,7 +1115,7 @@ func _sonic_step(ball: RigidBody2D) -> void:
 
 # 把球從洞口吐回場上（蛤蜊珍珠／電鰻跳電逃脫／鯨魚噴泉）
 #   spit: same＝原洞口上方｜land＝陸地區中央｜sky＝天空區
-func _spit_back(ball: RigidBody2D, rp: Dictionary) -> void:
+func _spit_back(ball: RigidBody2D, rp: Dictionary, pid: String = "") -> void:
 	ball.set_meta("settled", false)
 	ball.set_meta("depth", int(ball.get_meta("depth")) + 1)
 	var where := String(rp.get("spit", "same"))
@@ -1112,6 +1132,19 @@ func _spit_back(ball: RigidBody2D, rp: Dictionary) -> void:
 	var up := Vector2(0.0, -1.0).rotated(randf_range(-0.22, 0.22))
 	ball.linear_velocity = up * 880.0 * G.BALL_SPEED
 	ball.angular_velocity = 0.0
+	# v5.0 蛤蜊「珍珠吐出」：裹成珍珠豬往上吐，反彈力 ×1.5，之後每撞動物偷抄一次洞口聲勢
+	if pid == "clam":
+		ball.linear_velocity *= 1.5
+		ball.set_meta("pearl", true)
+		ball.set_meta("pearl_pts", float(rp.get("pts", 90.0)))
+		if host.has_method("on_pearl_spit"):
+			host.on_pearl_spit(ball, Vector2(tx, ty))
+	# v5.0 鯨魚「永動噴泉」：噴回天空時染上濕透，並留下 whale_spit 讓海豚再接力
+	if pid == "whale":
+		STATES.add(ball, "wet")
+		ball.set_meta("whale_spit", true)
+		if host.has_method("on_whale_fountain"):
+			host.on_whale_fountain(ball, Vector2(tx, ty))
 	if host.has_method("on_pocket_spit"):
 		host.on_pocket_spit(ball, Vector2(tx, ty), where)
 
@@ -1573,6 +1606,211 @@ func _snail_scare() -> int:
 	return n
 
 
+# =====================================================================
+# v5.0 第四批：海洋區 10 隻
+#   海膽 濕刺雙用／養肥終點｜螃蟹 橫向控球／武器投擲｜海豚 補濕救球／鯨魚接力
+#   沙丁魚 雙狀態核心／魚群回游｜企鵝 超導冰球／接力轉聲勢｜河馬 合體壓縮爐／吞吐發酵
+#   蛤蜊 珍珠吐出｜海星 拆分炸彈｜電鰻 全場感電／跳電逃脫｜鯨魚 永動噴泉
+# =====================================================================
+const URCHIN_POCKET_STEP := 0.1   # 每隻海膽讓海洋洞口 ×接力 +0.1
+const HIPPO_FER_T := 0.2           # 河馬吞吐發酵的間隔
+const HIPPO_FER_MUL := 1.15        # 每次 +15% 目前聲勢
+const HIPPO_VAC_R := 86.0          # 河馬吸塵器半徑（魚腥 ×2）
+const EEL_CHAIN_CELLS := 1.5       # 電鰻串聯半徑（格）
+
+
+func urchin_count() -> int:
+	var n := 0
+	for p in board.parts:
+		if board.alive(p) and String(p["id"]) == "urchin":
+			n += 1
+	return n
+
+
+# 海膽「養肥終點」：海洋區每個洞口進站的 ×接力 多 +0.1／隻
+func urchin_pocket_bonus() -> float:
+	return 1.0 + URCHIN_POCKET_STEP * float(urchin_count())
+
+
+# 螃蟹「橫向控球」：優先朝最近洞口或河馬嘴丟
+func crab_aim(ball: RigidBody2D) -> Vector2:
+	var best: Vector2 = Vector2.INF
+	var bd := 1e9
+	for p in board.parts:
+		if not board.alive(p):
+			continue
+		var pd: Dictionary = DB.def(String(p["id"]))
+		var is_pocket := int(p["layer"]) == DB.L_BOTTOM
+		var is_hippo := String(p["id"]) == "hippo"
+		if not is_pocket and not is_hippo:
+			continue
+		var c: Vector2 = board.center_of(p)
+		var dist := ball.position.distance_to(c)
+		# 洞口只在海洋列才當目標（螃蟹自己在海區，往下丟才進得了站）
+		if is_pocket and DB.region_at_row(int(p["cy"])) != "sea":
+			continue
+		if dist < bd:
+			bd = dist
+			best = c
+	return best
+
+
+# 海豚「補濕救球」：魚腥豬被拋起時導向最近的沙丁魚群或老鷹光環
+func _dolphin_fishy_leap(ball: RigidBody2D, p: Dictionary) -> bool:
+	var best: Vector2 = Vector2.INF
+	var bd := 1e9
+	for q in board.parts:
+		if not board.alive(q) or bool(q.get("seed", false)):
+			continue
+		var qid := String(q["id"])
+		if qid != "sardine" and qid != "eagle":
+			continue
+		var c: Vector2 = board.center_of(q)
+		var dist := ball.position.distance_to(c)
+		if dist < bd:
+			bd = dist
+			best = c
+	if best == Vector2.INF:
+		return false
+	var dir := (best - ball.position).normalized()
+	ball.linear_velocity = dir * 780.0 * IMPULSE_SCALE + Vector2(0.0, -220.0) * G.BALL_SPEED
+	_sonic_step(ball)
+	if host.has_method("on_dolphin_aim"):
+		host.on_dolphin_aim(ball, best)
+	return true
+
+
+# 沙丁魚「魚群回游」：場上有海豚或企鵝時，魚腥豬穿過會讓魚群再受驚一次（每球每群一次）
+func _sardine_school(ball: RigidBody2D, d: Dictionary, idx: int) -> void:
+	var used: Dictionary = ball.get_meta("sard_used", {})
+	if used.has(idx):
+		return
+	if not STATES.has(ball, "fishy"):
+		return
+	var has := false
+	for q in board.parts:
+		if not board.alive(q) or bool(q.get("seed", false)):
+			continue
+		var qid := String(q["id"])
+		if qid == "dolphin" or qid == "penguin":
+			has = true
+			break
+	if not has:
+		return
+	used[idx] = true
+	ball.set_meta("sard_used", used)
+	score.add_relay_mul(float(d.get("relay_mul", 1.12)))
+	if host.has_method("on_sardine_school"):
+		host.on_sardine_school(ball, board.center_of(board.parts[idx]))
+
+
+# 企鵝「接力轉聲勢」：經過時把目前每一層接力換成 +5 聲勢（接力本身不消耗）
+func _penguin_relay_pts(ball: RigidBody2D, at: Vector2) -> void:
+	var layers := float(score.relay())
+	if layers <= 1.0:
+		return
+	var add := 5.0 * layers
+	ball.set_meta("raw", float(ball.get_meta("raw")) + add)
+	if host.has_method("on_penguin_relay"):
+		host.on_penguin_relay(ball, at, add)
+
+
+# 河馬「吞吐發酵」＋「合體壓縮爐」：含住期間每 0.2 秒 +15% 聲勢，並把附近小豬／麻雀／鐵屑揉進來
+func _hippo_furnace(ball: RigidBody2D, pi: int, delta: float) -> void:
+	if pi < 0 or pi >= board.parts.size():
+		return
+	var p: Dictionary = board.parts[pi]
+	if not p.has("id"):
+		return
+	if String(p["id"]) != "hippo" or not board.alive(p):
+		return
+	var ctr: Vector2 = board.center_of(p)
+	# 吸塵器：附近的其他小豬直接揉進這一顆（聲勢合併、層數 +1、掛超重）
+	var r := HIPPO_VAC_R
+	if STATES.has(ball, "fishy"):
+		r *= 2.0
+	for q in balls.duplicate():
+		if q == ball or not is_instance_valid(q) or bool(q.get_meta("settled")):
+			continue
+		if q.position.distance_to(ctr) > r:
+			continue
+		var add := float(q.get_meta("raw"))
+		ball.set_meta("raw", float(ball.get_meta("raw")) + add)
+		ball.set_meta("layers", int(ball.get_meta("layers")) + 1 + int(q.get_meta("layers")))
+		ball.set_meta("carry", int(ball.get_meta("carry")) + int(q.get_meta("carry")))
+		ball.set_meta("filings", int(ball.get_meta("filings")) + int(q.get_meta("filings")))
+		var st: Dictionary = q.get_meta("st")
+		for k in st.keys():
+			STATES.add(ball, String(k), 3.0)
+		STATES.add(ball, "heavy")
+		balls.erase(q)
+		q.queue_free()
+		if host.has_method("on_hippo_absorb"):
+			host.on_hippo_absorb(ball, ctr, add)
+	# 發酵：每 0.2 秒 +15% 目前聲勢
+	var h: Dictionary = ball.get_meta("hold")
+	var fer := float(h.get("fer", 0.0)) + delta
+	if fer >= HIPPO_FER_T:
+		h["fer"] = fmod(fer, HIPPO_FER_T)
+		ball.set_meta("hold", h)
+		ball.set_meta("raw", float(ball.get_meta("raw")) * HIPPO_FER_MUL)
+		if host.has_method("on_hippo_ferment"):
+			host.on_hippo_ferment(ball, ctr)
+	else:
+		h["fer"] = fer
+		ball.set_meta("hold", h)
+
+
+# 蛤蜊「珍珠吐出」：珍珠豬之後每撞一隻動物都再抄 1 次進站洞口的基礎聲勢
+func _pearl_points(ball: RigidBody2D) -> float:
+	if not bool(ball.get_meta("pearl", false)):
+		return 0.0
+	return float(ball.get_meta("pearl_pts"))
+
+
+# 電鰻「全場感電」：帶濕或帶黏的球進站，串聯半徑內所有動物各跳一次
+func _eel_chain(ball: RigidBody2D, ctr: Vector2) -> int:
+	if not (STATES.has(ball, "wet") or STATES.has(ball, "slime")):
+		return 0
+	var r := EEL_CHAIN_CELLS * float(G.GS) * G.CELL
+	var n := 0
+	for q in board.parts:
+		if not board.alive(q) or int(q["layer"]) != DB.L_MID or bool(q.get("seed", false)):
+			continue
+		if board.center_of(q).distance_to(ctr) > r:
+			continue
+		var qd: Dictionary = DB.def(String(q["id"]))
+		ball.set_meta("raw", float(ball.get_meta("raw")) + float(qd.get("pts", 0.0)) * SC.HIT_SCALE)
+		score.add_combo(2)
+		n += 1
+	if n > 0 and host.has_method("on_eel_chain"):
+		host.on_eel_chain(ball, ctr, n)
+	return n
+
+
+# 海星「拆分炸彈」：進站再生 1 顆滿狀態援軍；若進站的是合體巨豬就按層數整批還原炸裂
+func _star_burst(ball: RigidBody2D, at: Vector2) -> int:
+	var layers := int(ball.get_meta("layers"))
+	var count := 1 + layers
+	var made := 0
+	for k in count:
+		if balls.size() >= MAX_BALLS:
+			break
+		var spread := float(k) - float(count - 1) * 0.5
+		var child := spawn(at + Vector2(spread * 26.0, -20.0),
+			Vector2(spread * 150.0, -420.0 * G.BALL_SPEED),
+			Color("#ffb3c1"), int(ball.get_meta("splits")) + 1, {}, String(ball.get_meta("btype")))
+		if child == null:
+			break
+		child.set_meta("st", (ball.get_meta("st") as Dictionary).duplicate())
+		child.set_meta("carry", int(ball.get_meta("carry")))
+		child.set_meta("filings", int(ball.get_meta("filings")))
+		made += 1
+	if made > 0 and host.has_method("on_star_burst"):
+		host.on_star_burst(ball, at, made)
+	return made
+
+
 # 零件效果（同一隻動物對同一顆球只觸發一次），依資料的 eff 分派，不看動物 id。
 #   p＝提供位置／旋轉的盤面零件，d＝提供效果參數的資料
 # =====================================================================
@@ -1635,11 +1873,21 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		_sonic_step(ball)
 	elif eff == "leap":
 		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
-		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
-		ball.linear_velocity = Vector2(side * 160.0 * G.BALL_SPEED + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
-		_sonic_step(ball)
-		if host.has_method("on_leap"):
-			host.on_leap(ball, board.center_of(p))
+		# v5.0 海豚「鯨魚接力」：鯨魚噴回天空的球路過海豚時再被頂一次
+		if bool(ball.get_meta("whale_spit", false)):
+			ball.set_meta("whale_spit", false)
+			score.add_combo(3)
+			if host.has_method("on_dolphin_relay"):
+				host.on_dolphin_relay(ball, board.center_of(p))
+		if STATES.has(ball, "fishy") and _dolphin_fishy_leap(ball, p):
+			if host.has_method("on_leap"):
+				host.on_leap(ball, board.center_of(p))
+		else:
+			var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
+			ball.linear_velocity = Vector2(side * 160.0 * G.BALL_SPEED + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
+			_sonic_step(ball)
+			if host.has_method("on_leap"):
+				host.on_leap(ball, board.center_of(p))
 	elif eff == "portal":
 		call_deferred("_portal_late", ball, idx)
 	elif eff == "rotor":
@@ -1935,6 +2183,21 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	if d.has("kick"):
 		spd *= (1.0 + charge_mul)
 		cmb += charge_combo
+	# v5.0 螃蟹「橫向控球」：夾完改成橫向平推，優先朝最近洞口或河馬嘴（±8°）
+	if String(p["id"]) == "crab":
+		var aim := crab_aim(ball)
+		if aim != Vector2.INF:
+			var dd := (aim - spot).normalized()
+			dd.x = maxf(absf(dd.x), 0.94) * (1.0 if dd.x >= 0.0 else -1.0)
+			dd.y = clampf(dd.y, -0.14, 0.14)
+			dir = dd.normalized()
+			if host.has_method("on_crab_aim"):
+				host.on_crab_aim(ball, aim)
+		# v5.0 螃蟹「武器投擲」：甩流星錘／帶電豬時，沿途經過的鐵樁多削 1 耐久
+		if int(ball.get_meta("thorns")) > 0 or bool(ball.get_meta("mace", false)) or STATES.has(ball, "volt"):
+			ball.set_meta("crab_cut", true)
+			if host.has_method("on_crab_weapon"):
+				host.on_crab_weapon(ball, ctr)
 	ball.set_meta("hold", {
 		"t": 0.0, "dur": float(d.get("hold", 0.25)), "from": ball.position, "to": spot,
 		"vel": dir * spd * IMPULSE_SCALE + keep, "combo": cmb,
@@ -1968,6 +2231,9 @@ func _advance_hold(b: RigidBody2D, delta: float) -> void:
 	var h: Dictionary = b.get_meta("hold")
 	var t := float(h["t"]) + delta
 	h["t"] = t
+	# v5.0 河馬「合體壓縮爐／吞吐發酵」：含住期間吸球＋每 0.2 秒 +15% 聲勢
+	_hippo_furnace(b, int(h.get("pi", -1)), delta)
+	h = b.get_meta("hold")
 	b.position = (h["from"] as Vector2).lerp(h["to"], clampf(t / CATCH_SNAP, 0.0, 1.0))
 	if t < float(h["dur"]):
 		return
@@ -2448,6 +2714,9 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 	if not pocket.is_empty():
 		var rp: Dictionary = DB.def(String(pocket["id"]))
 		_give_states(ball, rp)
+		# v5.0 電鰻「全場感電」：帶濕／帶黏的球進站，串聯半徑內所有動物各跳一次
+		if String(pocket["id"]) == "eel":
+			_eel_chain(ball, board.center_of(pocket))
 		var lim := int(rp.get("reentry", 0))
 		if lim > 0:
 			var rc: Dictionary = ball.get_meta("reentry")
@@ -2455,7 +2724,7 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 			var got := int(rc.get(key, 0))
 			if got < lim:
 				rc[key] = got + 1
-				_spit_back(ball, rp)
+				_spit_back(ball, rp, String(pocket["id"]))
 				return
 	var extra := 0.0
 	# v4.56：底部每格有自己的倍率（×0.25～×5）；被終點站動物蓋住的格子改用動物的效果
@@ -2465,6 +2734,9 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		# 福袋珠這類球種：進洞時洞口點數 ×pocket_pts_mul、洞口倍率 +pocket_mult_add
 		extra = float(pd["pts"]) * float(_bp(ball, "pocket_pts_mul", 1.0))
 		pmul = float(pd.get("pocket_mult", 1.0)) + float(_bp(ball, "pocket_mult_add", 0.0))
+		# v5.0 海膽「養肥終點」：海洋區每個洞口 ×接力 多 +0.1／隻
+		if DB.region_at_row(int(pocket["cy"])) == "sea":
+			pmul += urchin_pocket_bonus() - 1.0
 	# 抗爭道具的落地加成（開幕彩帶等）：加在 extra，照樣乘倍率，仍只走 ball_value
 	if host != null and host.has_method("relic_land_bonus"):
 		extra += float(host.relic_land_bonus(ball))
@@ -2476,9 +2748,11 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		peff = String(DB.def(String(pocket["id"]))["eff"])
 	if peff == "pocket_chain":
 		score.add_combo(6)
-	if peff == "pocket_copy" and int(ball.get_meta("splits")) < 2 and balls.size() < MAX_BALLS:
-		call_deferred("_copy_from_pocket", board.center_of(pocket), int(ball.get_meta("splits")) + 1,
-			(ball.get_meta("used") as Dictionary).duplicate(), String(ball.get_meta("btype")))
+	if peff == "pocket_copy":
+		# v5.0 海星「拆分炸彈」：正常一顆援軍；合體巨豬則按層數整批還原炸裂
+		var lay := int(ball.get_meta("layers"))
+		if lay > 0 or (int(ball.get_meta("splits")) < 2 and balls.size() < MAX_BALLS):
+			_star_burst(ball, board.center_of(pocket))
 	if host != null and host.get("debug") == true:
 		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
 			[x, hits, raw, total, String(pocket.get("id", "none"))])

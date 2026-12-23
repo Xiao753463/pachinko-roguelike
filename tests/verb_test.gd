@@ -87,6 +87,7 @@ func _extra_tests() -> void:
 	await _test_v5()
 	await _test_sky()
 	await _test_land()
+	await _test_sea()
 
 
 #   roar   獅子：連擊 +1（自己）＋吼叫 2 × 場上球數
@@ -666,4 +667,148 @@ func _test_land() -> void:
 	_check("land_snail_pad", b8.linear_velocity.y < 0.0 and bm.STATES.has(b8, "slime"),
 		"vy=%.0f" % b8.linear_velocity.y)
 	_kill(b8)
+
+
+# =====================================================================
+# v5.0 第四批：海洋區 10 隻的跨物種交互
+# =====================================================================
+func _test_sea() -> void:
+	# 海膽「養肥終點」：每隻 +0.1，海洋洞口實際乘進總分（用不會回場的海星洞當基準）
+	_reset()
+	bm.digs.clear()
+	var fw: Vector2i = board.foot("starfish", 0)
+	var wp: int = board.place("starfish", 10, G.ROWS - fw.y, 0)
+	var px: float = board.raw_center_of(board.parts[wp]).x
+	game.score.begin_shot()
+	var b0 := _ball("basic", Vector2(px, 900))
+	b0.set_meta("raw", 100.0)
+	bm._settle(b0, bm.SETTLE_LANDED)
+	var base: float = game.score.hype_pool
+	_reset()
+	board.place("starfish", 10, G.ROWS - fw.y, 0)
+	board.place("urchin", 16, sea.x + 4, 0)
+	board.place("urchin", 20, sea.x + 4, 0)
+	game.score.begin_shot()
+	var b1 := _ball("basic", Vector2(px, 900))
+	b1.set_meta("raw", 100.0)
+	bm._settle(b1, bm.SETTLE_LANDED)
+	var got: float = game.score.hype_pool
+	_check("sea_urchin_pocket", base > 0.0 and is_equal_approx(got, base * 1.2) and is_equal_approx(bm.urchin_pocket_bonus(), 1.2),
+		"base=%.1f got=%.1f" % [base, got])
+	# 螃蟹「橫向控球」：夾完朝河馬橫向平推
+	_reset()
+	var ci: int = board.place("crab", 6, sea.x + 3, 0)
+	var hi: int = board.place("hippo", 20, sea.x + 3, 0)
+	var b2 := _ball("basic", board.raw_center_of(board.parts[ci]))
+	bm._catch_late(b2, ci, DB.def("crab"))
+	var hv: Vector2 = (b2.get_meta("hold") as Dictionary)["vel"]
+	_check("sea_crab_aim", hv.x > 0.0 and absf(hv.y) < absf(hv.x) * 0.3, "v=(%.0f,%.0f)" % [hv.x, hv.y])
+	bm._advance_hold(b2, 9.0)
+	_kill(b2)
+	# 螃蟹「武器投擲」：夾流星錘豬 → 沿途多削 1 耐久
+	_reset()
+	var ci2: int = board.place("crab", 6, sea.x + 3, 0)
+	var b3 := _ball("basic", board.raw_center_of(board.parts[ci2]))
+	b3.set_meta("mace", true)
+	bm._catch_late(b3, ci2, DB.def("crab"))
+	_check("sea_crab_cut", bool(b3.get_meta("crab_cut", false)))
+	bm._advance_hold(b3, 9.0)
+	_kill(b3)
+	# 海豚「補濕救球」：魚腥豬被拋起時導向沙丁魚群
+	_reset()
+	var di: int = board.place("dolphin", 8, sea.x + 3, 0)
+	var sd_i: int = board.place("sardine", 24, sea.x + 1, 0)
+	var b4 := _ball("basic", board.raw_center_of(board.parts[di]))
+	bm.STATES.add(b4, "fishy")
+	_hit(b4, di)
+	var want_dir: Vector2 = (board.center_of(board.parts[sd_i]) - b4.position).normalized()
+	_check("sea_dolphin_aim", b4.linear_velocity.normalized().dot(want_dir) > 0.6,
+		"v=(%.0f,%.0f)" % [b4.linear_velocity.x, b4.linear_velocity.y])
+	_kill(b4)
+	# 沙丁魚「魚群回游」：企鵝在場時魚腥豬再吃一次 ×1.12
+	_reset()
+	var sa: int = board.place("sardine", 12, sea.x + 2, 0)
+	var sa_pos: Vector2 = board.raw_center_of(board.parts[sa])
+	var b5 := _ball("basic", sa_pos)
+	bm.STATES.add(b5, "fishy")
+	bm._apply_fields(b5, board.fields())
+	var once: float = game.score.relay_mul
+	_reset()
+	var sa2: int = board.place("sardine", 12, sea.x + 2, 0)
+	board.place("penguin", 16, sea.x + 2, 0)
+	var b6 := _ball("basic", board.raw_center_of(board.parts[sa2]))
+	bm.STATES.add(b6, "fishy")
+	bm._apply_fields(b6, board.fields())
+	var twice: float = game.score.relay_mul
+	_check("sea_sardine_school", is_equal_approx(once, 1.12) and twice > once * 1.1,
+		"once=%.4f twice=%.4f" % [once, twice])
+	_kill(b5)
+	_kill(b6)
+	# 企鵝「接力轉聲勢」：每一層接力換 +5 聲勢
+	_reset()
+	var pg: int = board.place("penguin", 12, sea.x + 2, 0)
+	var b7 := _ball("basic", board.raw_center_of(board.parts[pg]))
+	game.score.combo = 6
+	var r0 := float(b7.get_meta("raw"))
+	bm._apply_fields(b7, board.fields())
+	var relay_layers := float(game.score.relay())
+	var g7 := float(b7.get_meta("raw")) - r0
+	_check("sea_penguin_relay", relay_layers > 1.0 and is_equal_approx(g7, 5.0 * relay_layers),
+		"add=%.0f layers=%.0f" % [g7, relay_layers])
+	_kill(b7)
+	# 河馬「合體壓縮爐」：含住期間吸進旁邊的小豬並發酵
+	_reset()
+	var hp: int = board.place("hippo", 10, sea.x + 3, 0)
+	var b8 := _ball("basic", board.raw_center_of(board.parts[hp]))
+	bm._catch_late(b8, hp, DB.def("hippo"))
+	var other := _ball("basic", board.raw_center_of(board.parts[hp]) + Vector2(20.0, 6.0))
+	other.set_meta("raw", 100.0)
+	bm._advance_hold(b8, 0.26)
+	_check("sea_hippo_furnace", int(b8.get_meta("layers")) >= 1 and float(b8.get_meta("raw")) > 0.0
+		and bm.balls.size() == 1, "layers=%d raw=%.0f balls=%d" % [int(b8.get_meta("layers")), float(b8.get_meta("raw")), bm.balls.size()])
+	bm._advance_hold(b8, 9.0)
+	_kill(b8)
+	# 蛤蜊「珍珠吐出」：第一顆進站不結算，裹成珍珠豬 ×1.5 吐回
+	_reset()
+	var cf: Vector2i = board.foot("clam", 0)
+	var cp: int = board.place("clam", 14, G.ROWS - cf.y, 0)
+	var cpx: float = board.raw_center_of(board.parts[cp]).x
+	var b9 := _ball("basic", Vector2(cpx, 900))
+	bm._settle(b9, bm.SETTLE_LANDED)
+	_check("sea_pearl", bool(b9.get_meta("pearl", false)) and float(b9.get_meta("pearl_pts")) > 0.0
+		and game.score.hype_pool <= 0.0, "v=%.0f pts=%.0f" % [b9.linear_velocity.y, float(b9.get_meta("pearl_pts"))])
+	_kill(b9)
+	# 海星「拆分炸彈」：合體巨豬進站 → 按層數炸成多顆
+	_reset()
+	var sf: Vector2i = board.foot("starfish", 0)
+	var sp_i: int = board.place("starfish", 6, G.ROWS - sf.y, 0)
+	var spx: float = board.raw_center_of(board.parts[sp_i]).x
+	var b10 := _ball("basic", Vector2(spx, 900))
+	b10.set_meta("layers", 2)
+	bm._settle(b10, bm.SETTLE_LANDED)
+	_check("sea_star_burst", bm.balls.size() == 3, "balls=%d" % bm.balls.size())
+	for q in bm.balls.duplicate():
+		_kill(q)
+	# 電鰻「全場感電」：帶濕的球進站，串聯半徑內動物各跳一次
+	_reset()
+	board.place("hedgehog", 10, sea.x + 4, 0)
+	var ef: Vector2i = board.foot("eel", 0)
+	var ep: int = board.place("eel", 10, G.ROWS - ef.y, 0)
+	var epx: float = board.raw_center_of(board.parts[ep]).x
+	var b11 := _ball("basic", Vector2(epx, 900))
+	bm.STATES.add(b11, "wet")
+	var r11 := float(b11.get_meta("raw"))
+	bm._settle(b11, bm.SETTLE_LANDED)
+	_check("sea_eel_chain", float(b11.get_meta("raw")) > r11, "raw=%.0f->%.0f" % [r11, float(b11.get_meta("raw"))])
+	_kill(b11)
+	# 鯨魚「永動噴泉」：噴回天空時染濕透並留 whale_spit
+	_reset()
+	var wf: Vector2i = board.foot("whale", 0)
+	var wp2: int = board.place("whale", 12, G.ROWS - wf.y, 0)
+	var wpx: float = board.raw_center_of(board.parts[wp2]).x
+	var b12 := _ball("basic", Vector2(wpx, 900))
+	bm._settle(b12, bm.SETTLE_LANDED)
+	_check("sea_whale_fountain", bool(b12.get_meta("whale_spit", false)) and bm.STATES.has(b12, "wet")
+		and b12.position.y < G.LAND_Y - 200.0, "y=%.0f" % b12.position.y)
+	_kill(b12)
 
