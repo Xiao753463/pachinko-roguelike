@@ -58,8 +58,9 @@ static func sprite(ci: CanvasItem, kind: String, state: String, w: float,
 
 
 # 每種貼圖動物「畫多大」：以一個格子寬（G.CELL）為基準
-# 大象 3×2 用 1.12（跟佔格差不多）；麻雀是 1×1 但機台半徑 19，畫 2.0 才不會比旁邊的刺蝟小一號
-const SPRITE_W := {"elephant": 1.12, "sparrow": 2.0}
+# 大象 3×2 用 1.12（跟佔格差不多）；麻雀佔 1 格，畫 1.65（畫布 33px、鳥身約 28px），
+# 跟刺蝟（本體 38px 含刺）放在一起才不會覺得麻雀比 1×1 應有的尺寸大一號
+const SPRITE_W := {"elephant": 1.12, "sparrow": 1.65}
 
 
 static func sprite_width(kind: String, foot_px: float) -> float:
