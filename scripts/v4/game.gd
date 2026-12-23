@@ -4221,9 +4221,10 @@ func _draw_parts(font: Font) -> void:
 				_part_flash(p)
 				continue
 			if ART.sprite_kind(d) != "":
-				# 貼圖型動物（v4.76 大象）：待機／噴射兩張手繪圖，碰撞形狀仍是原本的多邊形
+				# 貼圖型動物（v4.76 大象／v4.86 麻雀）：待機／噴射／被打到幾張手繪圖，碰撞形狀仍是原本的多邊形
 				_draw_sprite_part(p, d)
-				_part_flash(p)
+				# 閃白減半：麻雀被打到的那張表情就是重點，壓到 55% 白會看不清楚
+				_part_flash(p, 0.45)
 				_part_stack_chip(p, font)
 				continue
 			if shape != "field" and ART.sprite_kind(d) == "":
@@ -4328,7 +4329,7 @@ func _part_stack_chip(p: Dictionary, font: Font) -> void:
 
 
 # 擊中閃白：零件被撞後 0.17 秒內蓋一層白色爆閃（越剛撞越亮）
-func _part_flash(p: Dictionary) -> void:
+func _part_flash(p: Dictionary, k: float = 1.0) -> void:
 	var f := 1.0 - clampf(float(Time.get_ticks_msec() - int(p.get("hit_t", 0))) / 170.0, 0.0, 1.0)
 	if f <= 0.02:
 		return
@@ -4336,8 +4337,8 @@ func _part_flash(p: Dictionary) -> void:
 	var r: Rect2 = board.rect_of(p)
 	var size := maxf(r.size.x, r.size.y) * 0.56 + 2.0 * f
 	var st := COMIC.burst(ctr, size, 9, 0.58)
-	draw_colored_polygon(st, Color(1, 1, 1, 0.55 * f))
-	draw_polyline(st, Color(1, 0.98, 0.86, 0.92 * f), 2.0)
+	draw_colored_polygon(st, Color(1, 1, 1, 0.55 * f * k))
+	draw_polyline(st, Color(1, 0.98, 0.86, 0.92 * f * k), 2.0)
 
 
 # 通用零件外框：先鋪位移黑影再上黑色剪影，之後零件本体畫上去就自然留下粗黑邊

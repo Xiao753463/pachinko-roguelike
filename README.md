@@ -1555,3 +1555,8 @@ python tests/make_font.py
 - **手牌圖示與拖曳預覽**：卡面改成貼圖（34px），拖曳中的半透明預覽也走通用路徑。
 - **同時修掉一個 bug**：拖曳預覽的貼圖原本縮在「有格子遮罩」的分支裡，1×1 的零件（麻雀）遮罩為空就整個畫不出來，已移到分支外。
 - 回歸測試：`move_test` 558/558、`hazard_test` 121、`relic_test` 147、`bounce_test` 22、`rot5_test` 12 種動物、`elephant_test` 全綠；驗收截圖 `shots/v4_86_sparrow_board.png`、`v4_86_sparrow_ghost.png`。
+
+## v4.88 貼圖動物的擊中閃白減半＋麻雀被砸 GIF
+（2026-12-23）
+- 貼圖型動物（大象、麻雀）的擊中閃白降到 45%：原本 55% 白會把「被打到」那張表情整片蓋掉，現在看得清楚嘴張開、眼睛瞇起來，閃白與星花特效照舊保留。
+- 新增 `tests/sparrow_gif.tscn`：把兩隻麻雀擺在鳥園區、從正上方丟一顆球進去，逐幀輸出 PNG，再用 Pillow 合成 `shots/sparrow_hit.gif`（450×390、46 幀、1.95 MB、約 1.6 秒 2 倍慢動作）。
