@@ -23,6 +23,20 @@ const WOOD := Color("#c98a4a")       # 鼓棒、火把柄
 const GOLD := Color("#ffd23f")
 const SHADOW := Color(0.04, 0.03, 0.06, 0.45)
 
+# v4.89：基本珠（圓仔）改用手繪貼圖 art/basic_pig.png（正面豬頭：耳朵、豬鼻、腮紅、奶油肚）
+#   貼圖畫布 1600×1502、本體圓直徑 1454px（含墨線），所以畫布寬 = 本體直徑 × 1.10
+const BASIC_TEX_PATH := "res://art/basic_pig.png"
+const BASIC_TEX_W := 1600.0
+const BASIC_TEX_H := 1502.0
+const BASIC_BODY_RATIO := 1454.0 / 1600.0
+static var _basic_tex: Texture2D = null
+
+
+static func basic_tex() -> Texture2D:
+	if _basic_tex == null and ResourceLoader.exists(BASIC_TEX_PATH):
+		_basic_tex = load(BASIC_TEX_PATH)
+	return _basic_tex
+
 
 # 線寬隨半徑縮放：小圖示也保持粗框，但不會把五官吃掉
 static func line_w(r: float) -> float:
@@ -30,14 +44,25 @@ static func line_w(r: float) -> float:
 
 
 static func draw_pig(ci: CanvasItem, at: Vector2, r: float, bid: String = "basic", rot: float = 0.0,
-		shadow: bool = true, shadow_off: Vector2 = Vector2.INF) -> void:
+		shadow: bool = true, shadow_off: Vector2 = Vector2.INF,
+		squash: Vector2 = Vector2.ONE) -> void:
 	var w := line_w(r)
 	if shadow:
 		var so := shadow_off
 		if so == Vector2.INF:
 			so = Vector2.ONE * maxf(3.0, r * 0.24)
-		ci.draw_circle(at + so, r + w, SHADOW)
-	ci.draw_set_transform(at, rot, Vector2.ONE)
+		# 影子跟著擠壓（跳動時用橢圓影比較有重量感）
+		ci.draw_set_transform(at + so, 0.0, squash)
+		ci.draw_circle(Vector2.ZERO, r + w, SHADOW)
+	ci.draw_set_transform(at, rot, squash)
+	var tex := basic_tex() if bid == "basic" else null
+	if tex != null:
+		# 手繪貼圖：整顆頭一個圖層，沒有程序配件
+		var tw := r * 2.0 / BASIC_BODY_RATIO
+		var th := tw * (BASIC_TEX_H / BASIC_TEX_W)
+		ci.draw_texture_rect(tex, Rect2(-tw * 0.5, -th * 0.5, tw, th), false, Color(1, 1, 1, 1))
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	var eff := BDB.eff(bid)
 	var tint := BDB.tint(bid)
 	_accessory_back(ci, eff, r, w, tint)

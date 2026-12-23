@@ -1698,19 +1698,47 @@ func _process(_delta: float) -> void:
 
 class BallVisual extends Node2D:
 	# 小豬彈珠（v4.42）：捲成一團的小豬，節點跟著球體旋轉，所以豬鼻會跟著滾
+	# v4.89：跳動時做擠壓伸展（squash & stretch）——沿運動方向拉長、垂直方向壓扁，
+	#        撞到東西時依「速度變化方向」補一次較大的彈性變形，約 0.16 秒回彈。
 	const PIG = preload("res://scripts/v4/pig_art.gd")
+	const PULSE_DECAY := 6.2      # 每次撞擊的變形每秒衰減量
+	const SPEED_REF := 1250.0     # 到這個速度時「飛行拉長」到滿
 	var radius := 10.0
 	var tint := Color("#f2f7ff")
 	var btype := "basic"
-	var _last_rot := INF
+	var _squash := Vector2.ONE
+	var _axis := Vector2.DOWN
+	var _pulse := 0.0
+	var _prev_v := Vector2.ZERO
 
-	func _process(_delta: float) -> void:
-		# 影子固定落在螢幕右下：球一轉就重畫（反向旋轉影子位移）
-		var gr := global_rotation
-		if absf(gr - _last_rot) > 0.01:
-			_last_rot = gr
-			queue_redraw()
+	func _process(delta: float) -> void:
+		var body := get_parent() as RigidBody2D
+		if body == null:
+			return
+		var v := body.linear_velocity
+		var dv := v - _prev_v
+		# 撞擊：速度瞬間改變（含反彈、撞釘子減速），變形軸取「速度變化方向」
+		if dv.length() > 240.0:
+			_axis = dv.normalized()
+			_pulse = clampf(dv.length() / 1500.0, 0.18, 1.0)
+		_prev_v = v
+		_pulse = maxf(0.0, _pulse - delta * PULSE_DECAY)
+		var spd := v.length()
+		# 飛行速度越快，沿運動方向拉得越長；撞擊脈衝另外疊上去
+		var amp := 0.10 * clampf(spd / SPEED_REF, 0.0, 1.0) + 0.34 * _pulse
+		var a := _axis
+		if _pulse <= 0.01 and spd > 24.0:
+			a = v / spd
+		# 不旋轉圖，只用「沿軸拉長 / 垂直壓扁」投影到 X、Y 兩軸
+		var sx := 1.0 + amp * (a.x * a.x - 0.78 * a.y * a.y)
+		var sy := 1.0 + amp * (a.y * a.y - 0.78 * a.x * a.x)
+		_squash = Vector2(clampf(sx, 0.70, 1.36), clampf(sy, 0.70, 1.36))
+		queue_redraw()
 
 	func _draw() -> void:
 		var off := Vector2(6, 6).rotated(-global_rotation)
-		PIG.draw_pig(self, Vector2.ZERO, radius, btype, 0.0, true, off)
+		# 基本珠用貼圖：抵消節點旋轉（人臉跟著滾很怪），只做擠壓；其他程序小豬照舊隨球滾
+		var rot := 0.0
+		if btype == "basic" and PIG.basic_tex() != null:
+			rot = -global_rotation
+		PIG.draw_pig(self, Vector2.ZERO, radius, btype, rot, true, off, _squash)
