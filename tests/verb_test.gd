@@ -290,10 +290,9 @@ func _test_echo() -> void:
 	var b2 := _ball()
 	_hit(b2, ai)
 	var r1 := float(b2.get_meta("raw"))
-	var cm: float = game.score.combo_mul()
 	_hit(b2, pi)
-	# 鸚鵡自己的分用撞前連擊；模仿的分用鸚鵡加完連擊後的倍率
-	var want := roundf(5.0 * cm * SC.HIT_SCALE) + roundf(float(DB.def("armadillo")["pts"]) * (cm + SC.COMBO_STEP) * SC.HIT_SCALE)
+	# 撞擊只加聲勢，不乘接力（接力在整投結算時才乘一次）
+	var want := roundf(5.0 * SC.HIT_SCALE) + roundf(float(DB.def("armadillo")["pts"]) * SC.HIT_SCALE)
 	_check("echo_armadillo", is_equal_approx(float(b2.get_meta("raw")) - r1, want),
 		"gain=%.0f want=%.0f" % [float(b2.get_meta("raw")) - r1, want])
 	_kill(b2)
@@ -314,7 +313,7 @@ func _test_echo() -> void:
 	var b4 := _ball()
 	_hit(b4, p1)
 	_hit(b4, p2)
-	_check("echo_not_echo", is_equal_approx(float(b4.get_meta("raw")), base + roundf(5.0 * (1.0 + SC.COMBO_STEP) * SC.HIT_SCALE)),
+	_check("echo_not_echo", is_equal_approx(float(b4.get_meta("raw")), base * 2.0),
 		"raw=%.0f" % float(b4.get_meta("raw")))
 	_kill(b4)
 

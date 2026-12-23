@@ -10,10 +10,16 @@ extends RefCounted
 
 const COMIC = preload("res://scripts/v4/comic.gd")
 const RDB = preload("res://scripts/v4/relic_db.gd")
+const DB = preload("res://scripts/v4/part_db.gd")
 
 const INK := Color("#17142b")
 const CREAM := Color("#f6f4fb")
 const SHADOW := Color(0.03, 0.02, 0.06, 0.55)
+
+
+# 魔王戰利品（專屬／傳說）的淡色底：徽章與卡片共用
+static func loot_tint(rar: String) -> Color:
+	return (RDB.RAR_COLOR.get(rar, COMIC.SILVER) as Color).lerp(CREAM, 0.62)
 
 
 # 一枚徽章：k = 縮放（觸發時彈一下），dim = 變暗（例如等著被賣掉）
@@ -25,12 +31,19 @@ static func badge(ci: CanvasItem, c: Vector2, s: float, id: String, k: float = 1
 	var r := Rect2(c - Vector2(ss, ss) * 0.5, Vector2(ss, ss))
 	var rad := ss * 0.22
 	ci.draw_colored_polygon(COMIC.rrect_loop(Rect2(r.position + Vector2(0, ss * 0.10), r.size), rad), SHADOW)
-	COMIC.rrect(ci, r, rad, CREAM)
-	# 稀有度色條（頂邊）
-	var rc: Color = RDB.RAR_COLOR.get(String(d.get("rar", "common")), COMIC.SILVER)
+	# 補給站道具：霧白底＋頂邊色條。魔王戰利品：整枚稀有度色當邊框＋淡色底
+	var rar := String(d.get("rar", "common"))
+	var loot := RDB.is_loot(id)
+	var rc: Color = RDB.RAR_COLOR.get(rar, COMIC.SILVER)
+	COMIC.rrect(ci, r, rad, rc if loot else CREAM)
+	if loot:
+		COMIC.rrect(ci, r.grow(-ss * 0.11), rad - ss * 0.11, loot_tint(rar))
 	ci.draw_colored_polygon(COMIC.rrect_loop(Rect2(r.position + Vector2(ss * 0.10, ss * 0.06), Vector2(ss * 0.80, ss * 0.12)), ss * 0.05), rc)
 	icon(ci, c + Vector2(0, ss * 0.07), ss * 0.40, String(d.get("icon", "")), d.get("color", COMIC.SILVER))
 	COMIC.rrect_outline(ci, r, rad, INK, maxf(2.0, ss * 0.075))
+	# 傳說：左上角再釘一顆星，跟專屬不只差在顏色
+	if rar == "legend":
+		COMIC.poly(ci, COMIC.star(r.position + Vector2(ss, ss) * 0.10, ss * 0.21, ss * 0.10), COMIC.YEL, maxf(1.4, ss * 0.045))
 	if dim:
 		ci.draw_colored_polygon(COMIC.rrect_loop(r, rad), Color(0.09, 0.07, 0.17, 0.5))
 
@@ -214,6 +227,18 @@ static func icon(ci: CanvasItem, c: Vector2, r: float, kind: String, col: Color)
 				c + Vector2(r * 0.6, -r * 0.2), c + Vector2(r * 0.9, r * 0.15), c + Vector2(-r * 0.6, r * 0.1)])
 			COMIC.poly(ci, fl, col, w)
 			COMIC.disc(ci, c + Vector2(r * 0.05, -r * 0.35), r * 0.16, CREAM, w * 0.6)
+		"tri_ticket":
+			# 三張扇形攤開的票：空／陸／海的區域色，下端用一顆圖釘釘在一起
+			var pin := c + Vector2(0, r * 0.66)
+			for k in [0, 2, 1]:
+				var up := Vector2.UP.rotated((float(k) - 1.0) * 0.62)
+				var side := up.orthogonal() * r * 0.30
+				var tip3 := pin + up * r * 1.42
+				var base := pin - up * r * 0.18
+				var tc: Color = DB.REGIONS[DB.REGION_ORDER[k]]["color"]
+				COMIC.poly(ci, PackedVector2Array([base - side, tip3 - side, tip3 + side, base + side]), tc, w * 0.9)
+				ci.draw_line(tip3 - side * 0.55 - up * r * 0.36, tip3 + side * 0.55 - up * r * 0.36, INK, w * 0.7)
+			COMIC.disc(ci, pin, r * 0.20, col, w * 0.7)
 		"stamp":
 			var hd := Rect2(c + Vector2(-r * 0.25, -r * 0.9), Vector2(r * 0.5, r * 0.75))
 			COMIC.rrect(ci, hd, r * 0.15, Color("#a0643a"))
@@ -299,7 +324,7 @@ static func icon(ci: CanvasItem, c: Vector2, r: float, kind: String, col: Color)
 				c + Vector2(r * 0.7, r * 0.65), c + Vector2(-r * 0.7, r * 0.65)])
 			COMIC.poly(ci, tr, col, w)
 			for k in 4:
-				ci.draw_circle(c + Vector2(-r * 0.55 + float(k) * r * 0.37, -r * 0.3), r * 0.17, Color("#ffe08a"))
+				COMIC.disc(ci, c + Vector2(-r * 0.55 + float(k) * r * 0.37, -r * 0.3), r * 0.15, COMIC.ORANGE, w * 0.5)
 			for k in 3:
 				var a := -PI * 0.75 + float(k) * PI * 0.25
 				ci.draw_line(c + Vector2(0, -r * 0.3) + Vector2(cos(a), sin(a)) * r * 0.55, c + Vector2(0, -r * 0.3) + Vector2(cos(a), sin(a)) * r * 0.85, COMIC.YEL, w * 0.8)
@@ -312,5 +337,91 @@ static func icon(ci: CanvasItem, c: Vector2, r: float, kind: String, col: Color)
 				var a := float(k) * PI * 0.5
 				ci.draw_line(c, c + Vector2(cos(a), sin(a)) * r * 0.42, INK, w * 0.7)
 			ci.draw_circle(c, r * 0.1, COMIC.YEL)
+		# ---------- 魔王專屬 ----------
+		"notebook":
+			# 線圈本＋往下交接的箭頭
+			var nb := Rect2(c + Vector2(-r * 0.62, -r * 0.85), Vector2(r * 1.4, r * 1.7))
+			COMIC.rrect(ci, nb, r * 0.12, col)
+			COMIC.rrect_outline(ci, nb, r * 0.12, INK, w)
+			var pg := Rect2(c + Vector2(-r * 0.3, -r * 0.55), Vector2(r * 0.88, r * 1.1))
+			COMIC.rrect(ci, pg, r * 0.06, CREAM)
+			for k in 4:
+				ci.draw_line(c + Vector2(-r * 0.85, -r * 0.55 + float(k) * r * 0.37), c + Vector2(-r * 0.42, -r * 0.55 + float(k) * r * 0.37), INK, w)
+			var ar := PackedVector2Array([c + Vector2(r * 0.02, -r * 0.4), c + Vector2(r * 0.26, -r * 0.4), c + Vector2(r * 0.26, r * 0.05),
+				c + Vector2(r * 0.46, r * 0.05), c + Vector2(r * 0.14, r * 0.45), c + Vector2(-r * 0.18, r * 0.05), c + Vector2(r * 0.02, r * 0.05)])
+			COMIC.poly(ci, ar, COMIC.RED, w * 0.6)
+		"clock":
+			# 打卡鐘：鐘面＋下方吐出一張卡
+			var slip := Rect2(c + Vector2(-r * 0.4, r * 0.3), Vector2(r * 0.8, r * 0.65))
+			COMIC.rrect(ci, slip, r * 0.05, CREAM)
+			COMIC.rrect_outline(ci, slip, r * 0.05, INK, w * 0.8)
+			ci.draw_line(c + Vector2(-r * 0.22, r * 0.75), c + Vector2(r * 0.22, r * 0.75), COMIC.RED, w)
+			COMIC.disc(ci, c + Vector2(0, -r * 0.2), r * 0.7, col, w)
+			COMIC.disc(ci, c + Vector2(0, -r * 0.2), r * 0.48, CREAM, w * 0.7)
+			ci.draw_line(c + Vector2(0, -r * 0.2), c + Vector2(0, -r * 0.55), INK, w)
+			ci.draw_line(c + Vector2(0, -r * 0.2), c + Vector2(r * 0.26, -r * 0.06), INK, w)
+		"plan":
+			# 平面圖：隔間線＋中間一格往左右打通
+			var pl := Rect2(c + Vector2(-r * 0.9, -r * 0.7), Vector2(r * 1.8, r * 1.4))
+			COMIC.rrect(ci, pl, r * 0.06, col)
+			ci.draw_rect(Rect2(c + Vector2(-r * 0.28, -r * 0.05), Vector2(r * 0.56, r * 0.7)), COMIC.YEL, true)
+			COMIC.rrect_outline(ci, pl, r * 0.06, INK, w)
+			ci.draw_line(c + Vector2(-r * 0.9, -r * 0.05), c + Vector2(r * 0.9, -r * 0.05), CREAM, w)
+			for sx in [-1.0, 1.0]:
+				ci.draw_line(c + Vector2(sx * r * 0.28, -r * 0.7), c + Vector2(sx * r * 0.28, -r * 0.05), CREAM, w)
+				var tip2 := PackedVector2Array([c + Vector2(sx * r * 0.8, r * 0.3), c + Vector2(sx * r * 0.4, r * 0.06), c + Vector2(sx * r * 0.4, r * 0.54)])
+				COMIC.poly(ci, tip2, COMIC.YEL, w * 0.7)
+		"hammer":
+			# 鍍金鐵鎚：斜的木柄＋方鎚頭，右下敲出裂痕
+			var hv := PackedVector2Array([c + Vector2(-r * 0.92, r * 0.7), c + Vector2(-r * 0.7, r * 0.92),
+				c + Vector2(r * 0.2, r * 0.02), c + Vector2(-r * 0.02, -r * 0.2)])
+			COMIC.poly(ci, hv, Color("#a0643a"), w)
+			var hh := PackedVector2Array([c + Vector2(-r * 0.42, -r * 0.42), c + Vector2(r * 0.02, -r * 0.86),
+				c + Vector2(r * 0.86, -r * 0.02), c + Vector2(r * 0.42, r * 0.42)])
+			COMIC.poly(ci, hh, col, w)
+			ci.draw_line(c + Vector2(-r * 0.18, -r * 0.3), c + Vector2(r * 0.3, r * 0.18), CREAM, w)
+			for k in 3:
+				var a := PI * 0.1 + float(k) * PI * 0.15
+				ci.draw_line(c + Vector2(r * 0.5, r * 0.42) + Vector2(cos(a), sin(a)) * r * 0.12,
+					c + Vector2(r * 0.5, r * 0.42) + Vector2(cos(a), sin(a)) * r * 0.45, COMIC.RED, w)
+		"order":
+			# 公文＋紅色大印章
+			var od := Rect2(c + Vector2(-r * 0.7, -r * 0.88), Vector2(r * 1.3, r * 1.7))
+			COMIC.rrect(ci, od, r * 0.06, CREAM)
+			ci.draw_rect(Rect2(od.position, Vector2(od.size.x, r * 0.34)), col, true)
+			COMIC.rrect_outline(ci, od, r * 0.06, INK, w)
+			for k in 3:
+				ci.draw_line(c + Vector2(-r * 0.48, -r * 0.3 + float(k) * r * 0.26), c + Vector2(r * 0.36, -r * 0.3 + float(k) * r * 0.26), INK, w * 0.7)
+			COMIC.disc(ci, c + Vector2(r * 0.42, r * 0.5), r * 0.42, COMIC.RED, w * 0.8)
+			ci.draw_line(c + Vector2(r * 0.22, r * 0.5), c + Vector2(r * 0.62, r * 0.5), CREAM, w)
+			ci.draw_line(c + Vector2(r * 0.42, r * 0.3), c + Vector2(r * 0.42, r * 0.7), CREAM, w)
+		"copier":
+			# 影印機：機身＋吐出一張小豬
+			var sheet := Rect2(c + Vector2(-r * 0.42, -r * 0.95), Vector2(r * 0.84, r * 0.85))
+			COMIC.rrect(ci, sheet, r * 0.05, CREAM)
+			COMIC.rrect_outline(ci, sheet, r * 0.05, INK, w * 0.8)
+			COMIC.disc(ci, c + Vector2(0, -r * 0.55), r * 0.26, Color("#ffb3c8"), w * 0.6)
+			for sx in [-1.0, 1.0]:
+				ci.draw_circle(c + Vector2(sx * r * 0.13, -r * 0.55), r * 0.06, INK)
+			var cb := Rect2(c + Vector2(-r * 0.88, -r * 0.18), Vector2(r * 1.76, r * 1.05))
+			COMIC.rrect(ci, cb, r * 0.12, col)
+			COMIC.rrect_outline(ci, cb, r * 0.12, INK, w)
+			ci.draw_line(c + Vector2(-r * 0.5, r * 0.02), c + Vector2(r * 0.5, r * 0.02), INK, w * 1.2)
+			ci.draw_line(c + Vector2(-r * 0.88, r * 0.42), c + Vector2(r * 0.88, r * 0.42), INK, w * 0.7)
+			ci.draw_circle(c + Vector2(r * 0.6, r * 0.22), r * 0.1, COMIC.RED)
+		"mic":
+			# 廣播台：麥克風＋底座＋聲波
+			var ds := Rect2(c + Vector2(-r * 0.75, r * 0.5), Vector2(r * 1.5, r * 0.42))
+			COMIC.rrect(ci, ds, r * 0.1, COMIC.SILVER)
+			COMIC.rrect_outline(ci, ds, r * 0.1, INK, w)
+			ci.draw_line(c + Vector2(0, r * 0.5), c + Vector2(0, -r * 0.1), INK, w * 1.5)
+			var mh := Rect2(c + Vector2(-r * 0.3, -r * 0.92), Vector2(r * 0.6, r * 0.95))
+			COMIC.rrect(ci, mh, r * 0.29, col)
+			COMIC.rrect_outline(ci, mh, r * 0.29, INK, w)
+			ci.draw_line(c + Vector2(-r * 0.3, -r * 0.42), c + Vector2(r * 0.3, -r * 0.42), INK, w * 0.7)
+			ci.draw_arc(c + Vector2(0, -r * 0.45), r * 0.62, -PI * 0.25, PI * 0.25, 8, COMIC.RED, w)
+			ci.draw_arc(c + Vector2(0, -r * 0.45), r * 0.62, PI * 0.75, PI * 1.25, 8, COMIC.RED, w)
+			ci.draw_arc(c + Vector2(0, -r * 0.45), r * 0.88, -PI * 0.25, PI * 0.25, 8, COMIC.RED, w)
+			ci.draw_arc(c + Vector2(0, -r * 0.45), r * 0.88, PI * 0.75, PI * 1.25, 8, COMIC.RED, w)
 		_:
 			COMIC.disc(ci, c, r * 0.7, col, w)

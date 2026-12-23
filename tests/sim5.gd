@@ -12,9 +12,11 @@ var school := 0
 var max_levels := 2
 var dispatch := -1   # v4.53：dispatch=N 覆寫派系的派遣點預算（調平衡用）
 # v4.65：nofail=1 不會輸——每關都打滿所有小豬（突破線暫時拉到無限大），印出「這關打得到幾分」，
-#   打完照常進三選一／補給站。用來看 bot 在第 4～9 關的分數曲線，調 ACT_STEP（bot 很少活到第二幕）
+#   打完照常進三選一／補給站。用來看 bot 在第 4～9 關的分數曲線，調 ACT_MUL（bot 很少活到第二幕）
 var nofail := false
 var real_target := 0.0
+# relics=a,b 開局就持有指定道具（relics=none＝空手），而且整場不買不拿別的：單獨量一件道具的強度用
+var fixed_relics := ""
 var t := 0.0
 const DT := 1.0 / 120.0
 
@@ -29,12 +31,18 @@ func _ready() -> void:
 			dispatch = int(a.substr(9))
 		elif a.begins_with("nofail="):
 			nofail = int(a.substr(7)) > 0
+		elif a.begins_with("relics="):
+			fixed_relics = a.substr(7)
 	game = load("res://Game.tscn").instantiate()
 	add_child(game)
 	await get_tree().process_frame
 	game.debug = true
 	print("=== school=%d ===" % school)
 	game.start_run(String(DB.SCHOOLS[school]["id"]))
+	if fixed_relics != "" and fixed_relics != "none":
+		for rid in fixed_relics.split(","):
+			game.add_relic(String(rid))
+		game._start_level()
 	if dispatch > 0:
 		# 用額外派遣點把預算調成指定值（開局第一顆球也要套用）
 		game.place_extra = dispatch - DB.dispatch_of(String(DB.SCHOOLS[school]["id"]))
@@ -74,7 +82,7 @@ func _run() -> void:
 				var sid := String(DB.SCHOOLS[school]["id"])
 				var rbest := -1
 				var rscore := 0
-				for i in game.relic_shop.size():
+				for i in (game.relic_shop.size() if fixed_relics == "" else 0):
 					var it: Dictionary = game.relic_shop[i]
 					if bool(it["sold"]) or int(it["price"]) > game.coin_total or game.relic_full():
 						continue
@@ -112,7 +120,7 @@ func _run() -> void:
 					pick = 0
 				var lid := String(game.loot_items[pick]) if pick >= 0 else ""
 				print("LOOT level=%d options=%s pick=%s" % [game.level, str(game.loot_items), lid])
-				if pick < 0 or not game.take_loot(pick):
+				if fixed_relics != "" or pick < 0 or not game.take_loot(pick):
 					game.skip_loot()
 			"over":
 				if nofail:

@@ -20,11 +20,11 @@ const STEEL := Color("#4d4a5c")
 const SHADOW := Color(0.06, 0.05, 0.08, 0.42)
 
 
-# 盤面上的一個設施（board 零件）
-static func draw(ci: CanvasItem, board, p: Dictionary, d: Dictionary, t: float, font: Font) -> void:
+# 盤面上的一個設施（board 零件）。live：柵欄現在還電得到場上的小豬（電不到就不跳電弧）
+static func draw(ci: CanvasItem, board, p: Dictionary, d: Dictionary, t: float, font: Font, live: bool = true) -> void:
 	match String(d["eff"]):
 		"drain":
-			_fence(ci, board, p, d)
+			_fence(ci, board, p, d, t, live)
 		"damp":
 			_pad(ci, board, p, d)
 		"watch":
@@ -70,7 +70,7 @@ static func _bolt(ci: CanvasItem, c: Vector2, s: float) -> void:
 
 
 # ---------- 電擊柵欄：兩根紅色方柱＋中間黃黑警示帶＋閃電 ----------
-static func _fence(ci: CanvasItem, board, p: Dictionary, d: Dictionary) -> void:
+static func _fence(ci: CanvasItem, board, p: Dictionary, d: Dictionary, t: float, live: bool) -> void:
 	var ctr: Vector2 = board.center_of(p)
 	var a := PG.rot_rad(int(p["rot"]))
 	var half := PG.bar_half(d)
@@ -100,8 +100,118 @@ static func _fence(ci: CanvasItem, board, p: Dictionary, d: Dictionary) -> void:
 	var ol := bolt.duplicate()
 	ol.append(bolt[0])
 	ci.draw_polyline(ol, INK, 2.0)
+	if live:
+		# 節奏用不含擊退位移的中心算：剛被撞到時本體在抖，雜湊差一點點就會亂閃
+		var home: Vector2 = board.raw_center_of(p)
+		_idle_arc(ci, half, rad, idle_phase(home, t), -1.0 if cos(a) >= 0.0 else 1.0, hash01(home.x, home.y))
 	ci.draw_set_transform(Vector2.ZERO)
 	hp_pips(ci, ctr + Vector2(0, maxf(rad, absf(sin(a)) * half) + 9.0), p)
+
+
+# ---------- 電弧（柵欄）：墨線打底＋黃色平塗＋奶油色芯，鋸齒每秒換 12 次形狀 ----------
+# 形狀只用位置／時間雜湊，不碰全域亂數（飛行中的亂數序列不能被畫面影響）
+const IDLE_PERIOD := 2.6     # 平時每隔幾秒跳一次
+const IDLE_ON := 0.34        # 一次跳多久
+const ARC_HZ := 12.0
+const ZAP_LIFE := 0.50       # 觸電放電的長度（前 60% 有電弧連到柵欄）
+const ZAP_BLOCK_LIFE := 0.32 # 絕緣手套擋掉的小放電
+
+
+static func hash01(a: float, b: float) -> float:
+	return fposmod(sin(a * 12.9898 + b * 78.233) * 43758.5453, 1.0)
+
+
+# 這座柵欄平時電弧跳到哪（0～1；-1＝現在沒有跳）。每座的節奏依位置錯開，不會一起閃
+static func idle_phase(at: Vector2, t: float) -> float:
+	var u := fposmod(t + hash01(at.x, at.y) * IDLE_PERIOD, IDLE_PERIOD)
+	return u / IDLE_ON if u < IDLE_ON else -1.0
+
+
+static func jag(a: Vector2, b: Vector2, amp: float, key: float) -> PackedVector2Array:
+	var n := clampi(int(a.distance_to(b) / 11.0), 2, 10)
+	var nrm := (b - a).normalized().orthogonal()
+	var out := PackedVector2Array([a])
+	for i in range(1, n):
+		# 左右交錯再加一點長短，才像鋸齒不像抖線
+		var side := 1.0 if i % 2 == 0 else -1.0
+		out.append(a.lerp(b, float(i) / float(n)) + nrm * side * amp * (0.35 + 0.65 * hash01(key, float(i))))
+	out.append(b)
+	return out
+
+
+# 沿著圓周走的鋸齒（只往外凸，不會切進小豬身體）
+static func _rim_jag(c: Vector2, r: float, a0: float, a1: float, key: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in 6:
+		var up := 0.0 if i % 2 == 0 else 5.0 + 5.0 * hash01(key, float(i))
+		out.append(c + Vector2.from_angle(lerpf(a0, a1, float(i) / 5.0)) * (r + up))
+	return out
+
+
+static func arc(ci: CanvasItem, pts: PackedVector2Array, w: float) -> void:
+	ci.draw_polyline(pts, INK, w + 4.0)
+	ci.draw_polyline(pts, YEL, w)
+	if w > 2.5:
+		ci.draw_polyline(pts, CREAM, w * 0.4)
+
+
+# 平時：一小段電弧沿著柵欄外緣從一根方柱爬到另一根（在柵欄自己的座標裡畫，任何角度都貼著外形）。
+# side：畫在畫面上朝上的那一側，下面留給耐久方塊
+static func _idle_arc(ci: CanvasItem, half: float, rad: float, u: float, side: float, key: float) -> void:
+	if u < 0.0:
+		return
+	var x0 := lerpf(-half, half * 0.35, u)
+	var x1 := minf(x0 + half * 0.75, half)
+	var y := side * (rad + 7.0)
+	arc(ci, jag(Vector2(x0, y), Vector2(x1, y), 6.0, key * 97.0 + floorf(u * IDLE_ON * ARC_HZ)), 2.4)
+
+
+# 觸電放電（畫在小豬上層、飄字下層）。z：{a, b 兩根方柱, c 小豬圓心, r 半徑, t, life, key, block, linked, lite}
+# 電弧停在小豬身體外緣，帶電的小鋸齒只繞在左右與下方：看得到小豬，也不擋上面的飄字
+static func zap(ci: CanvasItem, z: Dictionary) -> void:
+	var c: Vector2 = z["c"]
+	var r := float(z["r"])
+	var u := clampf(float(z["t"]) / float(z["life"]), 0.0, 1.0)
+	var key := float(z["key"]) + floorf(float(z["t"]) * ARC_HZ) * 7.0
+	var posts: Array = [z["a"], z["b"]]
+	if (posts[0] as Vector2).distance_to(c) > (posts[1] as Vector2).distance_to(c):
+		posts.reverse()
+	var linked := bool(z["linked"])
+	if bool(z["block"]):
+		# 絕緣手套：一條細電弧打在奶油色護盾上就斷了，濺出三點火花，小豬身上不帶電
+		var mid: Vector2 = ((posts[0] as Vector2) + (posts[1] as Vector2)) * 0.5
+		var dir := (mid - c).normalized() if mid.distance_to(c) > 1.0 else Vector2.DOWN
+		var hit := c + dir * (r + 8.0)
+		if linked and u < 0.6:
+			arc(ci, jag(posts[0], hit, 4.0, key), 2.0)
+		var w := 1.0 - 0.6 * u
+		ci.draw_arc(c, r + 7.0, dir.angle() - 0.85, dir.angle() + 0.85, 14, INK, 9.0 * w)
+		ci.draw_arc(c, r + 7.0, dir.angle() - 0.80, dir.angle() + 0.80, 14, CREAM, 4.5 * w)
+		for i in 3:
+			var sd := dir.rotated((float(i) - 1.0) * 0.8)
+			var s0 := c + sd * (r + 13.0 + 14.0 * u)
+			ci.draw_line(s0, s0 + sd * 6.0 * w, INK, 5.0 * w)
+			ci.draw_line(s0, s0 + sd * 6.0 * w, YEL, 2.5 * w)
+		return
+	var lite := bool(z["lite"])
+	if linked and u < 0.6:
+		var fat := lerpf(4.5, 2.5, u / 0.6)
+		for i in (1 if lite else 2):
+			var a: Vector2 = posts[i]
+			arc(ci, jag(a, c + (a - c).normalized() * (r + 1.0), 8.0, key + float(i) * 31.0), fat)
+	# 小豬短暫帶電：貼著身體外緣的短鋸齒（右、右下、左下、左）
+	var charge := 1.0 - u
+	for ang in ([0.5, 2.6] if lite else [-0.15, 0.95, 2.2, 3.3]):
+		var a0 := float(ang) + (hash01(key, float(ang)) - 0.5) * 0.4
+		var span := 0.30 + 0.30 * charge
+		arc(ci, _rim_jag(c, r + 5.0, a0 - span, a0 + span, key + float(ang)), 1.4 + 1.6 * charge)
+	# 火花：四顆小方塊往外飛（方的，跟撿代幣的圓光點分開）
+	for i in (2 if lite else 4):
+		var ang2 := 0.35 + float(i) * 0.8 + hash01(float(z["key"]), float(i)) * 0.5
+		var q := c + Vector2.from_angle(ang2) * (r + 8.0 + 34.0 * u)
+		var hs := 3.6 * charge
+		ci.draw_rect(Rect2(q - Vector2(hs + 1.8, hs + 1.8), Vector2(hs + 1.8, hs + 1.8) * 2.0), INK, true)
+		ci.draw_rect(Rect2(q - Vector2(hs, hs), Vector2(hs, hs) * 2.0), YEL, true)
 
 
 # ---------- 吸震墊：暗紅軟墊＋直條紋路，兩端一小段警示紋 ----------

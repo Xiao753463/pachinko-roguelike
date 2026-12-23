@@ -45,6 +45,7 @@ func _ready() -> void:
 	_test_bag()
 	_test_data()
 	await _test_copy_pocket()
+	_test_relay()
 
 	for d in dummies:
 		d.free()
@@ -114,21 +115,15 @@ func _test_physics() -> void:
 	var info := ""
 	for id in BDB.SPECIALS:
 		var b := _ball(String(id))
-		if not _near(b.mass, 0.8, 0.0001) or b.physics_material_override != null:
+		if not _near(b.mass, 0.70, 0.0001) or b.physics_material_override != null:
 			ok = false
 			info += "%s(m=%.2f) " % [id, b.mass]
 		_kill(b)
 	_check("physics_uniform", ok, info)
-	var bb := _ball("basic")
-	_check("physics_basic_light", _near(bb.mass, 0.72, 0.0001)
-		and bb.physics_material_override != null
-		and _near(bb.physics_material_override.bounce, 0.65, 0.0001),
-		"m=%.2f" % bb.mass)
-	_kill(bb)
-	# 外部註冊的球種可以帶自己的 mass（v4.69 起允許覆寫）
-	BDB.register("t_heavy", {"name": "測試重", "r": 30.0, "mass": 3.0, "mat_bounce": 1.0, "eff": ""})
+	# 外部註冊的球種就算帶 mass／mat_bounce／bounce／friction 也被忽略
+	BDB.register("t_heavy", {"name": "測試重", "r": 30.0, "mass": 3.0, "mat_bounce": 1.0, "bounce": 1.0, "friction": 0.0, "eff": ""})
 	var bh := _ball("t_heavy")
-	_check("physics_register_mass", _near(bh.mass, 3.0, 0.0001), "m=%.2f" % bh.mass)
+	_check("physics_ignore_data", _near(bh.mass, 0.70, 0.0001) and bh.physics_material_override == null, "m=%.2f" % bh.mass)
 	_kill(bh)
 	BDB.unregister("t_heavy")
 
@@ -277,7 +272,7 @@ func _test_fuse() -> void:
 	_check("fuse_wait", _near(b.linear_velocity.x, 50.0, 0.5), str(b.linear_velocity))
 	bm._type_step(b, 0.7)
 	var v: Vector2 = b.linear_velocity
-	_check("fuse_burst", absf(v.x) <= 360.0 and v.y >= -900.0 and v.y <= -560.0 and game.score.combo == 2, str(v))
+	_check("fuse_burst", absf(v.x) <= 360.0 * G.BALL_SPEED and v.y >= -900.0 * G.BALL_SPEED and v.y <= -560.0 * G.BALL_SPEED and game.score.combo == 2, str(v))
 	b.linear_velocity = Vector2(10, 10)
 	bm._type_step(b, 5.0)
 	_check("fuse_once", _near(b.linear_velocity.x, 10.0, 0.5), str(b.linear_velocity))
@@ -288,7 +283,7 @@ func _test_spider() -> void:
 	var b := _ball("spider", Vector2(360, 600), Vector2(100, 0))
 	var ok: bool = bm.web_pull(Vector2(360, 300))
 	var v: Vector2 = b.linear_velocity
-	_check("spider_pull", ok and _near(v.x, 0.0, 0.5) and _near(v.y, -820.0, 0.5), str(v))
+	_check("spider_pull", ok and _near(v.x, 0.0, 0.5) and _near(v.y, -820.0 * G.BALL_SPEED, 0.5), str(v))
 	_check("spider_once", not bm.web_pull(Vector2(0, 0)), "")
 	_kill(b)
 	var b2 := _ball("basic", Vector2(360, 600), Vector2(100, 0))
@@ -358,7 +353,7 @@ func _bag_in(hole: String) -> float:
 	_reset_score()
 	var b := _ball("bag", Vector2(px, 900))
 	bm._settle(b, bm.SETTLE_LANDED)
-	var t := float(game.score.shot_total)
+	var t := float(game.score.hype_pool)
 	bm.clear_all()
 	game.board.remove_idx(pi)
 	return t
@@ -397,6 +392,79 @@ func _test_copy_pocket() -> void:
 	game.board.remove_idx(pi)
 
 
+# 接力 × 聲勢 ＝ 分數
+func _test_relay() -> void:
+	var sc = game.score
+	# 有效接力：下限 1、沒有上限
+	_reset_score()
+	_check("relay_floor", sc.relay() == 1 and _near(sc.shot_score(100.0), 100.0), "relay=%d" % sc.relay())
+	sc.combo = 7
+	_check("relay_mid", sc.relay() == 7 and _near(sc.shot_score(100.0), 700.0), "relay=%d" % sc.relay())
+	for c in [32, 41, 90, 250]:
+		sc.combo = c
+		_check("relay_nocap_%d" % c, sc.relay() == c and _near(sc.shot_score(10.0), 10.0 * c), "relay=%d" % sc.relay())
+	_check("hud_nocap", int(bm.shot_state()["relay"]) == 250, str(bm.shot_state()))
+	# 撞擊只加聲勢：接力多少都一樣
+	var raws: Array = []
+	for c in [0, 30]:
+		_reset_score()
+		sc.combo = c
+		var bh := _ball("basic")
+		_hit(bh, peg_idx)
+		raws.append(float(bh.get_meta("raw")))
+		_kill(bh)
+	_check("hit_no_relay", raws[0] > 0.0 and _near(raws[0], raws[1]), str(raws))
+	# 多隻小豬共用聲勢池：70＋(70+100)×0.45，沒進站那隻 0；先進站的也用最後的接力
+	_reset_score()
+	sc.combo = 2
+	var b1 := _ball("basic", Vector2(120, 600))
+	var b2 := _ball("basic", Vector2(120, 600), Vector2.ZERO, 1)
+	b2.set_meta("raw", 100.0)
+	var b3 := _ball("basic", Vector2(120, 600))
+	b3.set_meta("raw", 500.0)
+	var st: Dictionary = bm.shot_state()
+	_check("hud_live", int(st["relay"]) == 2 and _near(st["banked"], 0.0) and _near(st["hype"], 716.5) and _near(st["total"], 1433.0), str(st))
+	bm._settle(b1, bm.SETTLE_LANDED)
+	sc.combo = 10
+	bm._settle(b3, "出界")
+	st = bm.shot_state()
+	_check("hud_partial", _near(st["banked"], 70.0) and _near(st["hype"], 146.5) and _near(st["total"], 1465.0), str(st))
+	bm._settle(b2, bm.SETTLE_LANDED)
+	_check("pool_shared", _near(sc.hype_pool, 146.5) and _near(sc.shot_score(sc.hype_pool), 1465.0), "pool=%.2f" % sc.hype_pool)
+	# HUD 即時值＝實際入帳（含魔王關管理費）；落地前後都一樣
+	game.level = 1
+	game.target = 1e9
+	game.balls_max = 5
+	for tax in [1.0, 0.85]:
+		game.score_tax = tax
+		game.ball_index = 0
+		_reset_score()
+		sc.combo = 12
+		sc.ball_mult = 1.3
+		var bt := _ball("coin", Vector2(120, 600))
+		bt.set_meta("raw", 33.0)
+		bt.set_meta("hits", 4)
+		var fly: float = game._live_shot()
+		bm._settle(bt, bm.SETTLE_LANDED)
+		var landed: float = game._live_shot()
+		var before: float = game.level_score
+		game._after_shot()
+		var got: float = game.level_score - before
+		_check("hud_eq_final_%.2f" % tax, _near(fly, got) and _near(landed, got) and got > 0.0 and _near(float(game.ball_scores.back()), got),
+			"fly=%.1f landed=%.1f got=%.1f" % [fly, landed, got])
+	game.score_tax = 1.0
+	# 電鰻：(70+140)×1.5＝315，進站 +6 接力也算到自己
+	var fp: Vector2i = game.board.foot("eel", 0)
+	var pi: int = game.board.place("eel", 4, G.ROWS - fp.y, 0)
+	_reset_score()
+	sc.combo = 4
+	var be := _ball("basic", Vector2(game.board.raw_center_of(game.board.parts[pi]).x, 900))
+	bm._settle(be, bm.SETTLE_LANDED)
+	_check("eel_self", sc.combo == 10 and _near(sc.hype_pool, 315.0) and _near(sc.shot_score(sc.hype_pool), 3150.0),
+		"combo=%d pool=%.1f" % [sc.combo, sc.hype_pool])
+	game.board.remove_idx(pi)
+
+
 func _settle_total(btype: String, raw: float, hits: int, splits: int, mult: float) -> float:
 	_reset_score()
 	game.score.ball_mult = mult
@@ -404,7 +472,7 @@ func _settle_total(btype: String, raw: float, hits: int, splits: int, mult: floa
 	b.set_meta("raw", raw)
 	b.set_meta("hits", hits)
 	bm._settle(b, bm.SETTLE_LANDED)
-	return float(game.score.shot_total)
+	return float(game.score.hype_pool)
 
 
 func _test_settle() -> void:
@@ -422,7 +490,7 @@ func _test_settle() -> void:
 	bs.set_meta("raw", 0.0)
 	bs.set_meta("hits", 0)
 	bm._settle(bs, bm.SETTLE_LANDED)
-	_check("slot_mul_x5", _near(float(game.score.shot_total), 350.0), "total=%.3f" % float(game.score.shot_total))
+	_check("slot_mul_x5", _near(float(game.score.hype_pool), 350.0), "total=%.3f" % float(game.score.hype_pool))
 	game.board.slot_muls = []
 	# v4.50：沒落進底部終點站（出界／卡住）一律 0 分
 	for why in ["出界", "停止"]:
@@ -431,7 +499,7 @@ func _test_settle() -> void:
 		bm0.set_meta("raw", 300.0)
 		bm0.set_meta("hits", 12)
 		bm._settle(bm0, why)
-		_check("miss_zero_" + why, _near(float(game.score.shot_total), 0.0), "total=%.3f" % float(game.score.shot_total))
+		_check("miss_zero_" + why, _near(float(game.score.hype_pool), 0.0), "total=%.3f" % float(game.score.hype_pool))
 	# 飛行中即時分數 = 同條件下落在無洞口位置的落地分數
 	_reset_score()
 	game.score.ball_mult = 1.5
@@ -441,12 +509,12 @@ func _test_settle() -> void:
 	var live: float = game._live_shot()
 	_check("live_preview", _near(live, 468.0), "live=%.3f" % live)
 	bm._settle(b, bm.SETTLE_LANDED)
-	_check("live_eq_settle", _near(live, float(game.score.shot_total)), "settle=%.3f" % float(game.score.shot_total))
+	_check("live_eq_settle", _near(live, float(game.score.hype_pool)), "settle=%.3f" % float(game.score.hype_pool))
 	for bt in ["coin", "hive"]:
 		_reset_score()
 		var b2 := _ball(bt, Vector2(120, 600), Vector2.ZERO, 1)
 		b2.set_meta("raw", 50.0)
 		b2.set_meta("hits", 3)
-		var lv: float = game._live_shot()
+		var lv: float = bm.live_hype()
 		bm._settle(b2, bm.SETTLE_LANDED)
-		_check("live_eq_settle_" + bt, _near(lv, float(game.score.shot_total)), "live=%.3f settle=%.3f" % [lv, float(game.score.shot_total)])
+		_check("live_eq_settle_" + bt, _near(lv, float(game.score.hype_pool)), "live=%.3f settle=%.3f" % [lv, float(game.score.hype_pool)])

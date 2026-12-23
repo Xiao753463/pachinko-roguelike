@@ -22,7 +22,10 @@ const LAND_H := 38.0
 const LAND_CELLS := 10
 
 const BALL_R := 25.0
-const BALL_GRAVITY := 1.10   # v4.57：0.82 → 1.10，小豬掉得更快、節奏更爽快
+# v4.80：小豬整體快慢（1.0＝v4.79）。所有給小豬的速度 ×BALL_SPEED、重力 ×平方，
+# 所以路線、彈跳高度都不變，只是跑得更快；要調快慢只改這一個數字，新增速度常數時也要乘它
+const BALL_SPEED := 1.45   # v4.84：1.15 → 1.45，一進場就快
+const BALL_GRAVITY := 1.10 * BALL_SPEED * BALL_SPEED   # v4.57：0.82 → 1.10
 
 # --- 發射軌道（v4.72：整條搬到盤面上方，出口在盤面頂端之上，球用拋物線掉進天空區） ---
 const RAIL_CH_X := 675.0

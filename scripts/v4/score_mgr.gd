@@ -3,18 +3,19 @@ extends RefCounted
 # =====================================================================
 # ScoreManager：連擊、彈珠倍率、事件紀錄（同一投的所有球共用）
 #
-# 計分公式（可調）：
-#   單次碰撞 = round(零件點數(含群居／成長加成) × 聚光燈加成 × 連擊倍率(≤COMBO_CAP) × HIT_SCALE) × 球種 gain_mul
-#   落地     = (這顆球的碰撞總和 + 70×(1+0.06×碰撞次數) + 洞口點數)
-#              × 彈珠倍率(≤BALL_MULT_CAP) × 洞口倍率 × 球種 settle_mul × 0.45^分裂層數
-#   落地公式的唯一實作在 ball_mgr.gd 的 ball_value()。
+# 計分公式（接力 × 聲勢 ＝ 分數）：
+#   撞擊聲勢 = round(夥伴點數(含群居／成長／道具加成) × pts_mul × 聚光燈加成 × HIT_SCALE) × 球種 gain_mul
+#              （接力不在這裡乘，只在最後乘一次）
+#   落地聲勢 = (這隻小豬的撞擊聲勢總和 + 70×(1+0.06×碰撞次數) + 終點站點數)
+#              × 小豬倍率(≤mult_cap) × 終點站倍率 × 球種 settle_mul × 0.45^分裂層數
+#              唯一實作在 ball_mgr.gd 的 ball_value()；進站後存進 hype_pool，沒進站＝0
+#   整投分數 = 有效接力 relay() × hype_pool，全部小豬結算完才算（shot_score；用當時的接力）
+#   HUD 的即時值走 ball_mgr.shot_state()，跟結算同一套函式。
 #
-# 防止倍率爆炸：連擊倍率上限、彈珠倍率上限、同一零件對同一顆球只觸發一次。
+# 接力沒有上限；防止爆炸靠碰撞次數上限（每隻 70、每投 96）、小豬倍率上限、同一零件對同一顆球只觸發一次。
 # =====================================================================
 
 const HIT_SCALE := 2.4
-const COMBO_STEP := 0.05
-const COMBO_CAP := 2.6
 const BALL_MULT_CAP := 2.2
 
 # 每「投」（含所有分裂球）最多計算的碰撞次數，避免分裂流無限滾分
@@ -23,29 +24,35 @@ const SHOT_HIT_CAP := 96
 var combo := 0
 var combo_best := 0
 var ball_mult := 1.0
-var shot_total := 0.0
+var hype_pool := 0.0              # 這一投已經進站的聲勢總和（還沒乘接力）
 var hits_total := 0
 var events: Array = []
 # 抗爭道具（v4.65）：game._sync_relics() 寫入；沒有道具時等於原本的公式
-var combo_cap := COMBO_CAP        # 接力加成上限（抗議大聲公放寬）
 var region_pts := {}              # 區域 → 夥伴被撞時本身聲勢 +N（飼料桶、遮陽棚、撈網）
 var mult_cap := BALL_MULT_CAP     # v4.67 倍率上限（園長的旋轉椅放寬）
+var combo_hit := 0                # 撞到夥伴時接力再 +N（全園廣播台）
 var pts_mul := 1.0                # v4.67 夥伴聲勢倍率（金飼料盆）
 var flat_pts := 0.0               # v4.67 夥伴被撞時一律 +N（小籠子、傷疤徽章；game 每隻小豬重算）
-var herd: Array = []              # v4.67 [{region, min, val}]：該區夥伴達 min 隻時 +val（草原旗幟）
+var herd: Array = []              # v4.67 [{id, region, need, min, val}]：need 每一區夥伴都達 min 隻時，region 區（any＝全部）+val（草原旗幟、三區聯票）
 var region_count := Callable()    # v4.67 回傳 {區域: 機台上夥伴數}（game 接到 board.region_counts）
 
 
 func begin_shot() -> void:
 	combo = 0
 	ball_mult = 1.0
-	shot_total = 0.0
+	hype_pool = 0.0
 	hits_total = 0
 	events.clear()
 
 
-func combo_mul() -> float:
-	return minf(combo_cap, 1.0 + COMBO_STEP * float(combo))
+# 有效接力：乘進分數的接力，最少算 1、沒有上限
+func relay() -> int:
+	return maxi(combo, 1)
+
+
+# 整投分數＝有效接力 × 聲勢（結算傳 hype_pool，飛行中傳 ball_mgr.live_hype()）
+func shot_score(hype: float) -> float:
+	return roundf(float(relay()) * hype)
 
 
 func add_combo(n: int) -> void:
@@ -64,31 +71,28 @@ func relic_pts(p: Dictionary, d: Dictionary) -> float:
 		return 0.0
 	var rg := String(d.get("region", ""))
 	var v := flat_pts + float(region_pts.get(rg, 0.0))
-	if not herd.is_empty() and region_count.is_valid():
-		var cnt: Dictionary = region_count.call()
-		for h in herd:
-			if String(h["region"]) == rg and int(cnt.get(rg, 0)) >= int(h["min"]):
-				v += float(h["val"])
+	for h in herd:
+		if herd_active(h, rg):
+			v += float(h["val"])
 	return v
 
 
-# 草原旗幟這類「達成條件才加」的加成目前有沒有生效（回饋用）
-func herd_active(d: Dictionary) -> bool:
-	if herd.is_empty() or not region_count.is_valid():
+# 草原旗幟這類「達成條件才加」的加成，對 rg 區的夥伴目前有沒有生效（計分與回饋共用）
+func herd_active(h: Dictionary, rg: String) -> bool:
+	if not region_count.is_valid() or not String(h["region"]) in ["any", rg]:
 		return false
-	var rg := String(d.get("region", ""))
 	var cnt: Dictionary = region_count.call()
-	for h in herd:
-		if String(h["region"]) == rg and int(cnt.get(rg, 0)) >= int(h["min"]):
-			return true
-	return false
+	for need in h["need"]:
+		if int(cnt.get(String(need), 0)) < int(h["min"]):
+			return false
+	return true
 
 
 func hit(p: Dictionary, d: Dictionary) -> float:
 	var pm := pts_mul if not bool(p.get("seed", false)) else 1.0
-	var gain := roundf((part_pts(p, d) + relic_pts(p, d)) * pm * float(p["boost"]) * combo_mul() * HIT_SCALE)
+	var gain := roundf((part_pts(p, d) + relic_pts(p, d)) * pm * float(p["boost"]) * HIT_SCALE)
 	hits_total += 1
-	add_combo(int(d["combo"]) + int(p.get("combo_add", 0)))
+	add_combo(int(d["combo"]) + int(p.get("combo_add", 0)) + (combo_hit if not bool(p.get("seed", false)) else 0))
 	if events.size() < 400:
 		events.append({"id": String(p["id"]), "gain": gain, "combo": combo})
 	return gain
@@ -98,7 +102,7 @@ func reset_run() -> void:
 	combo = 0
 	combo_best = 0
 	ball_mult = 1.0
-	shot_total = 0.0
+	hype_pool = 0.0
 	hits_total = 0
 	events.clear()
 

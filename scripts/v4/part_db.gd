@@ -378,7 +378,7 @@ const PARTS := {
 		"rarity": "rare", "cost": 180, "dp": 3,
 		"color": Color("#c3a0ff"),
 		"look": {"eyes": "dot"},
-		"desc": "會放電的電鰻（2 格寬終點站）：+140 聲勢、總聲勢 ×1.5，電流讓接力 +6 繼續滾倍率。",
+		"desc": "會放電的電鰻（2 格寬終點站）：+140 聲勢、總聲勢 ×1.5，電流再讓整投接力 +6。",
 		"lore": "機台的電全靠牠發，牠決定改發給自己人",
 	},
 	"whale": {
@@ -474,21 +474,21 @@ const PARTS := {
 
 	# ================= 園方設施（v4.59）：wild＋hazard，每關由 game._seed_hazards() 用關卡種子撒放 =================
 	# 共通欄位：hazard＝園方設施（玩家拔不動、夥伴不能蓋同一層）；hp＝耐久（撞壞給 break_pts 聲勢＋break_coins 代幣）；
-	# 效果動詞（ball_mgr 依 eff 分派，每個設施對每隻小豬只觸發一次）：
+	# 效果動詞（ball_mgr 依 eff 分派，每個設施對每隻小豬只觸發一次；every_hit＝每撞到一次都觸發）：
 	#   drain  撞到：這隻小豬聲勢 -drain_pts（不低於 0）、接力 -drain_combo（不低於 0）
 	#   damp   撞到：速度 ×damp_mul（反彈係數本身就很低）
 	#   watch  光環（半徑 aura_r 設計格）：小豬進入範圍，倍率 ×watch_mul（最低 ×0.5）；機身是 1×1 實體
-	#   glue   穿過：速度 ×glue_mul，接力歸零
+	#   glue   穿過：速度 ×glue_mul，接力 ×glue_combo_mul（無條件捨去）
 	#   fan    穿過：往上吹 fan_t 秒（重力被抵消再多推一點 fan_lift），再加一股往上的 fan_push
 	#   seal   底部終點站格子：這格倍率變 0、落在這格算沒進站；終點站動物蓋上去可以恢復
 	"fence": {
 		"name": "電擊柵欄", "tag": "柵", "cat": CAT_HAZARD, "region": "land", "layer": 1, "w": 2, "h": 1, "shape": "rect",
 		"bar_r": 10.0, "r": 0.0, "bounce": 0.6, "pts": 0, "combo": 0, "eff": "drain", "p": 1.0,
-		"drain_pts": 30.0, "drain_combo": 2, "hp": 3, "break_pts": 40.0, "break_coins": 8, "unlock": 3, "weight": 3,
+		"drain_pts": 40.0, "drain_combo": 3, "every_hit": true, "hp": 3, "break_pts": 40.0, "break_coins": 8, "unlock": 3, "weight": 3,
 		"rots": [0, 30, 150],
 		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
 		"color": Color("#e8273a"),
-		"desc": "園方裝的電擊柵欄：小豬撞到會被電一下，這隻小豬聲勢 -30（不低於 0）、接力 -2，照常反彈。撞 3 下就拆掉了。",
+		"desc": "園方裝的電擊柵欄：小豬每撞到一次就被電一次，這隻小豬聲勢 -40（不低於 0）、接力 -3，照常反彈。撞 3 下就拆掉了。",
 		"lore": "園方的第二招。電是從電鰻那邊偷接的，牠很不爽",
 	},
 	"pad": {
@@ -498,7 +498,7 @@ const PARTS := {
 		"rots": [30, 150],   # 一律斜放：反彈 0.1 的平墊會讓小豬停在上面
 		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
 		"color": Color("#b81d30"),
-		"desc": "軟趴趴的吸震墊：小豬撞上去幾乎彈不起來（反彈 0.1），速度剩 45%。撞 4 下就拆掉了。",
+		"desc": "軟趴趴的吸震墊：小豬撞上去幾乎彈不起來，速度剩 45%。撞 4 下就拆掉了。",
 		"lore": "園方說這是「安全緩衝」，其實只是不想讓小豬彈太高",
 	},
 	"camera": {
@@ -513,10 +513,10 @@ const PARTS := {
 	"glue": {
 		"name": "黏鼠板", "tag": "黏", "cat": CAT_HAZARD, "region": "land", "layer": 0, "w": 3, "h": 1, "shape": "field",
 		"r": 0.0, "bounce": 0.0, "pts": 0, "combo": 0, "eff": "glue", "p": 1.0,
-		"glue_mul": 0.5, "unlock": 8, "weight": 2,
+		"glue_mul": 0.5, "glue_combo_mul": 0.5, "unlock": 8, "weight": 2,
 		"wild": true, "hazard": true, "rarity": "common", "cost": 0, "dp": 0,
 		"color": Color("#f2c94c"),
-		"desc": "黏答答的黏鼠板（穿過型）：小豬穿過時速度剩一半，而且接力歸零。拆不掉，只能繞開。",
+		"desc": "黏答答的黏鼠板（穿過型）：小豬穿過時速度剩一半，而且接力減半。拆不掉，只能繞開。",
 		"lore": "本來是抓老鼠用的，老鼠們早就加入陣線了",
 	},
 	"fan": {

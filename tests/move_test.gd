@@ -117,20 +117,21 @@ func _center(idx: int) -> Vector2:
 
 
 func _target_pos(id: String, cell: Vector2i, rot: int) -> Vector2:
-	var fp := _foot(id, rot)
-	return G.cell_center(float(cell.x), float(cell.y), float(fp.x), float(fp.y))
+	return board.center_at(id, cell.x, cell.y, rot)
 
 
 func _at(idx: int, cell: Vector2i) -> bool:
 	var p: Dictionary = board.parts[idx]
-	if not (board.alive(p) and int(p["cx"]) == cell.x and int(p["cy"]) == cell.y):
+	if not board.alive(p) or int(p["cx"]) != cell.x or int(p["cy"]) != cell.y:
 		return false
-	# v4.77 起斜擺只佔「輪廓蓋到的格子」，邊界框左上角那格可能不在輪廓內 → 改認輪廓的第一格
-	var mask: Array = PG.cell_mask(DB.def(String(p["id"])), int(p["rot"]))
-	if mask.is_empty():
-		return board.occ[int(p["layer"])].get(cell, -1) == idx
-	var m0: Vector2i = mask[0]
-	return board.occ[int(p["layer"])].get(Vector2i(cell.x + m0.x, cell.y + m0.y), -1) == idx
+	# 斜擺時只佔實際輪廓蓋到的格子，邊界框左上角那格可能是空的（v4.77），所以整份佔格都要對上：
+	# 該佔的格子每一格都登記成牠，而且沒有殘留在別的地方
+	var cells: Array = board.cells_of(p)
+	var grid: Dictionary = board.occ[int(p["layer"])]
+	for c in cells:
+		if int(grid.get(c, -1)) != idx:
+			return false
+	return not cells.is_empty() and grid.values().count(idx) == cells.size()
 
 
 # 搬一隻已放好的夥伴到另一個合法位置

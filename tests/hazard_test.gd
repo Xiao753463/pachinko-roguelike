@@ -3,7 +3,7 @@ extends Node
 # v4.59 園方設施回歸測試（headless）：
 #   godot --headless --fixed-fps 120 --path . "res://tests/hazard_test.tscn"
 # 涵蓋：數量表與解鎖、封條只在魔王關、關卡種子可重現、撒放規則（區域／鐵樁／發射口／間隔）、
-#       每種效果的數值、每隻小豬只觸發一次、扣分下限、倍率下限 ×0.5、拆除獎勵（聲勢＋代幣）、
+#       每種效果的數值、每隻小豬只觸發一次（電擊柵欄例外：每撞到一次就電一次）、扣分下限、倍率下限 ×0.5、拆除獎勵（聲勢＋代幣）、
 #       啄木鳥叩設施、封條 0 分與終點站動物蓋掉後恢復、夥伴不能蓋、玩家不能搬、
 #       開場卡「園方新設施」、困住偵測不誤判（直接餵軌跡＋真的物理）
 
@@ -76,6 +76,7 @@ func _ready() -> void:
 
 	_test_seeding()
 	_test_effects()
+	await _test_fence_contact()
 	_test_break()
 	_test_seal()
 	_test_targets()
@@ -158,8 +159,8 @@ func _test_seeding() -> void:
 	_check("not_card", not_card)
 	# 目標分數
 	_goto(1)
-	_check("target_L1", int(game.target) == 700, "target=%d" % int(game.target))
-	_check("target_grow", is_equal_approx(game.TARGET_GROW, 1.10) and is_equal_approx(game.BOSS_TARGET_MUL, 1.065))
+	_check("target_L1", int(game.target) == 6000, "target=%d" % int(game.target))
+	_check("target_grow", is_equal_approx(game.TARGET_GROW, 1.15) and is_equal_approx(game.BOSS_TARGET_MUL, 1.065))
 	# 魔王限制顯示
 	_goto(9)
 	var mod_ids: Array = []
@@ -178,20 +179,25 @@ func _test_seeding() -> void:
 func _test_effects() -> void:
 	_goto(1)
 	_clean_board()
-	# 電擊柵欄：聲勢 -30、接力 -2，只一次；下限 0
+	# 電擊柵欄：聲勢 -drain_pts、接力 -drain_combo，每撞一次都扣；下限 0
 	var land_rows: Vector2i = DB.region_rows_of("land")
 	var fy := land_rows.x + 4
 	var fi := _hz("fence", 4, fy, 0)
 	var fp: Dictionary = board.parts[fi]
 	var fd: Dictionary = DB.def("fence")
+	var fpts := float(fd["drain_pts"])
+	var fcmb := int(fd["drain_combo"])
+	_check("fence_desc", String(fd["desc"]).contains("聲勢 -%d（" % int(fpts)) and String(fd["desc"]).contains("接力 -%d，" % fcmb)
+		and String(fd["desc"]).contains("撞 %d 下" % int(fd["hp"])), String(fd["desc"]))
 	var b := _ball(board.raw_center_of(fp) + Vector2(0, -30))
 	b.set_meta("raw", 100.0)
 	game.score.combo = 5
 	bm._hazard_hit(b, fp, fd, fi)
-	_check("fence_drain", is_equal_approx(float(b.get_meta("raw")), 70.0) and game.score.combo == 3,
+	_check("fence_drain", is_equal_approx(float(b.get_meta("raw")), 100.0 - fpts) and game.score.combo == 5 - fcmb,
 		"raw=%.0f combo=%d" % [float(b.get_meta("raw")), game.score.combo])
 	bm._hazard_hit(b, fp, fd, fi)
-	_check("fence_once", is_equal_approx(float(b.get_meta("raw")), 70.0) and game.score.combo == 3)
+	_check("fence_twice", is_equal_approx(float(b.get_meta("raw")), 100.0 - fpts * 2.0) and game.score.combo == maxi(0, 5 - fcmb * 2),
+		"raw=%.0f combo=%d" % [float(b.get_meta("raw")), game.score.combo])
 	_check("fence_chip", int(fp.get("hp", -1)) == 1, "hp=%d" % int(fp.get("hp", -1)))
 	_kill(b)
 	var b2 := _ball(Vector2(300, 400))
@@ -236,7 +242,7 @@ func _test_effects() -> void:
 	_check("camera_body_no_double", is_equal_approx(game.score.ball_mult, 0.5))
 	_kill(b6)
 	game.score.ball_mult = 1.0
-	# 黏鼠板：速度 ×0.5、接力歸零，只一次
+	# 黏鼠板：速度 ×0.5、接力減半（無條件捨去），同一隻小豬只一次
 	var gi := _hz("glue", 2, 24)
 	var gp: Dictionary = board.parts[gi]
 	var b7 := _ball(board.raw_center_of(gp))
@@ -249,11 +255,20 @@ func _test_effects() -> void:
 	_check("glue_effect", is_equal_approx(gv, 150.0) and is_equal_approx(b7.linear_velocity.y, 150.0) and game.score.combo == 4,
 		"v=%.1f combo=%d" % [b7.linear_velocity.y, game.score.combo])
 	_kill(b7)
-	game.score.combo = 9
-	var b7b := _ball(board.raw_center_of(gp))
-	bm._apply_fields(b7b, board.fields())
-	_check("glue_combo_zero", game.score.combo == 0)
-	_kill(b7b)
+	for pair in [[20, 10], [9, 4], [1, 0], [0, 0]]:
+		game.score.combo = int(pair[0])
+		var b7b := _ball(board.raw_center_of(gp))
+		# 停在板子上很多幀，也只減一次
+		for k in 30:
+			bm._apply_fields(b7b, board.fields())
+		_check("glue_combo_%d" % int(pair[0]), game.score.combo == int(pair[1]), "combo=%d" % game.score.combo)
+		# 離開再回來：同一塊板對同一隻小豬不再觸發
+		b7b.position += Vector2(0, -300)
+		bm._apply_fields(b7b, board.fields())
+		b7b.position += Vector2(0, 300)
+		bm._apply_fields(b7b, board.fields())
+		_check("glue_reenter_%d" % int(pair[0]), game.score.combo == int(pair[1]), "combo=%d" % game.score.combo)
+		_kill(b7b)
 	# 逆風扇：往上吹 0.6 秒（重力反向），時間到恢復；只一次
 	var ni := _hz("fan", 16, 22)
 	var np: Dictionary = board.parts[ni]
@@ -279,20 +294,84 @@ func _test_effects() -> void:
 	_kill(b9)
 
 
+# 真的碰撞：離開再碰才算下一次、貼著（含抖動）只電一次、分裂的小豬也會被電、手套每次都擋聲勢
+# 每幀清掉 last_hit：冷卻看真實時間，headless 跑得快會把第二次撞擊吃掉，也會蓋住「貼著」的問題
+func _test_fence_contact() -> void:
+	_goto(1)
+	_clean_board()
+	var fi := _hz("fence", 12, 18, 0)
+	var fp: Dictionary = board.parts[fi]
+	var fd: Dictionary = DB.def("fence")
+	var pts := float(fd["drain_pts"])
+	var cmb := int(fd["drain_combo"])
+	fp["hp"] = 999
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var at: Vector2 = board.raw_center_of(fp) + Vector2(0.0, -45.0)
+	var b: RigidBody2D = bm.spawn(at, Vector2.ZERO, BDB.tint("basic"), 0, {}, "basic")
+	b.gravity_scale = 0.0
+	b.set_meta("raw", 1000.0)
+	game.score.combo = 20
+	# 往下壓 60 幀：每次被彈開就立刻壓回去，算同一次
+	for f in 60:
+		b.set_meta("last_hit", {})
+		b.linear_velocity = Vector2(0.0, 300.0)
+		await get_tree().physics_frame
+	var r1 := float(b.get_meta("raw"))
+	_check("fence_pressed_once", is_equal_approx(r1, 1000.0 - pts) and game.score.combo == 20 - cmb, "raw=%.0f combo=%d 剩耐久=%d" % [r1, game.score.combo, int(fp["hp"])])
+	# 真的離開再碰回來：再電一次
+	await _fence_touch(b)
+	_check("fence_back_again", is_equal_approx(float(b.get_meta("raw")), r1 - pts) and game.score.combo == 20 - cmb * 2,
+		"raw=%.0f combo=%d" % [float(b.get_meta("raw")), game.score.combo])
+	# 分裂出來的小豬繼承了「碰過」，照樣會被電
+	bm._split(b)
+	var kid: RigidBody2D = bm.balls[bm.balls.size() - 1]
+	var inherit: bool = kid != b and (kid.get_meta("used") as Dictionary).has(fi)
+	_kill(b)
+	kid.gravity_scale = 0.0
+	kid.set_meta("raw", 200.0)
+	await _fence_touch(kid)
+	_check("fence_split_zapped", inherit and is_equal_approx(float(kid.get_meta("raw")), 200.0 - pts), "raw=%.0f" % float(kid.get_meta("raw")))
+	# 絕緣手套：每次都不扣聲勢，接力照扣
+	bm.no_drain_pts = true
+	kid.set_meta("raw", 200.0)
+	game.score.combo = 20
+	await _fence_touch(kid)
+	await _fence_touch(kid)
+	_check("fence_gloves_every", is_equal_approx(float(kid.get_meta("raw")), 200.0) and game.score.combo == 20 - cmb * 2,
+		"raw=%.0f combo=%d" % [float(kid.get_meta("raw")), game.score.combo])
+	bm.no_drain_pts = false
+	_kill(kid)
+
+
+# 先往上離開柵欄 15 幀，再往下碰一次
+func _fence_touch(b: RigidBody2D) -> void:
+	b.linear_velocity = Vector2(0.0, -300.0)
+	for f in 15:
+		await get_tree().physics_frame
+	b.set_meta("last_hit", {})
+	b.linear_velocity = Vector2(0.0, 300.0)
+	for f in 40:
+		await get_tree().physics_frame
+		if b.linear_velocity.y < 0.0:
+			break
+	await get_tree().physics_frame
+
+
 # ---------------------------------------------------------------- 拆除
 func _test_break() -> void:
 	_goto(1)
 	_clean_board()
 	var coins0: int = game.coin_total
-	# 一般小豬撞電擊柵欄 3 下拆掉：+40 聲勢（這隻小豬 raw）＋8 代幣
+	# 一般小豬撞電擊柵欄 3 下拆掉：每下（含撞壞的那下）先觸電，再 +40 聲勢（這隻小豬 raw）＋8 代幣
 	var land_rows: Vector2i = DB.region_rows_of("land")
 	var fy := land_rows.x + 4
 	var fi := _hz("fence", 4, fy, 0)
 	var b := _ball(Vector2(200, 400))
-	b.set_meta("raw", 50.0)
+	b.set_meta("raw", 200.0)
 	for k in 3:
 		bm._hazard_hit(b, board.parts[fi], DB.def("fence"), fi)
-	_check("fence_break", not board.alive(board.parts[fi]) and is_equal_approx(float(b.get_meta("raw")), 20.0 + 40.0)
+	_check("fence_break", not board.alive(board.parts[fi]) and is_equal_approx(float(b.get_meta("raw")), 200.0 - 3.0 * float(DB.def("fence")["drain_pts"]) + 40.0)
 		and game.coin_total == coins0 + 8, "raw=%.0f coins=%d" % [float(b.get_meta("raw")), game.coin_total - coins0])
 	_check("fence_break_free", board.can_place("hedgehog", 4, fy, 2, 2), "格子還給動物")
 	_kill(b)
@@ -326,7 +405,7 @@ func _test_break() -> void:
 	coins0 = game.coin_total
 	var bw := _ball(Vector2(200, 400))
 	bw.set_meta("raw", 0.0)
-	var wp := {"cx": 10, "cy": 18, "cw": 2, "ch": 2}
+	var wp := {"id": "woodpecker", "rot": 0, "cx": 10, "cy": 18, "cw": 2, "ch": 2}
 	bm._peck(bw, wp, DB.def("woodpecker"))
 	_check("peck_hazard", not board.alive(board.parts[fi3]) and is_equal_approx(float(bw.get_meta("raw")), 40.0)
 		and game.coin_total == coins0 + 8)
@@ -345,11 +424,11 @@ func _test_seal() -> void:
 	var x := G.FX0 + (float(slot) + 0.5) * w
 	_check("seal_mul_zero", board.slot_mul_at(x) == 0.0 and board.slot_sealed(x))
 	_check("seal_other_slot", board.slot_mul_at(x + w) == 1.0 and not board.slot_sealed(x + w))
-	game.score.shot_total = 0.0
+	game.score.hype_pool = 0.0
 	var b := _ball(Vector2(x, G.LAND_Y))
 	b.set_meta("raw", 200.0)
 	bm._settle(b, bm.SETTLE_LANDED)
-	_check("seal_zero", game.score.shot_total == 0.0 and bool(b.get_meta("settled")), "total=%.0f" % game.score.shot_total)
+	_check("seal_zero", game.score.hype_pool == 0.0 and bool(b.get_meta("settled")), "total=%.0f" % game.score.hype_pool)
 	await_free(b)
 	# 終點站動物（蛤蜊 2 格寬）蓋住封條那格 → 恢復，走蛤蜊自己的效果
 	var fp: Vector2i = board.foot("clam", 0)
@@ -359,7 +438,7 @@ func _test_seal() -> void:
 	var b2 := _ball(Vector2(x, G.LAND_Y))
 	b2.set_meta("raw", 200.0)
 	bm._settle(b2, bm.SETTLE_LANDED)
-	_check("seal_restored", game.score.shot_total > 200.0, "total=%.0f" % game.score.shot_total)
+	_check("seal_restored", game.score.hype_pool > 200.0, "total=%.0f" % game.score.hype_pool)
 	await_free(b2)
 
 
@@ -433,7 +512,7 @@ func _test_stuck() -> void:
 		var id := String(case[0])
 		var hi := _hz(id, int(case[1]), int(case[2]), int(case[3]))
 		var c: Vector2 = board.raw_center_of(board.parts[hi])
-		game.score.shot_total = 0.0
+		game.score.hype_pool = 0.0
 		var pb: RigidBody2D = bm.spawn(c + Vector2(0, -120), Vector2(0, 60), BDB.tint("basic"), 0, {}, "basic")
 		var max_nudge := 0
 		var frames := 0
@@ -445,26 +524,24 @@ func _test_stuck() -> void:
 				max_nudge = maxi(max_nudge, int(pb.get_meta("nudge")))
 				if (pb.get_meta("used") as Dictionary).has(hi) or (pb.get_meta("field_used") as Dictionary).has(hi):
 					touched = true
-		_check("physics_%s" % id, touched and game.score.shot_total > 0.0 and frames < 120 * 12,
-			"touched=%s frames=%d total=%.0f nudge=%d" % [str(touched), frames, game.score.shot_total, max_nudge])
+		_check("physics_%s" % id, touched and game.score.hype_pool > 0.0 and frames < 120 * 12,
+			"touched=%s frames=%d total=%.0f nudge=%d" % [str(touched), frames, game.score.hype_pool, max_nudge])
 	game.state = "build"
 
 
-# v4.61：成長率 1.10；宵禁（3 隻小豬）的關卡突破線再 ×0.9；v4.65：一般關卡 ×(1+ACT_STEP×已過魔王數)
+# 成長率 1.15；每過一個魔王基礎 ×1.2；宵禁（3 隻小豬）的關卡突破線再 ×0.7
 func _test_targets() -> void:
 	var ts: Array = []
 	var ok := true
 	for lv in range(1, 10):
 		_goto(lv)
-		var exp: float = game.TARGET_BASE * pow(game.TARGET_GROW, float(lv - 1))
+		var exp: float = game.TARGET_BASE * pow(game.TARGET_GROW, float(lv - 1)) * pow(1.2, float((lv - 1) / 3))   # 每章基礎 ×1.2
 		if game.boss:
 			exp *= game.BOSS_TARGET_MUL
-		else:
-			exp *= 1.0 + game.ACT_STEP * float((lv - 1) / game.BOSS_EVERY)   # v4.65：魔王後一般關卡多一階
 		if game.balls_max < game.BALLS_PER_LEVEL:
 			exp *= game.CURFEW_TARGET_MUL
 		ok = ok and is_equal_approx(game.target, roundf(exp))
 		ts.append("L%d=%d%s" % [lv, int(game.target), "(3)" if game.balls_max < game.BALLS_PER_LEVEL else ""])
 	_check("targets", ok, str(ts))
 	_goto(6)
-	_check("curfew_l6", game.balls_max == 3 and game.target < roundf(game.TARGET_BASE * pow(game.TARGET_GROW, 5.0) * game.BOSS_TARGET_MUL))
+	_check("curfew_l6", game.balls_max == 3 and game.target < roundf(game.TARGET_BASE * pow(game.TARGET_GROW, 5.0) * game.act_mul(6) * game.BOSS_TARGET_MUL))

@@ -60,9 +60,7 @@ func _ready() -> void:
 	game.level = 2
 	game.coin_total = 260
 	game._open_shop()
-	game.relic_sell_pick = 1
-	game.shop_note = "再點一次賣出「拆下來的遮陽棚」+22 代幣"
-	game.shop_note_t = 3.0
+	game._relic_sell_click(1)
 	await _frames(4)
 	await _save("v4_65_shop")
 	game.relic_sell_pick = -1

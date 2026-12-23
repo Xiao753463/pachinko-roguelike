@@ -31,9 +31,9 @@ const HAZ_MULT_FLOOR := 0.5
 const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
-const MAX_NUDGE := 4
+const MAX_NUDGE := 2
 const HIT_COOLDOWN_MS := 110
-# 落地分：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
+# 落地聲勢：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
 const LAND_BASE := 70.0
 const LAND_PER_HIT := 0.06
 # 結算原因：只有落進底部終點站格子（SETTLE_LANDED）才計分（v4.50）
@@ -44,11 +44,16 @@ const SETTLE_STUCK := "停止"    # 推滿 MAX_NUDGE 次還卡住：0 分沒收
 const STUCK_CUE := 2.2
 const SPLIT_DECAY := 0.45   # 分身每多一層只算 45%（v4.2 定下的平衡值）
 # 所有球種共用同一個質量與物理材質（v4.41 起速度與彈性一致，球種資料改不到）
-const BALL_MASS := 0.8
+const BALL_MASS := 0.70
 # v4.57：動物推出小豬的力道（彈射、衝撞、躍起、接住再丟）全域放大，彈得更大力
-const IMPULSE_SCALE := 1.25
+const IMPULSE_SCALE := 1.25 * G.BALL_SPEED
 # 接住再丟（catch）：每顆球最多被接 CATCH_MAX 次；被接住時球凍結、壽命暫停、卡球救援忽略
 const CATCH_MAX := 6
+# v4.85 固定推力（數值在 board.PUSH_BASE／PUSH_HIGH）
+const PUSH_TILT_DEG := 15.0   # 站在平的頂面上時，推的方向往外側偏幾度（不然會原地上下彈）
+const PUSH_FLAT := 0.96       # 法線朝上超過這個程度（約 16 度內）算平的頂面
+const PUSH_HOLD := 0.10       # 動物效果剛改過小豬速度時，這隻動物幾秒內不推（別蓋掉俯衝、衝撞）
+const TOUCH_GAP := 6          # 離開不到這麼多物理步（0.05 秒）又碰到同一個東西，算同一次撞擊（貼著的抖動）
 const CATCH_SNAP := 0.08   # 從碰撞點移到動物手上／嘴裡的時間
 # 成長（grow）：本關每被撞一次 +grow_step，最多累積到原本點數的 GROW_MAX_MUL 倍
 const GROW_MAX_MUL := 3.0
@@ -69,6 +74,7 @@ var slow_resist := 0.0         # v4.67 止滑襪：吸震墊、黏鼠板的減�
 var chip_add := 0              # v4.67 鐵剪：撞鐵樁、設施多削 N 點耐久
 var charge_mul := 0.0          # v4.67 象腳印章：衝撞甩出速度 ×(1+N)
 var charge_combo := 0          # v4.67 象腳印章：衝撞時接力 +N
+var haz_break_pts := 0.0       # 動土典禮鐵鎚：拆掉園方設施時聲勢再 +N
 
 
 func setup(host_node: Node2D, board_node, score_mgr) -> void:
@@ -88,8 +94,9 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	var br: float = float(bdef.get("r", G.BALL_R))
 	var ball := RigidBody2D.new()
 	ball.position = pos
-	# 質量：全球種預設 BALL_MASS；球種可用 mass 覆寫（v4.69 圓仔改輕）
-	ball.mass = float(bdef.get("mass", BALL_MASS))
+	ball.mass = BALL_MASS
+	# v4.79：只用自己的 0.02，不再疊加引擎預設的 0.1（不然彈性開滿也只彈回 87%）
+	ball.linear_damp_mode = RigidBody2D.DAMP_MODE_REPLACE
 	ball.linear_damp = 0.02
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
@@ -98,12 +105,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.collision_mask = 2
 	ball.contact_monitor = true
 	ball.max_contacts_reported = 6
-	# 物理材質：全球種共用預設材質；球種可用 bounce／friction 覆寫（v4.69 圓仔改彈）
-	if bdef.has("bounce"):
-		var pmat := PhysicsMaterial.new()
-		pmat.bounce = clampf(float(bdef["bounce"]), 0.0, 1.0)
-		pmat.friction = float(bdef.get("friction", 0.10))
-		ball.physics_material_override = pmat
+	# 物理材質：全球種都用預設材質（不覆寫），彈性一致
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = br
@@ -130,6 +132,11 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("idle", 0.0)
 	ball.set_meta("nudge", 0)
 	ball.set_meta("last_hit", {})
+	# 固定推力用（見 _note_touch）：最近一次撞到的東西、還欠一次推力的零件、那次撞擊的物理幀
+	ball.set_meta("touch_last", [])
+	ball.set_meta("push_due", [])
+	ball.set_meta("touch_frame", -1)
+	ball.set_meta("touch_exit", [])
 	ball.set_meta("trail", [])
 	ball.set_meta("path", [])
 	ball.set_meta("settled", false)
@@ -141,6 +148,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	# 固定發射：首球不給隨機自旋，確保每次發射軌跡一致（可重現）
 	ball.angular_velocity = 0.0 if splits == 0 else randf_range(-3.5, 3.5)
 	ball.body_entered.connect(_on_body.bind(ball))
+	ball.body_exited.connect(_on_body_left.bind(ball))
 	add_child(ball)
 	balls.append(ball)
 	return ball
@@ -186,10 +194,11 @@ func _advance_guide(b, delta: float) -> void:
 		b.freeze = false
 		b.linear_velocity = b.get_meta("gvel")
 		if b.has_meta("gbonus"):
+			_push_hold(b, int((b.get_meta("gbonus") as Dictionary)["pi"]), Vector2.INF)
 			_guide_bonus(b)
 
 
-# 長頸鹿滑到底：拿 guide_pts 的分（跟碰撞分同一個公式：聚光燈、連擊倍率、球種加成）
+# 長頸鹿滑到底：拿 guide_pts 的分（跟撞擊聲勢同一個公式：聚光燈、球種加成）
 func _guide_bonus(b: RigidBody2D) -> void:
 	var gb: Dictionary = b.get_meta("gbonus")
 	b.remove_meta("gbonus")
@@ -197,7 +206,7 @@ func _guide_bonus(b: RigidBody2D) -> void:
 	var boost := 1.0
 	if pi >= 0 and pi < board.parts.size():
 		boost = float(board.parts[pi].get("boost", 1.0))
-	var gain := roundf(float(gb["pts"]) * boost * score.combo_mul() * SC.HIT_SCALE) * BDB.gain_mul(String(b.get_meta("btype")))
+	var gain := roundf(float(gb["pts"]) * boost * SC.HIT_SCALE) * BDB.gain_mul(String(b.get_meta("btype")))
 	if gain <= 0.0:
 		return
 	b.set_meta("raw", float(b.get_meta("raw")) + gain)
@@ -228,6 +237,9 @@ func _physics_process(delta: float) -> void:
 			continue
 		_apply_fields(b, fields)
 		_apply_auras(b)
+		if b.get_contact_count() > 0:
+			# 延後到這一步的動物效果（接住、傳送、導引）都做完、物理計算之前再推
+			call_deferred("_push_late", b)
 		_fan_step(b, delta)
 		_apply_marks(b)
 		_type_step(b, delta)
@@ -253,13 +265,13 @@ func _physics_process(delta: float) -> void:
 			b.set_meta("trk", [])
 			b.set_meta("hitlog", [])
 			var side := -1.0 if randf() < 0.5 else 1.0
-			_nudge(b, t, Vector2(side * randf_range(220.0, 320.0), -260.0), true)
+			_nudge(b, t, Vector2(side * randf_range(220.0, 320.0), -260.0) * G.BALL_SPEED, true)
 		elif b.linear_velocity.length() < IDLE_SPEED:
 			var idle := float(b.get_meta("idle")) + delta
 			b.set_meta("idle", idle)
 			if idle > IDLE_LIMIT:
 				b.set_meta("idle", 0.0)
-				_nudge(b, t, Vector2(randf_range(-210, 210), -230.0), false)
+				_nudge(b, t, Vector2(randf_range(-210, 210), -230.0) * G.BALL_SPEED, false)
 		else:
 			b.set_meta("idle", 0.0)
 		i -= 1
@@ -376,13 +388,13 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 		if fcombo > 0:
 			score.add_combo(fcombo)
 		if eff == "accel":
-			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0)
+			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0) * G.BALL_SPEED
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
 		elif eff == "slide":
 			# 滑行（企鵝）：方向轉成企鵝面向（旋轉 0° 朝右），速率不變（太慢的球給一點底速，免得停在冰上）
 			var sdir := Vector2.RIGHT.rotated(deg_to_rad(float(int(f.get("rot", 0)))))
-			b.linear_velocity = sdir * maxf(b.linear_velocity.length(), float(d.get("slide_min", 180.0)))
+			b.linear_velocity = sdir * maxf(b.linear_velocity.length(), float(d.get("slide_min", 180.0)) * G.BALL_SPEED)
 		elif eff == "boost":
 			score.ball_mult = minf(score.mult_cap, score.ball_mult * float(d.get("mult_step", 1.10)))
 			if host.has_method("on_ball_mult"):
@@ -423,8 +435,8 @@ func _fan_step(b: RigidBody2D, delta: float) -> void:
 
 
 # =====================================================================
-# 園方設施（v4.59）：依資料 eff 分派，不看 id。呼叫端保證同一個設施對同一隻小豬只進來一次。
-#   drain 扣聲勢＋接力｜damp 減速｜watch 倍率打折｜glue 減速＋接力歸零｜fan 往上吹
+# 園方設施（v4.59）：依資料 eff 分派，不看 id。呼叫端保證同一個設施對同一隻小豬只進來一次（every_hit 的每撞一次進來一次）。
+#   drain 扣聲勢＋接力｜damp 減速｜watch 倍率打折｜glue 減速＋接力打折｜fan 往上吹
 # =====================================================================
 func _hazard_effect(b: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 	var eff := String(d["eff"])
@@ -447,13 +459,16 @@ func _hazard_effect(b: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 			info = {"mult": score.ball_mult}
 		"glue":
 			b.linear_velocity *= lerpf(float(d.get("glue_mul", 0.5)), 1.0, slow_resist)
-			info = {"combo": int(score.combo), "resist": slow_resist > 0.0}
-			score.combo = 0
+			# 接力 × glue_combo_mul（無條件捨去）；combo＝扣掉的量，before／after＝打折前後
+			var cb := int(score.combo)
+			var ca := int(floorf(float(cb) * float(d.get("glue_combo_mul", 0.5))))
+			score.combo = ca
+			info = {"combo": cb - ca, "before": cb, "after": ca, "resist": slow_resist > 0.0}
 			_stuck_grace(b)
 		"fan":
 			b.set_meta("fan_left", float(d.get("fan_t", 0.6)))
 			b.gravity_scale = G.BALL_GRAVITY * (1.0 - float(d.get("fan_lift", 1.0)))
-			b.linear_velocity.y = minf(b.linear_velocity.y, 0.0) - float(d.get("fan_push", 0.0))
+			b.linear_velocity.y = minf(b.linear_velocity.y, 0.0) - float(d.get("fan_push", 0.0)) * G.BALL_SPEED
 			_stuck_grace(b)
 		_:
 			return
@@ -466,13 +481,15 @@ func _stuck_grace(b: RigidBody2D) -> void:
 	b.set_meta("idle", 0.0)
 
 
-# 撞到實體設施：先套效果（每隻小豬一次），有耐久的再削耐久（跟鐵樁同一套削法：一般 1、刀珠 2、帶刺多 1）
-func _hazard_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
+# 撞到實體設施：先套效果（每隻小豬一次；資料有 every_hit 的每撞一次都套，fresh＝false 是貼著的抖動，不算），有耐久的再削耐久（跟鐵樁同一套削法：一般 1、刀珠 2、帶刺多 1）
+func _hazard_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int, fresh: bool = true) -> void:
 	p["hit_t"] = Time.get_ticks_msec()
 	var used: Dictionary = ball.get_meta("used")
-	if not used.has(idx):
+	var first := not used.has(idx)
+	if first:
 		used[idx] = true
 		ball.set_meta("used", used)
+	if (fresh if bool(d.get("every_hit", false)) else first):
 		_hazard_effect(ball, p, d)
 	if p.has("hp"):
 		var chip := int(_bp(ball, "peg_chip", 1))
@@ -494,7 +511,8 @@ func _hazard_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> v
 # 設施被削耐久：拆掉時這隻小豬拿 break_pts 聲勢（走 raw，落進終點站才算），代幣由 host 加
 func _hazard_damaged(ball: RigidBody2D, ctr: Vector2, d: Dictionary, hp: int) -> void:
 	if hp <= 0:
-		var bonus := float(d.get("break_pts", 0.0))
+		# 動土典禮鐵鎚（抗爭道具 haz_break_pts）：加在同一筆獎勵上
+		var bonus := float(d.get("break_pts", 0.0)) + haz_break_pts
 		ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
 		if host != null and host.has_method("on_hazard_broken"):
 			host.on_hazard_broken(ball, ctr, d, bonus)
@@ -574,7 +592,7 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 	b.set_meta("fuse_on", false)
 	var bvx := float(_bp(b, "burst_vx", 360.0))
 	var bvy: Array = _bp(b, "burst_vy", [-900.0, -560.0])
-	b.linear_velocity = Vector2(randf_range(-bvx, bvx), randf_range(float(bvy[0]), float(bvy[1])))
+	b.linear_velocity = Vector2(randf_range(-bvx, bvx), randf_range(float(bvy[0]), float(bvy[1]))) * G.BALL_SPEED
 	score.add_combo(int(_bp(b, "burst_combo", 2)))
 	if host.has_method("on_fuse_burst"):
 		host.on_fuse_burst(b.position)
@@ -587,6 +605,7 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 func _on_body(other: Node, ball: RigidBody2D) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
+	var fresh := _note_touch(ball, other)
 	if not other.has_meta("pi"):
 		return
 	var idx := int(other.get_meta("pi"))
@@ -609,7 +628,7 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 	var d: Dictionary = DB.def(String(p["id"]))
 	# 園方設施（v4.59）：不是夥伴，不算接力、不給碰撞分，只套減益與耐久
 	if bool(d.get("hazard", false)):
-		_hazard_hit(ball, p, d, idx)
+		_hazard_hit(ball, p, d, idx, fresh)
 		return
 
 	if int(ball.get_meta("hits")) >= HITS_CAP:
@@ -652,7 +671,7 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 			if randf() < float(_bp(ball, "split_p", 0.45)) and int(ball.get_meta("splits")) < 2:
 				call_deferred("_split_late", ball)
 		"beat":
-			# 節拍珠：每次有效碰撞額外加連擊（碰撞分已用撞擊前的連擊算完）
+			# 節拍珠：每次有效碰撞額外加接力
 			score.add_combo(int(_bp(ball, "hit_combo", 1)))
 		"mult":
 			score.ball_mult = minf(score.mult_cap, score.ball_mult * float(_bp(ball, "hit_mult", 1.06)))
@@ -670,12 +689,142 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 	used[idx] = true
 	ball.set_meta("used", used)
 	if String(d["eff"]) == "echo":
+		var ve := ball.linear_velocity
 		_echo(ball, p, d, idx)
+		_push_hold(ball, idx, ve)
 		return
+	var v0 := ball.linear_velocity
 	_part_effect(ball, p, d, idx)
+	_push_hold(ball, idx, v0)
 	# 記下這顆球「上一隻觸發效果的動物」，給鸚鵡模仿（石頭不算）
 	if not bool(p.get("seed", false)):
 		ball.set_meta("last_eff", idx)
+
+
+# =====================================================================
+# 固定推力（v4.85）：貼著會碰撞的零件時，沿法線離開的速度補到該級最低值（board.push_speed）。
+# 每次撞擊最多推一次；連續撞同一個東西（中間沒撞到別的，牆也算別的），第 2 次起不推。
+# 只改速度，不記撞擊、不加分、不觸發效果。
+# =====================================================================
+# 記下撞到的東西，決定這次撞擊給不給推力。回傳 false＝不是新的一次撞擊，只是貼著的抖動（見 TOUCH_GAP）。
+# body_entered 一次接觸只來一次，貼著不放不會重複算。
+# 零件認的是盤面資料本身（is_same），不是索引或位置：搬動後還是同一隻，拆掉後索引重用算別的東西；牆認碰撞體。
+# 同一物理步撞到好幾個算同一次撞擊，誰先誰後不影響結果。
+func _note_touch(ball: RigidBody2D, other: Node) -> bool:
+	var what: Variant = _touch_key(other)
+	var frame := Engine.get_physics_frames()
+	if int(ball.get_meta("touch_frame")) != frame:
+		ball.set_meta("touch_frame", frame)
+		ball.set_meta("touch_prev", ball.get_meta("touch_last"))
+		ball.set_meta("touch_last", [])
+	(ball.get_meta("touch_last") as Array).append(what)
+	var again := _has_same(ball.get_meta("touch_prev"), what)
+	if again:
+		for e in ball.get_meta("touch_exit"):
+			if is_same(e[0], what) and frame - int(e[1]) <= TOUCH_GAP:
+				return false
+	var due: Array = ball.get_meta("push_due")
+	_erase_same(due, what)
+	if not again:
+		due.append(what)
+	return true
+
+
+# 撞到的東西：零件＝盤面資料，牆＝碰撞體編號
+func _touch_key(other: Node) -> Variant:
+	var idx := int(other.get_meta("pi", -1))
+	if idx >= 0 and is_instance_valid(board) and idx < board.parts.size():
+		return board.parts[idx]
+	return other.get_instance_id()
+
+
+func _on_body_left(other: Node, ball: RigidBody2D) -> void:
+	if not is_instance_valid(ball) or not is_instance_valid(other):
+		return
+	var frame := Engine.get_physics_frames()
+	var out: Array = (ball.get_meta("touch_exit") as Array).filter(func(e): return frame - int(e[1]) <= TOUCH_GAP)
+	out.append([_touch_key(other), frame])
+	ball.set_meta("touch_exit", out)
+
+
+func _has_same(list: Array, what: Variant) -> bool:
+	for q in list:
+		if is_same(q, what):
+			return true
+	return false
+
+
+func _erase_same(list: Array, what: Variant) -> void:
+	for i in range(list.size() - 1, -1, -1):
+		if is_same(list[i], what):
+			list.remove_at(i)
+
+
+# 動物效果改過小豬速度（跟 before 不同）就暫時不讓這隻動物推；before 給 Vector2.INF＝一定暫停（丟出、滑到底放手）
+func _push_hold(ball: RigidBody2D, idx: int, before: Vector2) -> void:
+	if not ball.linear_velocity.is_equal_approx(before):
+		ball.set_meta("push_hold", Vector2(float(ball.get_meta("life")) + PUSH_HOLD, float(idx)))
+
+
+func _push_late(b: RigidBody2D) -> void:
+	if not is_instance_valid(b) or b.freeze or bool(b.get_meta("settled")):
+		return
+	var st := PhysicsServer2D.body_get_direct_state(b.get_rid())
+	if st == null:
+		return
+	var hold: Vector2 = b.get_meta("push_hold", Vector2(-1.0, -1.0))
+	var t := float(b.get_meta("life"))
+	var reach := float(b.get_meta("br")) + 6.0
+	var v := b.linear_velocity
+	var cap := v.length()
+	var pushed := 0
+	var due: Array = b.get_meta("push_due")
+	var done: Array = []   # 這一步推過的零件（同一隻可能有好幾個接觸點，都算完才劃掉）
+	for i in st.get_contact_count():
+		var other = st.get_contact_collider_object(i)
+		if other == null or not other.has_meta("pi"):
+			continue   # 牆、軌道不推
+		var idx := int(other.get_meta("pi"))
+		if idx < 0 or idx >= board.parts.size() or not board.alive(board.parts[idx]):
+			continue
+		if not _has_same(due, board.parts[idx]):
+			continue   # 這次撞擊已經推過，或連續撞同一個東西
+		if int(hold.y) == idx and t < hold.x:
+			continue
+		var push: float = board.push_speed(float(DB.def(String(board.parts[idx]["id"]))["bounce"]))
+		if push <= 0.0:
+			continue
+		# 小豬是圓的：法線＝接觸點指向圓心，不管對方是轉動的、多邊形還是凹角
+		var rel := b.position - st.get_contact_collider_position(i)
+		if rel.length() < 1.0 or rel.length() > reach:
+			continue   # 這一步已經被傳送或搬走，接觸點過期了
+		var n := rel.normalized()
+		# 會轉的零件：離開速度相對於撞到的那一點（只算往外掃的，往內收的不扣）
+		var want := push + maxf(0.0, st.get_contact_collider_velocity_at_position(i).dot(n))
+		var vn := v.dot(n)
+		if vn >= want or vn < -push:
+			continue   # 已經夠快；或正高速撞進來，交給物理反彈
+		var add := n * (want - vn)
+		if n.y < -PUSH_FLAT:
+			# 平的頂面：往離零件中心比較遠的那一側偏，讓小豬離開，不在原地上下彈
+			var side := signf(b.position.x - board.raw_center_of(board.parts[idx]).x)
+			if side == 0.0:
+				side = 1.0
+			var drift := want * tan(deg_to_rad(PUSH_TILT_DEG))
+			if v.x * side < drift:
+				add.x += drift * side - v.x
+		v += add
+		pushed += 1
+		done.append(board.parts[idx])
+		cap = maxf(cap, want)
+	if pushed == 0:
+		return
+	for q in done:
+		_erase_same(due, q)
+	# 同時碰到兩處（凹面、兩隻動物之間）：方向取合力，快慢不疊加
+	if pushed > 1:
+		v = v.limit_length(cap)
+	b.linear_velocity = v
 
 
 # 模仿（鸚鵡）：重播這顆球上一隻觸發效果的動物——補一次牠的點數（×p），再用鸚鵡的位置與旋轉角重播牠的效果。
@@ -691,7 +840,7 @@ func _echo(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
 	if ECHO_SKIP.has(String(sd["eff"])):
 		return
 	var k := float(d.get("p", 1.0))
-	var bonus := roundf(SC.part_pts(sp, sd) * k * float(p["boost"]) * score.combo_mul() * SC.HIT_SCALE) \
+	var bonus := roundf(SC.part_pts(sp, sd) * k * float(p["boost"]) * SC.HIT_SCALE) \
 		* BDB.gain_mul(String(ball.get_meta("btype")))
 	ball.set_meta("raw", float(ball.get_meta("raw")) + bonus)
 	if not ECHO_PTS_ONLY.has(String(sd["eff"])):
@@ -722,17 +871,17 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		dir = dir.normalized()
 		if eff == "swing":
 			var tan := Vector2(-dir.y, dir.x)
-			ball.linear_velocity += tan * 260.0 + dir * 120.0
+			ball.linear_velocity += (tan * 260.0 + dir * 120.0) * G.BALL_SPEED
 		elif eff == "wheel":
 			var tan2 := Vector2(-dir.y, dir.x)
 			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
-			ball.linear_velocity += tan2 * 220.0 * sgn + dir * 90.0
+			ball.linear_velocity += (tan2 * 220.0 * sgn + dir * 90.0) * G.BALL_SPEED
 		else:
 			ball.linear_velocity += dir * float(d.get("kick", 400.0)) * IMPULSE_SCALE
 	elif eff == "leap":
 		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
 		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
-		ball.linear_velocity = Vector2(side * 160.0 + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
+		ball.linear_velocity = Vector2(side * 160.0 * G.BALL_SPEED + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
 		if host.has_method("on_leap"):
 			host.on_leap(ball, board.center_of(p))
 	elif eff == "portal":
@@ -740,7 +889,7 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 	elif eff == "rotor":
 		var tangent := Vector2(-ball.linear_velocity.y, ball.linear_velocity.x).normalized()
 		var spin := 1.0 if int(p.get("spin", 1.0)) >= 0 else -1.0
-		ball.linear_velocity += tangent * 210.0 * spin
+		ball.linear_velocity += tangent * 210.0 * spin * G.BALL_SPEED
 	elif eff == "thorn":
 		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus
 		ball.set_meta("thorns", maxi(int(ball.get_meta("thorns")), int(d.get("thorn_n", 3))))
@@ -947,8 +1096,8 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	var keep: Vector2 = Vector2.ZERO
 	if float(d.get("keep_mul", 0.0)) > 0.0:
 		keep = ball.linear_velocity * float(d.get("keep_mul", 0.0))
-		if keep.length() > 420.0:
-			keep = keep.normalized() * 420.0
+		if keep.length() > 420.0 * G.BALL_SPEED:
+			keep = keep.normalized() * 420.0 * G.BALL_SPEED
 	ball.freeze = true
 	ball.linear_velocity = Vector2.ZERO
 	ball.angular_velocity = 0.0
@@ -978,6 +1127,7 @@ func _advance_hold(b: RigidBody2D, delta: float) -> void:
 	b.position = h["to"]
 	b.freeze = false
 	b.linear_velocity = h["vel"]
+	_push_hold(b, int(h["pi"]), Vector2.INF)
 	b.set_meta("idle", 0.0)
 	var cmb := int(h["combo"])
 	if cmb > 0:
@@ -1036,8 +1186,8 @@ func charge_dir(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> Ve
 # 導引（guide）：長頸鹿。小豬貼著長條身體的那一側，沿長軸滑到底，滑到底再拿 guide_pts 的分。
 # 方向：撞上時沿長軸的速度分量；分量太小就往下滑（橫擺時沿原本的水平方向）。
 # =====================================================================
-const GUIDE_MIN := 420.0
-const GUIDE_MAX := 900.0
+const GUIDE_MIN := 420.0 * G.BALL_SPEED
+const GUIDE_MAX := 900.0 * G.BALL_SPEED
 
 
 func _guide_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
@@ -1149,15 +1299,16 @@ func _aim_nearest(p: Dictionary, d: Dictionary) -> Vector2:
 	return (aim - ctr).normalized()
 
 
-# 零件中心沿 dir 到本體邊緣的距離：圓形用半徑，其他形狀用佔格框
+# 零件中心沿 dir 到本體邊緣的距離：圓形用半徑，其他形狀用佔格框（中心不一定在框的正中間）
 func part_extent(p: Dictionary, dir: Vector2) -> float:
 	var d: Dictionary = DB.def(String(p["id"]))
 	var fw := int(p["cw"])
 	var fh := int(p["ch"])
 	if String(d["shape"]) in ["circle", "badge"]:
 		return PG.radius_of(d, fw, fh)
-	var hx := float(fw) * G.CELL * 0.5
-	var hy := float(fh) * G.CELL * 0.5
+	var pv := PG.pivot(d, int(p["rot"]))
+	var hx := (float(fw) - pv.x if dir.x >= 0.0 else pv.x) * G.CELL
+	var hy := (float(fh) - pv.y if dir.y >= 0.0 else pv.y) * G.CELL
 	var tx := hx / absf(dir.x) if absf(dir.x) > 0.001 else INF
 	var ty := hy / absf(dir.y) if absf(dir.y) > 0.001 else INF
 	return minf(tx, ty)
@@ -1173,17 +1324,17 @@ func _lucky_roll(ball: RigidBody2D) -> void:
 		var pts := float(_bp(ball, "luck_pts", 60.0))
 		ball.set_meta("raw", float(ball.get_meta("raw")) + pts)
 		if host.has_method("on_lucky"):
-			host.on_lucky(ball, "+%d 分" % int(pts), Color("#b9ff9e"))
+			host.on_lucky(ball, "+%d 聲勢" % int(pts), Color("#b9ff9e"))
 	elif roll < float(w[0]) + float(w[1]):
 		var c := int(_bp(ball, "luck_combo", 3))
 		score.add_combo(c)
 		if host.has_method("on_lucky"):
-			host.on_lucky(ball, "+%d 連擊" % c, Color("#ffd166"))
+			host.on_lucky(ball, "接力 +%d" % c, Color("#ffd166"))
 	else:
 		var m := float(_bp(ball, "luck_mult", 1.05))
 		score.ball_mult = minf(score.mult_cap, score.ball_mult * m)
 		if host.has_method("on_lucky"):
-			host.on_lucky(ball, "倍率 ×%.2f" % m, Color("#8ee6c8"))
+			host.on_lucky(ball, "聲勢 ×%.2f" % m, Color("#8ee6c8"))
 
 
 # 傳送門：傳到另一顆傳送門；沒有配對就隨機換一個盤面位置
@@ -1205,7 +1356,7 @@ func _portal_late(src: RigidBody2D, from_idx: int) -> void:
 	else:
 		target = board.center_of(dest)
 	src.set_meta("portal_lock", Time.get_ticks_msec())
-	var spd: float = maxf(src.linear_velocity.length(), 700.0)
+	var spd: float = maxf(src.linear_velocity.length(), 700.0 * G.BALL_SPEED)
 	var ang := randf_range(deg_to_rad(60.0), deg_to_rad(120.0))
 	src.position = target - Vector2(0.0, 46.0)
 	src.linear_velocity = Vector2(cos(ang), sin(ang)) * spd
@@ -1225,7 +1376,7 @@ func _split_late(src: RigidBody2D) -> void:
 func _split(src: RigidBody2D) -> void:
 	var used2: Dictionary = (src.get_meta("used") as Dictionary).duplicate()
 	var child := spawn(src.position + Vector2(randf_range(-12, 12), -2),
-		src.linear_velocity * 0.72 + Vector2(randf_range(-160, 160), randf_range(-40, 90)),
+		src.linear_velocity * 0.72 + Vector2(randf_range(-160, 160), randf_range(-40, 90)) * G.BALL_SPEED,
 		Color("#8ee6c8"), int(src.get_meta("splits")) + 1, used2, String(src.get_meta("btype")))
 	if child == null:
 		return
@@ -1236,7 +1387,7 @@ func _split(src: RigidBody2D) -> void:
 # 複製洞：進洞後從盤面頂端再掉一顆分身球（和進洞的球同一球種）
 func _copy_from_pocket(pos: Vector2, splits: int, used: Dictionary, btype: String = BDB.BASIC) -> void:
 	var child := spawn(Vector2(pos.x, G.FY0 + 40.0),
-		Vector2(randf_range(-220.0, 220.0), 600.0), Color("#8ee6c8"), splits, used, btype)
+		Vector2(randf_range(-220.0, 220.0), 600.0) * G.BALL_SPEED, Color("#8ee6c8"), splits, used, btype)
 	if child == null:
 		return
 	if host.has_method("on_ball_split"):
@@ -1274,7 +1425,7 @@ func web_pull(target: Vector2) -> bool:
 	dir = dir.normalized()
 	b.set_meta("web_used", true)
 	var spd: float = maxf(b.linear_velocity.length() * float(_bp(b, "web_keep", 0.9)),
-		float(_bp(b, "web_speed", 820.0)))
+		float(_bp(b, "web_speed", 820.0)) * G.BALL_SPEED)
 	b.linear_velocity = dir * spd
 	b.set_meta("path", (b.get_meta("path") as Array))
 	if host.has_method("on_web_shot"):
@@ -1285,7 +1436,7 @@ func web_pull(target: Vector2) -> bool:
 # =====================================================================
 # 結算
 # =====================================================================
-# 落地分的唯一公式：落地結算與飛行中的即時分數（extra=0、pmul=1）都用這個
+# 落地聲勢的唯一公式（不含接力）：落地結算與飛行中的即時值（extra=0、pmul=1）都用這個
 func ball_value(ball: RigidBody2D, extra: float = 0.0, pmul: float = 1.0) -> float:
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))
@@ -1298,6 +1449,26 @@ func ball_value(ball: RigidBody2D, extra: float = 0.0, pmul: float = 1.0) -> flo
 	return total
 
 
+# 目前聲勢：已進站的池＋場上每隻小豬現在落在 ×1 格子會拿到的聲勢
+func live_hype() -> float:
+	var v: float = score.hype_pool
+	for b in balls:
+		if is_instance_valid(b) and not bool(b.get_meta("settled")):
+			v += ball_value(b)
+	return v
+
+
+# HUD 的單一資料來源：接力 × 聲勢 ＝ 加總（跟結算同一套 relay／ball_value／shot_score；不含魔王關管理費）
+#   combo 原始接力｜relay 有效接力（最少 1）
+#   banked 已進站聲勢｜hype 目前聲勢（含場上小豬）｜total 加總
+func shot_state() -> Dictionary:
+	var hype := live_hype()
+	return {
+		"combo": int(score.combo), "relay": score.relay(), "banked": float(score.hype_pool), "hype": hype,
+		"total": score.shot_score(hype),
+	}
+
+
 func _settle(ball: RigidBody2D, reason: String) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
@@ -1308,7 +1479,7 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		var save := float(host.relic_miss_save(ball))
 		if save > 0.0:
 			var stotal: float = ball_value(ball, 0.0, save)
-			score.shot_total += stotal
+			score.hype_pool += stotal
 			balls.erase(ball)
 			if host.has_method("on_ball_path"):
 				host.on_ball_path(ball.get_meta("path"))
@@ -1360,7 +1531,7 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 	if host != null and host.get("debug") == true:
 		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %
 			[x, hits, raw, total, String(pocket.get("id", "none"))])
-	score.shot_total += total
+	score.hype_pool += total
 	balls.erase(ball)
 	if host.has_method("on_ball_path"):
 		host.on_ball_path(ball.get_meta("path"))
