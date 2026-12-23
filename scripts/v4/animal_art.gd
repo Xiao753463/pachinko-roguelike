@@ -42,14 +42,28 @@ static func _tex(kind: String) -> Texture2D:
 	return _tex_cache[kind]
 
 
-# 在「目前這個 draw 變換」的原點畫大象貼圖，w＝畫面上要幾像素寬（會等比縮放）
-static func elephant(ci: CanvasItem, w: float, firing: bool, alpha: float = 1.0) -> void:
-	var t: Texture2D = _tex("elephant_fire" if firing else "elephant_idle")
+# 在「目前這個 draw 變換」的原點畫貼圖型動物，w＝畫面上要幾像素寬（會等比縮放）
+# state：大象 idle／fire；麻雀 idle（收翅）／open（張翅）／hit（被打到）
+static func sprite(ci: CanvasItem, kind: String, state: String, w: float,
+		alpha: float = 1.0, squash: Vector2 = Vector2.ONE) -> void:
+	var t: Texture2D = _tex("%s_%s" % [kind, state])
+	if t == null:
+		t = _tex("%s_idle" % kind)
 	if t == null:
 		return
 	var s := w / SPRITE_BOX
-	ci.draw_texture_rect(t, Rect2(-SPRITE_BOX * 0.5 * s, -SPRITE_BOX * 0.5 * s,
-		SPRITE_BOX * s, SPRITE_BOX * s), false, Color(1, 1, 1, alpha))
+	var hx := SPRITE_BOX * 0.5 * s * squash.x
+	var hy := SPRITE_BOX * 0.5 * s * squash.y
+	ci.draw_texture_rect(t, Rect2(-hx, -hy, hx * 2.0, hy * 2.0), false, Color(1, 1, 1, alpha))
+
+
+# 每種貼圖動物「畫多大」：以一個格子寬（G.CELL）為基準
+# 大象 3×2 用 1.12（跟佔格差不多）；麻雀是 1×1 但機台半徑 19，畫 2.0 才不會比旁邊的刺蝟小一號
+const SPRITE_W := {"elephant": 1.12, "sparrow": 2.0}
+
+
+static func sprite_width(kind: String, foot_px: float) -> float:
+	return foot_px * float(SPRITE_W.get(kind, 1.12))
 
 
 # ---------- 本體後面 ----------

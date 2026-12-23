@@ -65,6 +65,7 @@ const PARTS := {
 		"r": 19.0, "bounce": 0.72, "pts": 4, "combo": 1, "eff": "flock", "p": 1.0, "flock_step": 2.0,
 		"rarity": "common", "cost": 40, "dp": 1,
 		"color": Color("#c99a6b"),
+		"sprite": "sparrow",
 		"look": {"eyes": "dot", "beak": "short", "wings": true},
 		"desc": "吱吱喳喳成群結隊的麻雀（群居）：撞一次 +4 聲勢、接力 +1，盤面上每多一隻麻雀，每隻再 +2 聲勢（最多算 8 隻）。",
 		"lore": "「我們最便宜，所以被釘最多根。」",

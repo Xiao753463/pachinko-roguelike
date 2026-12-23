@@ -4249,16 +4249,38 @@ func _draw_parts(font: Font) -> void:
 				_part_stack_chip(p, font)
 
 
-# 貼圖型動物（v4.76 大象）：影子＋手繪圖，圖跟著零件旋轉；噴射後 0.42 秒內換成「鼻子噴出去」那張
+# 貼圖型動物：影子＋手繪圖，圖跟著零件旋轉
+#   大象：噴射後 0.42 秒內換成「鼻子噴出去」那張
+#   麻雀（v4.86）：平常收翅，定時張翅（open）；被球打到 0.24 秒內換成「被打到」那張，並做擠壓變形
 func _draw_sprite_part(p: Dictionary, d: Dictionary) -> void:
+	var kind := ART.sprite_kind(d)
 	var ctr: Vector2 = board.center_of(p)
 	# 圖的大小跟著「沒旋轉時的佔格」走，斜擺時邊界框會變大，不能拿它當寬度
-	var w := float(board.foot(String(p["id"]), 0).x) * G.CELL * 1.12
-	var firing := Time.get_ticks_msec() - int(p.get("fire_ms", -999999)) < 420
+	var w := ART.sprite_width(kind, float(board.foot(String(p["id"]), 0).x) * G.CELL)
+	var now := Time.get_ticks_msec()
+	var fired := float(now - int(p.get("fire_ms", -999999)))
+	var hit := clampf(1.0 - float(now - int(p.get("hit_t", -999999))) / 240.0, 0.0, 1.0)
+	var state := "idle"
+	var squash := Vector2.ONE
+	if kind == "sparrow":
+		if hit > 0.01:
+			state = "hit"
+			# 被打到：橫向撐開、縱向壓扁，240 毫秒內回彈
+			squash = Vector2(1.0 + 0.24 * hit, 1.0 - 0.16 * hit)
+		elif _sparrow_open(p, now):
+			state = "open"
+	elif fired < 420.0:
+		state = "fire"
 	draw_circle(ctr + Vector2(w * 0.05, w * 0.06), w * 0.26, Color(0.05, 0.04, 0.08, 0.20))
 	draw_set_transform(ctr, deg_to_rad(float(int(p.get("rot", 0)))), Vector2.ONE)
-	ART.elephant(self, w, firing)
+	ART.sprite(self, kind, state, w, 1.0, squash)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 麻雀張翅節奏：每隻錯開相位，拍翅 0.28 秒、收翅 0.87 秒
+func _sparrow_open(p: Dictionary, now: int) -> bool:
+	var t := float(now) / 1000.0 + float(int(p.get("idx", 0))) * 0.29
+	return fmod(t, 1.15) < 0.28
 
 
 # 有面向的動物（衝撞、朝面向丟）：畫象鼻或面向箭頭，旋轉時一起轉
@@ -5043,7 +5065,7 @@ func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float =
 	var c: Color = d["color"]
 	ci.draw_set_transform(at, rot, Vector2(sz, sz))
 	if ART.sprite_kind(d) != "":
-		ART.elephant(ci, 30.0, false)
+		ART.sprite(ci, ART.sprite_kind(d), "idle", 34.0)
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 	match String(d["shape"]):
@@ -5595,11 +5617,13 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 			ci.draw_rect(cr, c, true)
 			ci.draw_rect(cr, Color(0.09, 0.08, 0.17, 0.35), false, 1.0)
 		ci.draw_rect(r, COMIC.INK, false, 2.0)
-		# 貼圖型動物（大象）：抓在手上時直接畫半透明的自己，看得出象鼻朝哪
-		if ART.sprite_kind(d) != "":
-			ci.draw_set_transform(board.center_at(id, drag_cell.x, drag_cell.y, rot), deg_to_rad(float(rot)), Vector2.ONE)
-			ART.elephant(ci, float(board.foot(id, 0).x) * G.CELL * 1.12, false, 0.55)
-			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 貼圖型動物（大象、麻雀）：抓在手上時直接畫半透明的自己，看得出象鼻／身體朝哪
+	# v4.86：這段原本縮在「有格子遮罩」的分支裡，1×1 的零件（遮罩為空）就畫不出來，改到分支外
+	if ART.sprite_kind(d) != "":
+		ci.draw_set_transform(board.center_at(id, drag_cell.x, drag_cell.y, rot), deg_to_rad(float(rot)), Vector2.ONE)
+		ART.sprite(ci, ART.sprite_kind(d), "idle",
+			ART.sprite_width(ART.sprite_kind(d), float(board.foot(id, 0).x) * G.CELL), 0.55)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var dc: Color = d["color"]
 	var ctr: Vector2 = board.center_at(id, drag_cell.x, drag_cell.y, rot)
 	var short := float(mini(int(d["w"]), int(d["h"]))) * G.CELL   # 不隨外框變動的短邊
