@@ -76,6 +76,7 @@ var chip_add := 0              # v4.67 鐵剪：撞鐵樁、設施多削 N 點�
 var charge_mul := 0.0          # v4.67 象腳印章：衝撞甩出速度 ×(1+N)
 var charge_combo := 0          # v4.67 象腳印章：衝撞時接力 +N
 var haz_break_pts := 0.0       # 動土典禮鐵鎚：拆掉園方設施時聲勢再 +N
+var _scatter_pending := false  # v5.0 麻雀搬家：一次獅吼只排一次，避免每顆球各搬一次
 
 
 func setup(host_node: Node2D, board_node, score_mgr) -> void:
@@ -1096,21 +1097,11 @@ func _sonic_step(ball: RigidBody2D) -> void:
 		return
 	ball.set_meta("boom_t", t)
 	ball.set_meta("boom_done", true)
-	var dir := ball.linear_velocity / maxf(sp, 1.0)
 	if host.has_method("on_sonic"):
 		host.on_sonic(ball, ball.position, sp)
-	var spl := int(ball.get_meta("splits")) + 1
-	if balls.size() < MAX_BALLS and spl <= 2:
-		var nb: RigidBody2D = spawn(
-			ball.position - dir * 22.0,
-			dir * sp * 0.55 + Vector2(0.0, -70.0),
-			BDB.tint(String(ball.get_meta("btype"))),
-			spl, {}, String(ball.get_meta("btype")))
-		if nb != null:
-			nb.set_meta("boom_done", true)
-			nb.set_meta("st", (ball.get_meta("st") as Dictionary).duplicate())
-	else:
-		score.add_combo(2)
+	# v5.0 修正④：音爆不再「分裂出殘影球」——玩家連續兩次反映「憑空多一顆小豬」，
+	# 這裡改成純視覺＋聲勢回饋（每球一次），速度照樣保留，不再新增任何球體。
+	score.add_combo(2)
 
 
 # 把球從洞口吐回場上（蛤蜊珍珠／電鰻跳電逃脫／鯨魚噴泉）
@@ -1347,7 +1338,21 @@ func _sparrow_rescue(ball: RigidBody2D) -> bool:
 	ball.set_meta("pad", 1)
 	if host.has_method("on_sparrow_rescue"):
 		host.on_sparrow_rescue(ball)
+	# v5.0：獅吼當下麻雀「真的嚇跑」——搬到同區隨機空格，等球結算再飛回來接
+	if not _scatter_pending:
+		_scatter_pending = true
+		call_deferred("_sparrow_scatter_late")
 	return true
+
+
+# 麻雀搬家（延後一幀做，因為這裡常在碰撞回呼裡，不能直接增刪物理body）
+func _sparrow_scatter_late() -> void:
+	_scatter_pending = false
+	var moved: Array = board.scatter_sparrows()
+	if moved.is_empty():
+		return
+	if host.has_method("on_sparrow_scatter"):
+		host.on_sparrow_scatter(moved)
 
 
 # 落到終點站時如果有麻雀彈墊：消耗一次、把球彈回上方，不結算

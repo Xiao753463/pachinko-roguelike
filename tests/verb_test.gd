@@ -287,14 +287,16 @@ func _test_v5() -> void:
 	var want_mul := 1.25 * 1.25
 	_check("v5_peacock_cap", is_equal_approx(game.score.relay_mul, want_mul), "mul=%.4f" % game.score.relay_mul)
 	_kill(b6)
-	# 音爆：速度 ≥950 裂變殘影球
+	# 音爆：破 1400 只給視覺＋連擊，不再生球（v5.0 修正④）
 	_reset()
 	var b7 := _ball()
-	b7.set_meta("hits", 1)   # 音爆要求「真的撞過一次」，不能靠發射拋物線自己裂變
+	b7.set_meta("hits", 1)   # 音爆要求「真的撞過一次」，不能靠發射拋物線自己觸發
 	b7.linear_velocity = Vector2(0, -2500)
 	var n0: int = bm.balls.size()
+	var c0: int = game.score.combo
 	bm._sonic_step(b7)
-	_check("v5_sonic", bm.balls.size() == n0 + 1 and bool(b7.get_meta("boom_done", false)), "n=%d" % bm.balls.size())
+	_check("v5_sonic", bm.balls.size() == n0 and bool(b7.get_meta("boom_done", false)) and game.score.combo > c0,
+		"n=%d combo=%d→%d" % [bm.balls.size(), c0, game.score.combo])
 	for q in bm.balls.duplicate():
 		_kill(q)
 	# v5.0 修正：發射後的一般飛行再快也不該音爆 —— 改由「吃衝量才檢查」保證，
@@ -347,6 +349,28 @@ func _test_sky() -> void:
 	_check("sky_peacock_ecology", is_equal_approx(sp, 1.05) and is_equal_approx(game.score.relay_mul, 1.25 * sp),
 		"sp=%.3f mul=%.4f" % [sp, game.score.relay_mul])
 	_kill(b2)
+	# 麻雀受驚逃竄：獅吼後場上麻雀搬到天空區別的位置，並排進飛行動畫佇列
+	_reset()
+	var sp_before: Array = []
+	for k in 3:
+		var si: int = board.place("sparrow", 3 + k * 7, sky.x + 3, 0)
+		sp_before.append(Vector2i(int(board.parts[si]["cx"]), int(board.parts[si]["cy"])))
+	var li2: int = board.place("lion", 12, land.x + 6, 0)
+	var bsp := _ball()
+	_hit(bsp, li2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var sp_after: Array = []
+	for q in board.parts:
+		if String(q["id"]) == "sparrow":
+			sp_after.append(Vector2i(int(q["cx"]), int(q["cy"])))
+	var moved_n := 0
+	for k in 3:
+		if k < sp_after.size() and sp_before[k] != sp_after[k]:
+			moved_n += 1
+	_check("sky_sparrow_scatter", moved_n == 3 and int(bsp.get_meta("pad")) == 1,
+		"moved=%d pad=%d" % [moved_n, int(bsp.get_meta("pad"))])
+	_kill(bsp)
 	# 鸚鵡雙吼：模仿獅子後 0.4 秒再吼一次
 	_reset()
 	var li: int = board.place("lion", 6, land.x + 4, 0)

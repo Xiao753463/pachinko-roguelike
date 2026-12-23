@@ -433,6 +433,32 @@ func move_to(idx: int, cx: int, cy: int, rot: int, bans: Array = []) -> bool:
 	return true
 
 
+# v5.0 麻雀「受驚逃竄」：獅吼時把場上每隻麻雀搬去天空區的隨機空格（1×1），
+# 回傳 [{idx, from, to}]，畫面上再補飛行動畫。搬不動（找不到空位）的就留在原地。
+func scatter_sparrows() -> Array:
+	var moved: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(Time.get_ticks_usec())
+	var rows: Vector2i = DB.region_rows_of("sky")
+	for idx in parts.size():
+		var p: Dictionary = parts[idx]
+		if not alive(p) or String(p["id"]) != "sparrow":
+			continue
+		var from: Vector2 = center_of(p)
+		var ok := false
+		for k in 60:
+			var cx := rng.randi_range(0, G.COLS - 1)
+			var cy := rng.randi_range(rows.x, rows.y)
+			if cx == int(p["cx"]) and cy == int(p["cy"]):
+				continue
+			if move_to(idx, cx, cy, 0):
+				ok = true
+				break
+		if ok:
+			moved.append({"idx": idx, "from": from, "to": center_of(parts[idx])})
+	return moved
+
+
 func place_unoccupy(idx: int) -> void:
 	# 拖曳移動時先放開原本的格子，才不會被自己卡住
 	if idx < 0 or idx >= parts.size():
