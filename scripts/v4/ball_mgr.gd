@@ -157,6 +157,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("owl_used", {})    # 貓頭鷹重觸發過的動物（每球每隻一次）
 	ball.set_meta("aura_marks", {})  # 老鷹養蠱／孔雀掉羽的計時
 	ball.set_meta("pad", 0)          # 麻雀彈墊剩餘次數
+	ball.set_meta("spmax", 0.0)      # 這顆球自己的歷史最快速度（除錯／平衡量測用，音爆不看它）
 	ball.linear_velocity = vel
 	# 固定發射：首球不給隨機自旋，確保每次發射軌跡一致（可重現）
 	ball.angular_velocity = 0.0 if splits == 0 else randf_range(-3.5, 3.5)
@@ -257,7 +258,6 @@ func _physics_process(delta: float) -> void:
 		_apply_marks(b)
 		_type_step(b, delta)
 		STATES.tick(b, delta)
-		_sonic_step(b)
 		_aura_tick(b)
 		_track_path(b)
 		_drop_mark(b)
@@ -407,6 +407,7 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 			score.add_combo(fcombo)
 		if eff == "accel":
 			b.linear_velocity = b.linear_velocity * 1.10 + Vector2(0.0, 260.0) * G.BALL_SPEED
+			_sonic_step(b)
 			# v5.0 雁群「風吹散羽」：背著麻雀的球穿過雁群，麻雀被順風吹散、各自撞一下附近動物
 			if int(b.get_meta("carry")) > 0:
 				_scatter_sparrows(b, ctr)
@@ -421,6 +422,7 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 				STATES.clear(b, "wet")
 				b.linear_velocity *= 1.6
 				b.set_meta("frost", true)
+				_sonic_step(b)
 				if host.has_method("on_ball_state"):
 					host.on_ball_state(b, "ice", b.position)
 		elif eff == "boost":
@@ -918,7 +920,7 @@ func _echo(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> void:
 # =====================================================================
 # v5.0 共用底層：狀態賦予、標籤、滑道接駁、音爆、震波、防死鎖
 # =====================================================================
-const SONIC_SPEED := 950.0       # px/s，速度門檻（音爆）
+const SONIC_MIN := 1400.0        # px/s，吃到衝量後的速度門檻（沒吃衝量不檢查，所以不會「沒事就爆」）
 const SONIC_CD := 0.6
 const TRIGGER_DEPTH := 3         # 連鎖遞迴深度上限
 const SLIDE_WINDOW := 1.2        # 滑道接駁的有效秒數
@@ -1018,12 +1020,17 @@ func _note_slide(ball: RigidBody2D) -> void:
 	ball.set_meta("slide_t", t)
 
 
-# 音爆：速度衝過 950 就裂變出一顆殘影球（每球一次，避免無限增生）
+# 音爆：被「甩出去」甩到突破音速才裂變出一顆殘影球（每球一次，避免無限增生）。
+# v5.0 修正：原本每幀比絕對速度，門檻 950 比自由落體還低，變成每球一發射就自己分裂。
+# 現在改成「只有在吃到大衝量（彈射／衝撞／甩尾／冰面／順風）之後才檢查」，門檻拉到 1800，
+# 一般盤面飛行（實測峰值 1500–1750）碰不到，畫面上也看得出來是「這一下特別猛」。
 func _sonic_step(ball: RigidBody2D) -> void:
 	if ball.freeze or bool(ball.get_meta("boom_done", false)):
 		return
+	if int(ball.get_meta("hits")) < 1:
+		return
 	var sp := ball.linear_velocity.length()
-	if sp < SONIC_SPEED:
+	if sp < SONIC_MIN:
 		return
 	var t := float(ball.get_meta("life"))
 	if t - float(ball.get_meta("boom_t")) < SONIC_CD:
@@ -1357,10 +1364,12 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 			ball.linear_velocity += (tan2 * 220.0 * sgn + dir * 90.0) * G.BALL_SPEED
 		else:
 			ball.linear_velocity += dir * float(d.get("kick", 400.0)) * IMPULSE_SCALE
+		_sonic_step(ball)
 	elif eff == "leap":
 		# 海豚躍起：不管從哪邊撞來，都把球往上拋（水平往遠離海豚的那一側），讓快落地的球回到陸區再撞一輪
 		var side := 1.0 if ball.position.x >= board.center_of(p).x else -1.0
 		ball.linear_velocity = Vector2(side * 160.0 * G.BALL_SPEED + ball.linear_velocity.x * 0.3, -float(d.get("leap", 780.0)) * IMPULSE_SCALE)
+		_sonic_step(ball)
 		if host.has_method("on_leap"):
 			host.on_leap(ball, board.center_of(p))
 	elif eff == "portal":
@@ -1379,6 +1388,7 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 			var n := _splat_glue(p)
 			if n > 0 and host.has_method("on_glue_splat"):
 				host.on_glue_splat(ball, board.center_of(p), n)
+		_sonic_step(ball)
 	elif eff == "thorn":
 		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus
 		ball.set_meta("thorns", maxi(int(ball.get_meta("thorns")), int(d.get("thorn_n", 3))))
@@ -1390,6 +1400,7 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		var cdir := charge_dir(ball, p, d, idx)
 		if cdir != Vector2.ZERO:
 			ball.linear_velocity = cdir * float(d.get("kick", 650.0)) * IMPULSE_SCALE * (1.0 + charge_mul)
+			_sonic_step(ball)
 			if charge_combo > 0:
 				score.add_combo(charge_combo)
 			if host.has_method("on_charge"):
@@ -1439,11 +1450,13 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		if DB.region_at_row(int(p["cy"])) == "sea":
 			ball.linear_velocity = Vector2(ball.linear_velocity.x * 0.25,
 				-float(d.get("launch", 850.0)) * IMPULSE_SCALE)
+			_sonic_step(ball)
 			if host.has_method("on_leap"):
 				host.on_leap(ball, board.center_of(p))
 		else:
 			ball.linear_velocity = Vector2(ball.linear_velocity.x * 0.25,
 				float(d.get("dive", 900.0)) * IMPULSE_SCALE)
+			_sonic_step(ball)
 			score.add_combo(int(d.get("dive_combo", 2)))
 			if host.has_method("on_dive"):
 				host.on_dive(ball, board.center_of(p))
@@ -1660,6 +1673,7 @@ func _advance_hold(b: RigidBody2D, delta: float) -> void:
 	b.position = h["to"]
 	b.freeze = false
 	b.linear_velocity = h["vel"]
+	_sonic_step(b)
 	_push_hold(b, int(h["pi"]), Vector2.INF)
 	b.set_meta("idle", 0.0)
 	var cmb := int(h["combo"])

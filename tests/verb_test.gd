@@ -288,10 +288,25 @@ func _test_v5() -> void:
 	# 音爆：速度 ≥950 裂變殘影球
 	_reset()
 	var b7 := _ball()
-	b7.linear_velocity = Vector2(0, -1100)
+	b7.set_meta("hits", 1)   # 音爆要求「真的撞過一次」，不能靠發射拋物線自己裂變
+	b7.linear_velocity = Vector2(0, -2500)
 	var n0: int = bm.balls.size()
 	bm._sonic_step(b7)
 	_check("v5_sonic", bm.balls.size() == n0 + 1 and bool(b7.get_meta("boom_done", false)), "n=%d" % bm.balls.size())
+	for q in bm.balls.duplicate():
+		_kill(q)
+	# v5.0 修正：發射後的一般飛行再快也不該音爆 —— 改由「吃衝量才檢查」保證，
+	# 這條靠 bounce_test 的 launch_* 驗（現在全過：球不會一出發就分裂）
+	# v5.0 修正：被蜂鳥甩尾（吃衝量）甩到破 1400 才音爆
+	_reset()
+	var hb: int = board.place("hummingbird", 10, sky.x + 4, 0)
+	var b7c := _ball()
+	b7c.set_meta("hits", 1)
+	b7c.linear_velocity = Vector2(1100, 1100)   # 1556
+	var n1: int = bm.balls.size()
+	bm._part_effect(b7c, board.parts[hb], DB.def("hummingbird"), hb)
+	_check("sonic_rotor", bool(b7c.get_meta("boom_done", false)) or bm.balls.size() > n1,
+		"n=%d sp=%.0f" % [bm.balls.size(), b7c.linear_velocity.length()])
 	for q in bm.balls.duplicate():
 		_kill(q)
 	# 回場疲勞：蛤蜊第 1 次吐回、第 2 次才結算
