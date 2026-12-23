@@ -85,6 +85,7 @@ func _extra_tests() -> void:
 	_test_peck()
 	await _test_guide()
 	await _test_v5()
+	await _test_sky()
 
 
 #   roar   獅子：連擊 +1（自己）＋吼叫 2 × 場上球數
@@ -303,6 +304,95 @@ func _test_v5() -> void:
 	_kill(b8)
 
 
+# =====================================================================
+# v5.0 第二批：天空區 9 隻跨物種交互（麻雀／鸚鵡／啄木鳥／蜂鳥／孔雀／蝙蝠／老鷹／貓頭鷹／雁群）
+# =====================================================================
+func _test_sky() -> void:
+	# 貓頭鷹：光環罩住的動物效果多結算一次（孔雀開屏連開兩次，×接力 兩層）
+	_reset()
+	board.place("owl", 10, sky.x + 3, 0)
+	var pk: int = board.place("peacock", 10, sky.x + 3, 0)
+	var b := _ball()
+	_hit(b, pk)
+	var sp0: float = bm.peacock_species_bonus()
+	var want0: float = 1.25 * sp0 * 1.25 * sp0
+	_check("sky_owl_repeat", is_equal_approx(game.score.relay_mul, want0),
+		"mul=%.4f want=%.4f" % [game.score.relay_mul, want0])
+	_kill(b)
+	# 孔雀生態加成：場上 2 種鳥 → ×接力 再多 5%
+	_reset()
+	var pi: int = board.place("peacock", 10, sky.x + 3, 0)
+	board.place("sparrow", 14, sky.x + 3, 0)
+	var b2 := _ball()
+	_hit(b2, pi)
+	var sp: float = bm.peacock_species_bonus()
+	_check("sky_peacock_ecology", is_equal_approx(sp, 1.05) and is_equal_approx(game.score.relay_mul, 1.25 * sp),
+		"sp=%.3f mul=%.4f" % [sp, game.score.relay_mul])
+	_kill(b2)
+	# 鸚鵡雙吼：模仿獅子後 0.4 秒再吼一次
+	_reset()
+	var li: int = board.place("lion", 6, land.x + 4, 0)
+	var pa: int = board.place("parrot", 10, sky.x + 3, 0)
+	var b3 := _ball()
+	game.score.begin_shot()
+	_hit(b3, li)
+	_hit(b3, pa)
+	var c2: int = game.score.combo
+	await get_tree().create_timer(0.55).timeout
+	var c3: int = game.score.combo
+	_check("sky_echo_roar", c3 > c2 and c2 > 3, "c2=%d c3=%d" % [c2, c3])
+	_kill(b3)
+	# 啄木鳥空啄補刀：附近沒鐵樁，啄最近動物強制再觸發（孔雀 → ×接力）
+	_reset()
+	var wi: int = board.place("woodpecker", 6, sky.x + 2, 0)
+	board.place("peacock", 8, sky.x + 4, 0)
+	var b4 := _ball()
+	_hit(b4, wi)
+	_check("sky_peck_animal", game.score.relay_mul > 1.0, "mul=%.3f" % game.score.relay_mul)
+	_kill(b4)
+	# 雁群吹散麻雀：背著 2 隻麻雀穿過雁群 → 麻雀散掉
+	_reset()
+	board.place("hedgehog", 11, sky.x + 6, 0)
+	board.place("hedgehog", 9, sky.x + 6, 0)
+	var gi: int = board.place("geese", 10, sky.x + 6, 0)
+	var b5 := _ball("basic", board.raw_center_of(board.parts[gi]))
+	b5.set_meta("carry", 2)
+	bm._apply_fields(b5, board.fields())
+	_check("sky_scatter", int(b5.get_meta("carry")) == 0, "carry=%d" % int(b5.get_meta("carry")))
+	_kill(b5)
+	# 麻雀彈墊：受過驚嚇的球落地時被頂回上方，不結算
+	_reset()
+	var b6 := _ball("basic", Vector2(360.0, G.LAND_Y - 6.0))
+	b6.set_meta("pad", 1)
+	b6.set_meta("settled", false)
+	bm._settle(b6, bm.SETTLE_LANDED)
+	_check("sky_pad", not bool(b6.get_meta("settled")) and b6.position.y < G.LAND_Y,
+		"y=%.0f settled=%s" % [b6.position.y, b6.get_meta("settled")])
+	_kill(b6)
+	# 老鷹養蠱：黏液慢球在光環內每 0.25 秒 +5 聲勢
+	_reset()
+	var ei: int = board.place("eagle", 10, sky.x + 6, 0)
+	var b7 := _ball("basic", board.raw_center_of(board.parts[ei]) + Vector2(0, 36))
+	bm.STATES.add(b7, "slime")
+	var r0 := float(b7.get_meta("raw"))
+	bm._aura_tick(b7)
+	_check("sky_eagle_feed", float(b7.get_meta("raw")) - r0 >= 5.0, "gain=%.0f" % (float(b7.get_meta("raw")) - r0))
+	_kill(b7)
+	# 蜂鳥甩膠：黏液球被甩飛 → 黏液濺到旁邊 1 格的動物，下一顆路過的球沾到
+	_reset()
+	var mi: int = board.place("hummingbird", 10, sky.x + 4, 0)
+	var h2: int = board.place("hedgehog", 11, sky.x + 4, 0)
+	var b8 := _ball()
+	bm.STATES.add(b8, "slime")
+	_hit(b8, mi)
+	var glued: bool = board.parts[h2].has("glue_t")
+	var b9 := _ball()
+	_hit(b9, h2)
+	_check("sky_glue", glued and bm.STATES.has(b9, "slime"), "glued=%s slime=%s" % [glued, bm.STATES.has(b9, "slime")])
+	_kill(b8)
+	_kill(b9)
+
+
 func _test_flock() -> void:
 	_reset()
 	var ids: Array = []
@@ -385,15 +475,17 @@ func _test_echo() -> void:
 	_check("echo_armadillo", is_equal_approx(float(b2.get_meta("raw")) - r1, want),
 		"gain=%.0f want=%.0f" % [float(b2.get_meta("raw")) - r1, want])
 	_kill(b2)
-	# 孔雀 → 鸚鵡：倍率再乘一次
+	# 孔雀 → 鸚鵡：孔雀的重播一次、鸚鵡模仿再乘一次，模仿 ×接力 還多 1.2
 	_reset()
 	pi = board.place("parrot", 4, sky.x + 2, 0)
 	var ki: int = board.place("peacock", 12, sky.x + 2, 0)
 	var b3 := _ball()
 	_hit(b3, ki)
 	_hit(b3, pi)
-	var ms := float(DB.def("peacock")["mult_step"])
-	_check("echo_mult", is_equal_approx(game.score.ball_mult, ms * ms), "mult=%.3f" % game.score.ball_mult)
+	var sp: float = bm.peacock_species_bonus()
+	var want_relay: float = (1.25 * sp) * (1.25 * sp) * 1.2
+	_check("echo_mult", is_equal_approx(game.score.relay_mul, want_relay),
+		"relay=%.4f want=%.4f" % [game.score.relay_mul, want_relay])
 	_kill(b3)
 	# 鸚鵡 → 鸚鵡：不能模仿模仿
 	_reset()

@@ -1622,3 +1622,27 @@ python tests/make_font.py
 - 超重震波：撞鐵樁／硬殼／衝撞型動物時，半徑 1 格內的零件各補一次聲勢。
 - 測試：`verb_test` 新增 9 條 v5.0 檢查（黏液／沙丁魚／帶電破樁／硬殼電容／流星錘／孔雀上限／音爆／回場），`hazard_test`、`catch_test` 的舊斷言改成符合新機制。全部綠燈（`place_rule` 120/120、`move` 558/558、`bounce` 0 fail、`hazard` 121、`catch`、`stuck`、`elephant`、`dispatch`）。
 - 平衡量測（`sim5`，每關 5 球）：L1 群獸 9388／繁殖 9628／王者 8225（目標 6000）；L2 繁殖 3973、王者 6029（目標 6900）→ 拿掉 ×2.2 上限後 L1 明顯變寬鬆，關卡目標要等動物交互全部上線後再一起重調。
+
+## v5.0 第二批：天空區 9 隻的跨物種交互
+（2026-12-23）
+第一批把共用機制鋪好之後，這一輪把**天空區 9 隻鳥**（麻雀、鸚鵡、啄木鳥、蜂鳥、孔雀、蝙蝠、老鷹、貓頭鷹、雁群）之間的交互全部接上。程式集中在 `ball_mgr.gd` 的「v5.0 第二批」區塊，動物本身只讀資料欄位，不寫死 id。
+
+| 動物 | 交互 | 實作 |
+| --- | --- | --- |
+| 麻雀 | 黏液搭便車（每球最多 3 隻，已有）＋**受驚救球**：獅子吼叫時全場麻雀飛到小豬下方排成臨時彈墊，每球擋一次落地（`pad`／`_pad_bounce`） | `_sparrow_rescue`、`_pad_bounce`（在 `_settle` 進站前攔截，把球頂回上方不結算） |
+| 鸚鵡 | **雙吼**：模仿獅子 0.4 秒後再吼一次；模仿到含 ×接力 的動物威力 ×1.2 | `_echo_roar_late`、`_echo` 內的 `add_relay_mul(1.2)` |
+| 啄木鳥 | **空啄補刀**：附近沒有鐵樁時，改啄最近一隻動物、強制再觸發牠的效果 1 次（連擊 +2） | `_peck_animal`（`_peck` 找不到樁時接手） |
+| 蜂鳥 | 甩飛帶電豬 → 3 顆球形閃電（連擊 +3、聲勢 +24）；甩飛黏液豬 → 黏液濺到周圍 1 格，形成導電膠網 | `_splat_glue`、`_glue_touch`（球碰到就沾黏液） |
+| 孔雀 | **生態加成**：場上每多一種鳥類（9 種），這次開屏再多 ×1.05 級距（+0.05／種）；黏液慢球停在旁邊每 0.25 秒掉一根尾羽 +6 聲勢 | `peacock_species_bonus`、`_aura_tick` |
+| 蝙蝠 | **協同瞄準**：場上有貓頭鷹光環時改咬光環內價值最高的動物；自己帶濕透／帶電時優先撲向同狀態夥伴 | `charge_dir` 內 `_focus_best`／`_state_part` |
+| 老鷹 | 魚腥吸附半徑 ×2（第一批）＋**養蠱**：黏液慢球在光環內每 0.25 秒 +5 聲勢、+1 接力 | `_aura_tick` |
+| 貓頭鷹 | **魔法重觸發**：被光環罩住的動物效果額外結算 1 次（每球每隻限一次，不遞迴） | `_owl_repeat`（`_on_body` 尾端）、`_focus_of` |
+| 雁群 | 滑道接駁（第一批）＋**風吹散羽**：背著麻雀的球穿過雁群，麻雀被吹散、各自撞一下附近動物（每隻 +2 連擊、+8 聲勢） | `_scatter_sparrows`（`_apply_fields` 的 accel 分支） |
+
+**其他**
+- 防死鎖仍然成立：貓頭鷹重觸發、啄木鳥空啄、鸚鵡雙吼都吃 `depth`（≤3）與「每球每隻一次」的記帳；孔雀開屏仍限每球 2 次。
+- 新增 13 個漫畫式回饋：`on_owl_repeat`、`on_peacock_ecology`、`on_echo_relay`、`on_echo_second_roar`、`on_eagle_feed`、`on_peacock_feather`、`on_glue`、`on_glue_splat`、`on_volt_orbs`、`on_scatter`、`on_sparrow_rescue`、`on_pad_bounce`、`on_peck_animal`。
+- 順手修掉一個舊噪音：接住型動物（鴨子／大象／河馬…）用 `call_deferred` 傳物件，小豬若在下一幀前被清掉會噴 `Cannot convert argument 1 from Object to Object`；改成 `weakref` + `_catch_late_ref`。
+- 測試：`verb_test` 新增 8 條天空區檢查（`sky_owl_repeat`、`sky_peacock_ecology`、`sky_echo_roar`、`sky_peck_animal`、`sky_scatter`、`sky_pad`、`sky_eagle_feed`、`sky_glue`），`echo_mult` 改成驗 ×接力。全部綠燈：`verb_test` 0 fail、`place_rule` 120/120、`move` 558/558、`hazard` 121、`catch`、`stuck`、`elephant ALL OK`、`dispatch` OK。
+- `bounce_test` 的 `launch_0.50` 以上 6 條本來就會 FAIL（已用 `git stash` 回到 `f872e09` 驗證過，是第一批就有的舊帳，跟第二批無關）：高力道發射的球在天空區彈超過 4 秒還沒落進盤面下半，測試的時間窗不夠；物理本身沒有穿透（`no_tunnel_*` 全過）。
+- 平衡量測（`sim5`，每關 5 球）：L1 群獸 6369／繁殖 8913／王者 7339（目標 6000）；L2 群獸 8743、王者 10118（目標 6900），繁殖流在 L2 沒打完。天空區交互加入後 L1 已經接近目標線，等陸地／海洋 24 隻也接完再一起重調 `TARGET_BASE`。

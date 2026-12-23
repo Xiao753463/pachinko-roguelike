@@ -2524,6 +2524,72 @@ func on_layer_overflow(src: RigidBody2D, lv: int) -> void:
 	_add_float(src.position + Vector2(0, -22), "＋%d 層" % lv, Color("#ffd166"), 16)
 
 
+# =====================================================================
+# v5.0 第二批：天空區 9 隻跨物種交互的視覺回饋
+# =====================================================================
+func on_owl_repeat(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -30), "魔法重播！", Color("#c9a7ff"), 18)
+	_add_fx(at, Vector2.ZERO, 0.4, Color("#c9a7ff"), 34.0, "ring")
+
+
+func on_peacock_ecology(_ball: RigidBody2D, at: Vector2, sp: float) -> void:
+	_add_float(at + Vector2(0, -24), "鳥群加成 ×%.2f" % sp, Color("#59d3ff"), 15)
+
+
+func on_echo_relay(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -34), "模仿 ×接力！", Color("#ff8fb1"), 16)
+
+
+func on_echo_second_roar(at: Vector2) -> void:
+	_add_float(at + Vector2(0, -24), "再吼一次！", Color("#ffb347"), 18)
+	_add_fx(at, Vector2.ZERO, 0.45, Color("#ffb347"), 40.0, "ring")
+	_add_shake(SHAKE_BIG * 0.7)
+
+
+func on_eagle_feed(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -12), "+5", Color("#ffd166"), 12)
+
+
+func on_peacock_feather(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(randf_range(-8.0, 8.0), 6), "尾羽 +6", Color("#59d3ff"), 12)
+
+
+func on_glue(ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(ball.position + Vector2(0, -22), "沾到黏液！", Color("#5ce6a2"), 15)
+	_add_fx(at, Vector2.ZERO, 0.3, Color("#5ce6a2"), 18.0, "ring")
+
+
+func on_glue_splat(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -20), "膠網 ×%d" % n, Color("#5ce6a2"), 16)
+
+
+func on_volt_orbs(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -26), "球形閃電 ×3", Color("#ffe066"), 17)
+	for i in 3:
+		var ang := TAU * float(i) / 3.0
+		_add_fx(at, Vector2(cos(ang), sin(ang)) * 90.0, 0.3, Color("#ffe066"), 9.0, "spark")
+
+
+func on_scatter(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -22), "麻雀散羽 ×%d" % n, Color("#c99a6b"), 16)
+	_add_shake(SHAKE_BIG * 0.5)
+
+
+func on_sparrow_rescue(_ball: RigidBody2D) -> void:
+	_add_float(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 120.0), "麻雀來托！", Color("#c99a6b"), 17)
+
+
+func on_pad_bounce(ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -30), "托住了！", Color("#ffd166"), 20)
+	_add_fx(at, Vector2.ZERO, 0.45, Color("#ffd166"), 38.0, "ring")
+	_add_shake(SHAKE_BIG * 0.8)
+
+
+func on_peck_animal(_ball: RigidBody2D, from: Vector2, to: Vector2) -> void:
+	_add_float(to + Vector2(0, -20), "空啄補刀！", Color("#e8c07a"), 16)
+	_add_fx(from.lerp(to, 0.5), (to - from).normalized() * 60.0, 0.22, Color("#e8c07a"), 6.0, "spark")
+
+
 func on_ball_split(src: RigidBody2D, _child: RigidBody2D) -> void:
 	total_splits += 1
 	_relic_pulse_mod("split_decay")
