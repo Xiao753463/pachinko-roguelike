@@ -1692,3 +1692,17 @@ python tests/make_font.py
 **測試**：`verb_test` 新增 `_test_land()` 13 條（`land_resonance`、`land_steel_upgrade`、`land_mole_dig`、`land_turtle_grow`、`land_demolish`、`land_swat`、`land_monkey_pass`、`land_smart_hit`、`land_kangaroo_dive`、`land_dive_hit`、`land_fear_chain`、`land_water_cannon`、`land_snail_pad`）。全綠：verb 0 fail、place_rule 120/120、move 558/558、bounce 0 fail、hazard 121、catch、stuck、dispatch、elephant ALL OK。
 
 **平衡觀察**：接力流 `sim5` L1 由 14865 升到 26005（單球 20932，目標 6000）。原因是拆樁共振／拆遷／掃蕩都改成「一次動作打一整片」，接力段數變多；`TARGET_BASE` 與接力曲線仍留待陸海 24 隻接完一起重調（已提過的「×接力 超過 3.0 後每層 85%」尚未拍板）。
+
+
+## v5.0 修正：麻雀救球看得見了
+（2026-12-23）
+**問題**：使用者回報「撞到獅子後麻雀沒反應」。查證後機制本身是好的（探針：撞獅子 → `pad=1` → 落進終點站被彈回 `y=1026`、`vy=-1189`，不會結算），但**完全沒有畫面上可見的東西**：
+
+- 吼叫沒有範圍限制，全盤、跨區的麻雀都算；麻雀也不會真的飛到陸地／海洋，牠只是替「每一顆在飛的豬」掛一次 `pad`。
+- 唯一回饋是盤頂一行小字「麻雀來托！」，而且效果要等到小豬**落進最底下終點站**那一瞬間才看得到。
+- 若場上一隻麻雀都沒有（或這顆球的 `pad` 已經用掉、或球是靠傳送／封條／出界結束），就真的什麼都不會發生，看起來像壞掉。
+
+**改法**（`game.gd`）
+- 有球掛著 `pad` 時，終點站上方直接畫 3 隻上下漂浮的麻雀＋「麻雀彈墊 ×N」，用掉才消失。
+- 獅吼觸發救球時浮字改成「麻雀排好彈墊！」並在終點站打一圈光。
+- 場上沒有麻雀時，獅吼多一行「場上沒有麻雀，救不了球」，不要讓玩家猜。

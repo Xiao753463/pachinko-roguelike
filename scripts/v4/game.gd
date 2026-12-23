@@ -2576,7 +2576,8 @@ func on_scatter(_ball: RigidBody2D, at: Vector2, n: int) -> void:
 
 
 func on_sparrow_rescue(_ball: RigidBody2D) -> void:
-	_add_float(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 120.0), "麻雀來托！", Color("#c99a6b"), 17)
+	_add_float(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 120.0), "麻雀排好彈墊！", Color("#c99a6b"), 19)
+	_add_fx(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 16.0), Vector2.ZERO, 0.35, Color("#c99a6b"), 40.0, "ring")
 
 
 func on_pad_bounce(ball: RigidBody2D, at: Vector2) -> void:
@@ -2837,6 +2838,13 @@ func on_roar(ball: RigidBody2D, p: Dictionary, n: int) -> void:
 	_add_float(ctr + Vector2(0, -60), "全體接力 +%d" % n, Color("#ff8fb1"), 14)
 	_add_fx(ctr, Vector2.ZERO, 0.5, C_WARM, 60.0, "ring")
 	_add_shake(SHAKE_BIG * 0.8)
+	# v5.0 麻雀救球要有麻雀才成立：場上一隻都沒有時講明白，免得玩家以為壞了
+	var sp := 0
+	for q in board.parts:
+		if board.alive(q) and String(q["id"]) == "sparrow":
+			sp += 1
+	if sp == 0:
+		_add_float(ctr + Vector2(0, -84), "場上沒有麻雀，救不了球", Color("#9a8f80"), 13)
 
 
 # 啄木鳥順便啄鐵樁
@@ -5090,6 +5098,18 @@ func _draw_landing(font: Font) -> void:
 		ART.pocket(self, d, r, Time.get_ticks_msec() / 1000.0)
 		COMIC.ctext(self, font, r.get_center().x, r.get_center().y - 2.0, tag_text, 16, COMIC.INK, 0.0)
 		COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 17.0, "+%d" % int(d["pts"]), 11, COMIC.CREAM, 2.0)
+	# v5.0 麻雀彈墊：有球掛著 pad 時，終點站上方就排一排麻雀待命（不然玩家看不到「還有一隻手」）
+	var pads := 0
+	for bb in balls.balls:
+		if is_instance_valid(bb) and int(bb.get_meta("pad")) > 0:
+			pads += 1
+	if pads > 0:
+		var cx2 := G.VIEW_W * 0.5
+		var t := Time.get_ticks_msec() / 1000.0
+		for k in 3:
+			var bob := 4.0 * sin(t * 6.0 + float(k) * 1.1)
+			_draw_icon(self, "sparrow", Vector2(cx2 - 40.0 + 40.0 * float(k), G.LAND_Y - 30.0 + bob), 0.62)
+		COMIC.ctext(self, font, cx2, G.LAND_Y - 48.0, "麻雀彈墊 ×%d" % pads, 13, Color("#c99a6b"), 3.0)
 
 
 func _arc_band(ctr: Vector2, r0: float, r1: float, a0: float, seg: int) -> PackedVector2Array:
