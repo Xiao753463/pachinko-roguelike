@@ -1729,6 +1729,9 @@ class BallVisual extends Node2D:
 		var a := _axis
 		if _pulse <= 0.01 and spd > 24.0:
 			a = v / spd
+		# v4.90：圖會隨球滾（節點旋轉），所以把世界座標的變形軸轉進「圖自己的座標系」，
+		# 這樣畫出來的長軸才會真的朝著運動方向，而不是跟著圖一起被轉歪
+		a = a.rotated(-rotation)
 		# 不旋轉圖，只用「沿軸拉長 / 垂直壓扁」投影到 X、Y 兩軸
 		var sx := 1.0 + amp * (a.x * a.x - 0.78 * a.y * a.y)
 		var sy := 1.0 + amp * (a.y * a.y - 0.78 * a.x * a.x)
@@ -1737,8 +1740,5 @@ class BallVisual extends Node2D:
 
 	func _draw() -> void:
 		var off := Vector2(6, 6).rotated(-global_rotation)
-		# 基本珠用貼圖：抵消節點旋轉（人臉跟著滾很怪），只做擠壓；其他程序小豬照舊隨球滾
-		var rot := 0.0
-		if btype == "basic" and PIG.basic_tex() != null:
-			rot = -global_rotation
-		PIG.draw_pig(self, Vector2.ZERO, radius, btype, rot, true, off, _squash)
+		# v4.90：全部球種（含基本珠貼圖）都跟著球體轉，只額外做擠壓變形
+		PIG.draw_pig(self, Vector2.ZERO, radius, btype, 0.0, true, off, _squash)
