@@ -545,9 +545,16 @@ func _spawn_body(idx: int) -> void:
 			sb.add_child(acs)
 	else:
 		var cs2 := CollisionShape2D.new()
-		var sh: Shape2D = PG.collider(d, fw, fh, rot)
-		if sh != null:
-			cs2.shape = sh
+		var lenmul := float(p.get("len_mul", 1.0))
+		if shape == "rect" and not is_equal_approx(lenmul, 1.0):
+			# v5.0 烏龜吃鐵長大：桿子按 len_mul 加長的膠囊輪廓
+			var pc2 := ConvexPolygonShape2D.new()
+			pc2.points = PG.bar_points(d, Vector2.ZERO, rot, lenmul)
+			cs2.shape = pc2
+		else:
+			var sh: Shape2D = PG.collider(d, fw, fh, rot)
+			if sh != null:
+				cs2.shape = sh
 		sb.add_child(cs2)
 	sb.collision_layer = 2
 	sb.collision_mask = 0
@@ -555,6 +562,29 @@ func _spawn_body(idx: int) -> void:
 	add_child(sb)
 	bodies[idx] = sb
 
+
+
+# v5.0 烏龜「吃鐵變長」：把桿狀零件加長（重建碰撞體，視覺用 len_mul 跟著拉長）
+func grow_bar(idx: int, add_cells: int) -> bool:
+	if idx < 0 or idx >= parts.size():
+		return false
+	var p: Dictionary = parts[idx]
+	var pid := String(p["id"])
+	var d: Dictionary = DB.def(pid)
+	if String(d["shape"]) != "bar" and String(d["shape"]) != "rect":
+		return false
+	var base := int(foot(pid, int(p["rot"])).x)
+	if base <= 0:
+		return false
+	if int(p["cw"]) >= base + 2:
+		return false
+	p["cw"] = int(p["cw"]) + add_cells
+	p["len_mul"] = float(int(p["cw"])) / float(base)
+	if bodies.has(idx) and is_instance_valid(bodies[idx]):
+		bodies[idx].queue_free()
+		bodies.erase(idx)
+	_spawn_body(idx)
+	return true
 
 
 func _physics_process(delta: float) -> void:

@@ -2590,6 +2590,100 @@ func on_peck_animal(_ball: RigidBody2D, from: Vector2, to: Vector2) -> void:
 	_add_fx(from.lerp(to, 0.5), (to - from).normalized() * 60.0, 0.22, Color("#e8c07a"), 6.0, "spark")
 
 
+# =====================================================================
+# v5.0 第三批：陸地區回饋
+# =====================================================================
+func on_shell_resonance(at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -26), "硬殼共振 ×%d" % n, Color("#b98a5a"), 16)
+	_add_fx(at, Vector2.ZERO, 0.3, Color("#b98a5a"), 30.0, "ring")
+
+
+func on_steel_upgrade(at: Vector2) -> void:
+	_add_float(at + Vector2(0, -22), "鋼刺升級！", Color("#cfd6e0"), 16)
+
+
+func on_mole_dig(at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -26), "挖洞！%d" % n, Color("#8a6b4a"), 16)
+	_add_fx(at, Vector2.ZERO, 0.45, Color("#5a4632"), 26.0, "ring")
+
+
+func on_mole_fishy(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -20), "魚腥味引路", Color("#6fc7c1"), 15)
+
+
+func on_wet_splash(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -22), "淋濕！", Color("#5cc8ff"), 15)
+
+
+func on_water_cannon(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -30), "水砲連發 ×%d" % n, Color("#3fb6ff"), 18)
+	_add_fx(at, Vector2.ZERO, 0.35, Color("#3fb6ff"), 42.0, "ring")
+
+
+func on_demolish(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -34), "音爆拆遷！×%d" % n, Color("#ff9a4d"), 20)
+	_add_shake(SHAKE_BIG)
+	_add_fx(at, Vector2.ZERO, 0.45, Color("#ffb066"), 64.0, "ring")
+
+
+func on_swat(_ball: RigidBody2D, at: Vector2, n: int, add: float) -> void:
+	_add_float(at + Vector2(0, -18), "氣流掃蕩 +%d" % int(round(add)), Color("#9fe0c0"), 14)
+
+
+func on_giraffe_grind(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -18), "磨脖子 +4", Color("#ffcf6b"), 13)
+
+
+func on_rabbit_scare(at: Vector2) -> void:
+	_add_float(at + Vector2(0, -26), "受驚生子！", Color("#ff9cc8"), 16)
+
+
+func on_hamster_rage(at: Vector2) -> void:
+	_add_float(at + Vector2(0, -24), "狂奔 ×3！", Color("#ffd166"), 16)
+	_add_fx(at, Vector2.ZERO, 0.4, Color("#ffd166"), 30.0, "ring")
+
+
+func on_snail_scare(at: Vector2) -> void:
+	_add_float(at + Vector2(0, -22), "縮殼！", Color("#a8d08d"), 15)
+	_add_fx(at, Vector2.ZERO, 0.4, Color("#7bbf5a"), 34.0, "ring")
+
+
+func on_snail_pad(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -20), "硬殼彈墊", Color("#a8d08d"), 14)
+
+
+func on_fear_chain(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -44), "生態恐懼鏈！", Color("#ff8f5e"), 18)
+
+
+func on_smart_pass(_ball: RigidBody2D, at: Vector2, _target: int) -> void:
+	_add_float(at + Vector2(0, -24), "智慧傳球", Color("#c9a7ff"), 15)
+
+
+func on_smart_pass_hit(_ball: RigidBody2D, at: Vector2, gain: float) -> void:
+	_add_float(at + Vector2(0, -20), "精準命中 ×1.5 +%d" % int(round(gain)), Color("#c9a7ff"), 15)
+
+
+func on_monkey_slip(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -18), "黏液手滑 +30%", Color("#9be36b"), 14)
+
+
+func on_kangaroo_dive(_ball: RigidBody2D, at: Vector2) -> void:
+	_add_float(at + Vector2(0, -22), "蹬出俯衝！", Color("#ffb066"), 15)
+
+
+func on_kangaroo_dive_hit(_ball: RigidBody2D, at: Vector2, gain: float) -> void:
+	_add_float(at + Vector2(0, -20), "俯衝命中 ×2 +%d" % int(round(gain)), Color("#ff9a4d"), 18)
+
+
+func on_air_relay(_ball: RigidBody2D, at: Vector2, n: int) -> void:
+	_add_float(at + Vector2(0, -26), "空中接力 +%d" % n, Color("#7fd4ff"), 16)
+
+
+func on_turtle_grow(_ball: RigidBody2D, at: Vector2, cw: int) -> void:
+	_add_float(at + Vector2(0, -26), "吃鐵變長 %d格" % cw, Color("#8fd6a8"), 16)
+
+
 func on_ball_split(src: RigidBody2D, _child: RigidBody2D) -> void:
 	total_splits += 1
 	_relic_pulse_mod("split_decay")
@@ -4584,7 +4678,8 @@ func _draw_bar(p: Dictionary, d: Dictionary, font: Font) -> void:
 	var c: Color = d["color"]
 	# 桿長與桿厚跟碰撞膠囊同一個來源（PartGeom.bar_half／bar_radius）
 	var radius: float = PG.bar_radius(d)
-	var half := PG.bar_half(d)
+	# v5.0 烏龜吃鐵長大：桿長按 len_mul 拉長（跟碰撞體同一個倍率）
+	var half := PG.bar_half(d) * float(p.get("len_mul", 1.0))
 	var ctr: Vector2 = board.center_of(p)
 	# 360 度自由旋轉：整根桿子繞中心轉（角度 5 度為單位）
 	draw_set_transform(ctr, deg_to_rad(float(int(p["rot"]))), Vector2.ONE)

@@ -413,6 +413,13 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 				_scatter_sparrows(b, ctr)
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
+			# v5.0 蝸牛「受驚縮殼」：被獅子吼過後 3 秒內縮成硬殼彈墊，球被往上彈並沾黏液
+			if f.has("shell_t") and float(Time.get_ticks_msec()) * 0.001 < float(f["shell_t"]):
+				b.linear_velocity = Vector2(b.linear_velocity.x * 0.7, -maxf(b.linear_velocity.length() * 0.9, 420.0 * G.BALL_SPEED))
+				STATES.add(b, "slime")
+				_sonic_step(b)
+				if host.has_method("on_snail_pad"):
+					host.on_snail_pad(b, ctr)
 		elif eff == "slide":
 			# 滑行（企鵝）：方向轉成企鵝面向（旋轉 0° 朝右），速率不變（太慢的球給一點底速，免得停在冰上）
 			var sdir := Vector2.RIGHT.rotated(deg_to_rad(float(int(f.get("rot", 0)))))
@@ -668,6 +675,8 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 	var d: Dictionary = DB.def(String(p["id"]))
 	# v5.0 蜂鳥留下的導電膠網：碰到就沾黏液
 	_glue_touch(ball, p)
+	# v5.0 大象水砲淋過的動物：碰到就濕透
+	_wet_touch(ball, p)
 	# 園方設施（v4.59）：不是夥伴，不算接力、不給碰撞分，只套減益與耐久
 	if bool(d.get("hazard", false)):
 		_hazard_hit(ball, p, d, idx, fresh)
@@ -680,6 +689,19 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 
 	var bt := String(ball.get_meta("btype"))
 	var gain: float = score.hit(p, d) * BDB.gain_mul(bt)
+	# v5.0 猴子智慧傳球：傳到指定目標 → 這個目標的效果 ×1.5
+	if int(ball.get_meta("pass_pi", -1)) == idx:
+		ball.set_meta("pass_pi", -1)
+		gain *= 1.5
+		score.add_combo(1)
+		if host.has_method("on_smart_pass_hit"):
+			host.on_smart_pass_hit(ball, board.center_of(p), gain)
+	# v5.0 袋鼠俯衝：蹬出去後的下一撞 ×2
+	if bool(ball.get_meta("dive2", false)) and not bool(p.get("seed", false)):
+		ball.set_meta("dive2", false)
+		gain *= 2.0
+		if host.has_method("on_kangaroo_dive_hit"):
+			host.on_kangaroo_dive_hit(ball, board.center_of(p), gain)
 	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
 	if host.has_method("on_ball_hit"):
@@ -713,6 +735,7 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 			ball.set_meta("filings", int(ball.get_meta("filings")) + 2)
 			if host.has_method("on_filings"):
 				host.on_filings(ball, pctr, 2)
+			_on_stone_break(pctr)
 		if thorned and php <= 0:
 			var tb := float(ball.get_meta("thorn_bonus"))
 			ball.set_meta("raw", float(ball.get_meta("raw")) + tb)
@@ -985,6 +1008,22 @@ func _tag_effects(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 	# 滑道接駁：頭尾相接的滑道動物串成過山車，每轉乘一段 ×1.25
 	if _has_tag(d, "slide"):
 		_note_slide(ball)
+		# 蛇「氣流掃蕩」／長頸鹿「沿途點名」：貼著弧面或脖子滑過就掃動相鄰動物
+		if String(p["id"]) == "snake" or String(p["id"]) == "giraffe":
+			_swat(ball, p)
+	# 烏龜「吃鐵變長」：吃到的鐵屑每 2 片把板子加長 1 格（最多 +2 格）
+	if String(p["id"]) == "turtle" and int(ball.get_meta("filings")) >= 2:
+		var n := int(ball.get_meta("filings")) / 2
+		ball.set_meta("filings", int(ball.get_meta("filings")) - n * 2)
+		var grew := 0
+		for k in n:
+			if board.grow_bar(int(p["idx"]), 1):
+				grew += 1
+		if grew > 0:
+			if host.has_method("on_turtle_grow"):
+				host.on_turtle_grow(ball, board.center_of(p), int(p["cw"]))
+			# 承重震波：變長同時把板子撐開，擠掉旁邊的鐵屑
+			_shockwave(ball, board.center_of(p))
 
 
 # 超重震波：半徑 1 格內的零件各補一次聲勢（同一顆球同一個零件只震一次）
@@ -1168,10 +1207,11 @@ func _aura_due(ball: RigidBody2D, key: String) -> bool:
 	return true
 
 
-# 每幀的光環結算：老鷹養蠱（黏液慢球）+ 孔雀掉羽（黏液慢球停在旁邊）
+# 每幀的光環結算：老鷹養蠱、孔雀掉羽、長頸鹿磨脖子（都要黏液慢球）
 func _aura_tick(ball: RigidBody2D) -> void:
 	if not STATES.has(ball, "slime"):
 		return
+	_giraffe_tick(ball)
 	for p in board.parts:
 		if not board.alive(p):
 			continue
@@ -1319,6 +1359,220 @@ func _state_part(ball: RigidBody2D, idx: int, kind: String) -> Vector2:
 	return best
 
 
+# =====================================================================
+# v5.0 第三批：陸地區 14 隻的跨物種交互
+#   刺蝟 流星錘／鋼刺｜犰狳 硬殼電容／拆樁共振｜烏龜 吃鐵變長／承重震波
+#   犀牛 正面衝鋒／音爆拆遷｜蛇 滑道接駁／氣流掃蕩｜袋鼠 寶貝回送／空中接力
+#   猴子 智慧傳球／黏液手滑｜倉鼠 受驚狂奔／馬達發電｜獅子 恐懼鏈引擎
+#   大象 超重砲口／水砲連發｜長頸鹿 滑道主幹／沿途點名｜兔子 血脈繼承／受驚生子
+#   鼴鼠 碎樁開洞／魚腥標記｜蝸牛 黏液起點／受驚縮殼
+# =====================================================================
+const RAGE_T := 3.0            # 倉鼠受驚狂奔的秒數
+const SNAIL_SHELL_T := 3.0     # 蝸牛縮殼彈墊的秒數
+const SWAT_R := 1.0            # 蛇氣流掃蕩半徑（格，含緊鄰的鄰居）
+const WET_SPLASH_R := 1.5      # 大象水砲半徑（格）
+const MOLE_HOLES := 3          # 鼴鼠一場最多多開幾個洞
+
+var digs: Array = []           # 鼴鼠挖出來的臨時洞口（世界座標）
+
+
+# 鐵樁碎掉時的連鎖（拆樁共振、鋼刺升級、鼴鼠開洞）
+func _on_stone_break(pos: Vector2) -> void:
+	# 犰狳／烏龜（硬殼）：同步跳 +8 聲勢
+	var shells := 0
+	for p in board.parts:
+		if not board.alive(p) or not _has_tag(DB.def(String(p["id"])), "shell"):
+			continue
+		shells += 1
+		p["res_t"] = float(Time.get_ticks_msec()) * 0.001
+	if shells > 0:
+		var cur := active_ball()
+		if cur != null:
+			cur.set_meta("raw", float(cur.get_meta("raw")) + 8.0 * float(shells))
+		if host.has_method("on_shell_resonance"):
+			host.on_shell_resonance(pos, shells)
+	# 刺蝟：附近鐵樁碎裂 → 背刺升級鋼刺
+	for p in board.parts:
+		if not board.alive(p) or String(p["id"]) != "hedgehog":
+			continue
+		if board.raw_center_of(p).distance_to(pos) <= 3.0 * float(G.GS) * G.CELL:
+			p["steel"] = true
+			p["thorn_bonus"] = maxf(float(p.get("thorn_bonus", 30.0)) * 3.0, 90.0)
+			if host.has_method("on_steel_upgrade"):
+				host.on_steel_upgrade(board.center_of(p))
+	# 鼴鼠：碎樁原位免費挖一個臨時洞口（整場上限 3 個）
+	if digs.size() < MOLE_HOLES and _has_mole():
+		digs.append(pos)
+		if host.has_method("on_mole_dig"):
+			host.on_mole_dig(pos, digs.size())
+
+
+func _has_mole() -> bool:
+	for p in board.parts:
+		if board.alive(p) and String(p["id"]) == "mole":
+			return true
+	return false
+
+
+# 這顆球現在是哪一顆（鼴鼠共振要灌聲勢用）：優先取「不是分身」的那顆
+func active_ball() -> RigidBody2D:
+	var best: RigidBody2D = null
+	for b in balls:
+		if not is_instance_valid(b) or bool(b.get_meta("settled")):
+			continue
+		if best == null or int(b.get_meta("splits")) < int(best.get_meta("splits")):
+			best = b
+	return best
+
+
+# 大象「水砲連發」：濕透的球撞上象鼻 → 周圍 1.5 格動物全淋濕（球碰到就變濕透）
+func _wet_splash(p: Dictionary) -> int:
+	var c: Vector2 = board.raw_center_of(p)
+	var r := WET_SPLASH_R * float(G.GS) * G.CELL
+	var n := 0
+	for q in board.parts:
+		if not board.alive(q) or int(q["layer"]) != DB.L_MID or bool(q.get("seed", false)):
+			continue
+		if board.raw_center_of(q).distance_to(c) <= r:
+			q["wet_t"] = Time.get_ticks_msec() + 5000
+			n += 1
+	return n
+
+
+func _wet_touch(ball: RigidBody2D, p: Dictionary) -> void:
+	if not p.has("wet_t"):
+		return
+	if Time.get_ticks_msec() > int(p["wet_t"]):
+		p.erase("wet_t")
+		return
+	p.erase("wet_t")
+	STATES.add(ball, "wet")
+	if host.has_method("on_wet_splash"):
+		host.on_wet_splash(ball, board.center_of(p))
+
+
+# 犀牛「音爆拆遷」：超重或音爆球從正面撞上 → 震碎周圍 1.5 格所有鐵樁並噴鐵屑
+func _rhino_demolish(ball: RigidBody2D, p: Dictionary) -> void:
+	if not (STATES.has(ball, "heavy") or bool(ball.get_meta("boom_done", false))):
+		return
+	var c: Vector2 = board.raw_center_of(p)
+	var r := 1.5 * float(G.GS) * G.CELL
+	var hit_idx: Array = []
+	var hit_pos: Array = []
+	for q in board.parts:
+		if not board.alive(q) or not bool(q.get("seed", false)) or not q.has("hp"):
+			continue
+		if board.raw_center_of(q).distance_to(c) > r:
+			continue
+		hit_idx.append(int(q["idx"]))
+		hit_pos.append(board.raw_center_of(q))
+	var n := 0
+	for k in hit_idx.size():
+		board.damage_peg(int(hit_idx[k]), 99)
+		n += 1
+		_on_stone_break(hit_pos[k])
+	if n > 0:
+		ball.set_meta("filings", int(ball.get_meta("filings")) + n * 2)
+		_shockwave(ball, c)
+		if host.has_method("on_demolish"):
+			host.on_demolish(ball, c, n)
+
+
+# 蛇「氣流掃蕩」：球貼著弧面滑過，隔空掃動相鄰 0.5 格的動物各觸發 1 次聲勢
+func _swat(ball: RigidBody2D, p: Dictionary) -> void:
+	var used: Dictionary = ball.get_meta("swat_used", {})
+	var key := int(p["idx"])
+	if used.has(key):
+		return
+	used[key] = true
+	ball.set_meta("swat_used", used)
+	var c: Vector2 = board.raw_center_of(p)
+	var r := SWAT_R * float(G.GS) * G.CELL + 12.0
+	var n := 0
+	var add := 0.0
+	for q in board.parts:
+		if not board.alive(q) or int(q["layer"]) != DB.L_MID or bool(q.get("seed", false)) or is_same(q, p):
+			continue
+		if board.raw_center_of(q).distance_to(c) > r:
+			continue
+		var qd: Dictionary = DB.def(String(q["id"]))
+		add += float(qd.get("pts", 0.0)) * SC.HIT_SCALE * 0.5
+		n += 1
+	if n > 0:
+		ball.set_meta("raw", float(ball.get_meta("raw")) + add)
+		if host.has_method("on_swat"):
+			host.on_swat(ball, c, n, add)
+
+
+# 貓頭鷹以外的「慢球養分」：長頸鹿脖子上的黏液球每 0.25 秒 +4，並沿途點名貼著脖子的小動物
+func _giraffe_tick(ball: RigidBody2D) -> void:
+	for p in board.parts:
+		if not board.alive(p) or String(p["id"]) != "giraffe":
+			continue
+		var d: Dictionary = DB.def("giraffe")
+		var half := PG.bar_half(d)
+		var c: Vector2 = board.raw_center_of(p)
+		var axis := Vector2.RIGHT.rotated(deg_to_rad(float(int(p.get("rot", 0)))))
+		var rel := ball.position - c
+		var along := clampf(rel.dot(axis), -half, half)
+		var dist := (rel - axis * along).length()
+		if dist > PG.bar_radius(d) + float(ball.get_meta("br")) + 26.0:
+			continue
+		if STATES.has(ball, "slime") and _aura_due(ball, "gir_" + str(int(p["idx"]))):
+			ball.set_meta("raw", float(ball.get_meta("raw")) + 4.0)
+			if host.has_method("on_giraffe_grind"):
+				host.on_giraffe_grind(ball, c)
+		_swat(ball, p)
+
+
+# 兔子「受驚生子」：不用被撞，原地噴 1 隻援軍（繼承母球狀態）
+func _rabbit_scare(src: RigidBody2D) -> int:
+	var n := 0
+	for p in board.parts:
+		if not board.alive(p) or String(p["id"]) != "rabbit":
+			continue
+		if balls.size() >= MAX_BALLS:
+			continue
+		var c: Vector2 = board.raw_center_of(p)
+		var child := spawn(c + Vector2(0, -18),
+			Vector2(randf_range(-120.0, 120.0), -320.0 * G.BALL_SPEED),
+			Color("#ffd6e8"), int(src.get_meta("splits")) + 1, {}, String(src.get_meta("btype")))
+		if child == null:
+			continue
+		child.set_meta("st", (src.get_meta("st") as Dictionary).duplicate())
+		child.set_meta("carry", int(src.get_meta("carry")))
+		n += 1
+		if host.has_method("on_rabbit_scare"):
+			host.on_rabbit_scare(c)
+	return n
+
+
+# 倉鼠「受驚狂奔」：滾輪 3 倍狂暴轉速
+func _hamster_rage() -> int:
+	var n := 0
+	for p in board.parts:
+		if not board.alive(p) or String(p["id"]) != "hamster":
+			continue
+		p["rage_t"] = float(Time.get_ticks_msec()) * 0.001 + RAGE_T
+		n += 1
+		if host.has_method("on_hamster_rage"):
+			host.on_hamster_rage(board.center_of(p))
+	return n
+
+
+# 蝸牛「受驚縮殼」：原地縮成硬殼彈墊 3 秒，球碰上去沾黏液＋被彈開
+func _snail_scare() -> int:
+	var n := 0
+	for p in board.parts:
+		if not board.alive(p) or String(p["id"]) != "snail":
+			continue
+		p["shell_t"] = float(Time.get_ticks_msec()) * 0.001 + SNAIL_SHELL_T
+		n += 1
+		if host.has_method("on_snail_scare"):
+			host.on_snail_scare(board.center_of(p))
+	return n
+
+
 # 零件效果（同一隻動物對同一顆球只觸發一次），依資料的 eff 分派，不看動物 id。
 #   p＝提供位置／旋轉的盤面零件，d＝提供效果參數的資料
 # =====================================================================
@@ -1361,7 +1615,21 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		elif eff == "wheel":
 			var tan2 := Vector2(-dir.y, dir.x)
 			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
-			ball.linear_velocity += (tan2 * 220.0 * sgn + dir * 90.0) * G.BALL_SPEED
+			# v5.0 倉鼠「受驚狂奔」：獅子吼過之後 3 秒內滾輪 3 倍狂暴轉速
+			var rage := 1.0
+			if p.has("rage_t") and float(Time.get_ticks_msec()) * 0.001 < float(p["rage_t"]):
+				rage = 3.0
+			ball.linear_velocity += (tan2 * 220.0 * sgn * rage + dir * 90.0) * G.BALL_SPEED
+			# v5.0 倉鼠「馬達發電／甩膠」：帶電 → 3 顆球形閃電；黏液 → 甩滿周圍 1 格
+			if STATES.has(ball, "volt"):
+				score.add_combo(3)
+				ball.set_meta("raw", float(ball.get_meta("raw")) + 24.0)
+				if host.has_method("on_volt_orbs"):
+					host.on_volt_orbs(ball, board.center_of(p))
+			elif STATES.has(ball, "slime"):
+				var gn := _splat_glue(p)
+				if gn > 0 and host.has_method("on_glue_splat"):
+					host.on_glue_splat(ball, board.center_of(p), gn)
 		else:
 			ball.linear_velocity += dir * float(d.get("kick", 400.0)) * IMPULSE_SCALE
 		_sonic_step(ball)
@@ -1405,6 +1673,9 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 				score.add_combo(charge_combo)
 			if host.has_method("on_charge"):
 				host.on_charge(ball, p, d, cdir)
+		# v5.0 犀牛「音爆拆遷」：超重／音爆球從正面撞上 → 震碎周圍 1.5 格鐵樁
+		if String(p["id"]) == "rhino":
+			_rhino_demolish(ball, p)
 	elif eff == "guide":
 		# 導引：沿著動物的長軸滑到底（凍結＋手動擺位，跟軌道同一招），物理回呼裡不能凍結，延後一幀
 		if int(p.get("cw", 0)) > 0 and String(DB.def(String(p["id"]))["shape"]) == "rect":
@@ -1419,9 +1690,20 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		for q in balls:
 			if is_instance_valid(q):
 				_sparrow_rescue(q)
+		# v5.0 生態恐懼鏈：兔子原地噴援軍、倉鼠 3 倍狂奔、蝸牛縮殼＋噴黏液池
+		_rabbit_scare(ball)
+		_hamster_rage()
+		_snail_scare()
+		if host.has_method("on_fear_chain"):
+			host.on_fear_chain(ball, board.center_of(p))
 	elif eff == "catch":
 		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
 		if int(ball.get_meta("catches")) < CATCH_MAX:
+			# v5.0 大象「水砲連發」：濕透的球撞上象鼻 → 周圍 1.5 格動物全淋濕
+			if String(p["id"]) == "elephant" and STATES.has(ball, "wet"):
+				var wn := _wet_splash(p)
+				if wn > 0 and host.has_method("on_water_cannon"):
+					host.on_water_cannon(ball, board.center_of(p), wn)
 			call_deferred("_catch_late_ref", weakref(ball), idx, d)
 	elif eff == "croc":
 		# 鱷魚（v4.70，陸／海）：陸＝咬住翻滾甩出，海＝浮水斜坡（速度 ×ramp_mul、往上導 ramp_deg 度）
@@ -1660,6 +1942,26 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	})
 	if host.has_method("on_catch"):
 		host.on_catch(ball, p, d)
+	# v5.0 猴子「智慧傳球」：依狀態挑目標，命中時該目標效果 ×1.5
+	if String(p["id"]) == "monkey":
+		var tgt := _monkey_target(ball)
+		if tgt >= 0:
+			ball.set_meta("pass_pi", tgt)
+			if host.has_method("on_smart_pass"):
+				host.on_smart_pass(ball, ctr, tgt)
+		# v5.0 猴子「黏液手滑」：接住黏液豬，丟出速度再 +30%
+		if STATES.has(ball, "slime"):
+			var hv: Dictionary = ball.get_meta("hold")
+			hv["vel"] = (hv["vel"] as Vector2) * 1.3
+			ball.set_meta("hold", hv)
+			if host.has_method("on_monkey_slip"):
+				host.on_monkey_slip(ball, ctr)
+	# v5.0 袋鼠「俯衝」：魚腥豬或援軍小豬被蹬出時帶俯衝，落地前的下一撞 ×2
+	if String(p["id"]) == "kangaroo":
+		if STATES.has(ball, "fishy") or int(ball.get_meta("splits")) > 0:
+			ball.set_meta("dive2", true)
+			if host.has_method("on_kangaroo_dive"):
+				host.on_kangaroo_dive(ball, ctr)
 
 
 func _advance_hold(b: RigidBody2D, delta: float) -> void:
@@ -1679,8 +1981,60 @@ func _advance_hold(b: RigidBody2D, delta: float) -> void:
 	var cmb := int(h["combo"])
 	if cmb > 0:
 		score.add_combo(cmb)
+	# v5.0 袋鼠「空中接力」：踢進老鷹光環或猴子手裡就 +3 接力
+	if int(h.get("pi", -1)) >= 0 and int(h.get("pi", -1)) < board.parts.size():
+		var src: Dictionary = board.parts[int(h["pi"])]
+		if String(src["id"]) == "kangaroo":
+			for q in board.parts:
+				if not board.alive(q):
+					continue
+				var qid := String(q["id"])
+				if qid == "eagle":
+					var rad := float(DB.def("eagle").get("r", 72.0))
+					if b.position.distance_to(board.center_of(q)) <= rad:
+						score.add_combo(3)
+						if host.has_method("on_air_relay"):
+							host.on_air_relay(b, board.center_of(q), 3)
+						break
+				elif qid == "monkey":
+					if b.position.distance_to(board.center_of(q)) <= 1.2 * float(G.GS) * G.CELL:
+						score.add_combo(3)
+						if host.has_method("on_air_relay"):
+							host.on_air_relay(b, board.center_of(q), 3)
+						break
 	if host.has_method("on_throw"):
 		host.on_throw(b, h)
+
+
+# 猴子「智慧傳球」：魚腥→河馬／老鷹、超重→犀牛、帶電→硬殼，找不到就往下丟（回 -1）
+func _monkey_target(ball: RigidBody2D) -> int:
+	var want: String = ""
+	if STATES.has(ball, "fishy"):
+		want = "hippo"
+	elif STATES.has(ball, "heavy"):
+		want = "rhino"
+	elif STATES.has(ball, "volt"):
+		want = "shell"
+	if want == "":
+		return -1
+	var best := -1
+	var bd := 1e9
+	for q in board.parts:
+		if not board.alive(q) or bool(q.get("seed", false)):
+			continue
+		var qd: Dictionary = DB.def(String(q["id"]))
+		var hit := false
+		if want == "shell":
+			hit = _has_tag(qd, "shell")
+		else:
+			hit = String(q["id"]) == want
+		if not hit:
+			continue
+		var dist := ball.position.distance_to(board.raw_center_of(q))
+		if dist < bd:
+			bd = dist
+			best = int(q["idx"])
+	return best
 
 
 # =====================================================================
@@ -1912,6 +2266,15 @@ func _portal_late(src: RigidBody2D, from_idx: int) -> void:
 		target = Vector2(randf_range(G.FX0 + 80.0, G.FX1 - 80.0), randf_range(G.FY0 + 120.0, G.FY0 + 320.0))
 	else:
 		target = board.center_of(dest)
+	# v5.0 鼴鼠「碎樁開洞」：場上有挖出來的臨時洞口就優先當出口（避免只走固定兩個洞口）
+	if not digs.is_empty():
+		var pick: Vector2 = digs[randi() % digs.size()]
+		target = pick
+		# 魚腥標記：帶魚腥的豬鑽出來，洞口變優先出口（再多拉一段）
+		if STATES.has(src, "fishy"):
+			score.add_combo(2)
+			if host.has_method("on_mole_fishy"):
+				host.on_mole_fishy(src, pick)
 	src.set_meta("portal_lock", Time.get_ticks_msec())
 	var spd: float = maxf(src.linear_velocity.length(), 700.0 * G.BALL_SPEED)
 	var ang := randf_range(deg_to_rad(60.0), deg_to_rad(120.0))

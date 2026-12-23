@@ -321,8 +321,8 @@ static func bar_half(d: Dictionary) -> float:
 
 
 # 長條桿的膠囊輪廓（中心線沿本體 X 軸，兩端各 6 段半圓）
-static func bar_points(d: Dictionary, ctr: Vector2, rot: int) -> PackedVector2Array:
-	return _capsule(bar_half(d), bar_radius(d), ctr, rot_rad(rot))
+static func bar_points(d: Dictionary, ctr: Vector2, rot: int, mul: float = 1.0) -> PackedVector2Array:
+	return _capsule(bar_half(d) * maxf(mul, 0.2), bar_radius(d), ctr, rot_rad(rot))
 
 
 static func _capsule(half: float, rad: float, ctr: Vector2, a: float) -> PackedVector2Array:

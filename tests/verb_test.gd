@@ -86,6 +86,7 @@ func _extra_tests() -> void:
 	await _test_guide()
 	await _test_v5()
 	await _test_sky()
+	await _test_land()
 
 
 #   roar   獅子：連擊 +1（自己）＋吼叫 2 × 場上球數
@@ -535,4 +536,134 @@ func _test_herd() -> void:
 	board.remove_idx(others[0])
 	_check("herd_off_again", int(pa.get("combo_add", 0)) == 0, "add=%s" % pa.get("combo_add"))
 	_check("herd_dp", DB.dp("armadillo") == 2 and DB.dp("elephant") == 4 and int(DB.def("elephant")["pts"]) == 10 and int(DB.def("elephant")["combo"]) == 2)
+
+
+# =====================================================================
+# v5.0 第三批：陸地區 14 隻的跨物種交互
+# =====================================================================
+func _test_land() -> void:
+	# 拆樁共振：鐵樁碎裂時，場上每隻硬殼動物同步 +8 聲勢
+	_reset()
+	bm.digs.clear()
+	var ai: int = board.place("armadillo", 6, land.x + 4, 0)
+	board.place("turtle", 6, land.x + 10, 0)
+	var b := _ball()
+	var st_pos: Vector2 = board.raw_center_of(board.parts[ai]) + Vector2(0.0, 60.0)
+	bm._on_stone_break(st_pos)
+	var ra := float(b.get_meta("raw"))
+	_check("land_resonance", is_equal_approx(ra, 16.0) and board.parts[ai].has("res_t"), "raw=%.0f" % ra)
+	# 刺蝟：附近鐵樁碎裂 → 背刺升級鋼刺（破樁力 ×3）
+	_reset()
+	bm.digs.clear()
+	var hi: int = board.place("hedgehog", 8, land.x + 4, 0)
+	var hbase: float = float(DB.def("hedgehog").get("thorn_bonus", 30.0))
+	bm._on_stone_break(board.raw_center_of(board.parts[hi]) + Vector2(20.0, 0.0))
+	_check("land_steel_upgrade", bool(board.parts[hi].get("steel", false)) and float(board.parts[hi]["thorn_bonus"]) >= hbase * 3.0,
+		"bonus=%s" % board.parts[hi]["thorn_bonus"])
+	# 鼴鼠：碎樁原位開洞（整場上限 3 個），洞口優先當出口
+	_reset()
+	bm.digs.clear()
+	board.place("mole", 10, land.x + 4, 0)
+	for k in 4:
+		bm._on_stone_break(Vector2(360.0, 700.0 + 20.0 * float(k)))
+	_check("land_mole_dig", bm.digs.size() == 3, "digs=%d" % bm.digs.size())
+	# 烏龜吃鐵變長：板子加長 1 格、len_mul 跟著放大、最多 +2 格
+	_reset()
+	var ti: int = board.place("turtle", 10, land.x + 6, 0)
+	var cw0: int = int(board.parts[ti]["cw"])
+	var g1: bool = board.grow_bar(ti, 1)
+	var g2: bool = board.grow_bar(ti, 1)
+	var g3: bool = board.grow_bar(ti, 1)
+	_check("land_turtle_grow",
+		g1 and g2 and not g3 and int(board.parts[ti]["cw"]) == cw0 + 2
+		and float(board.parts[ti].get("len_mul", 1.0)) > 1.0
+		and board.bodies.has(ti),
+		"cw=%d len=%s" % [int(board.parts[ti]["cw"]), board.parts[ti].get("len_mul", 1.0)])
+	# 犀牛音爆拆遷：超重球撞上 → 震碎周圍鐵樁、噴鐵屑
+	_reset()
+	var ri: int = board.place("rhino", 12, land.x + 4, 0)
+	var rpos: Vector2 = board.raw_center_of(board.parts[ri])
+	var s1: int = board.place_seed("stone", 14, land.x + 4)
+	var s2: int = board.place_seed("stone", 14, land.x + 6)
+	var b2 := _ball()
+	bm.STATES.add(b2, "heavy")
+	bm._rhino_demolish(b2, board.parts[ri])
+	_check("land_demolish", not board.alive(board.parts[s1]) and int(b2.get_meta("filings")) >= 2,
+		"filings=%d" % int(b2.get_meta("filings")))
+	_kill(b2)
+	# 蛇氣流掃蕩：貼著弧面滑過，隔空掃動相鄰動物各一次（同球同蛇只算一次）
+	_reset()
+	var si: int = board.place("snake", 10, land.x + 6, 0)
+	board.place("hedgehog", 13, land.x + 6, 0)
+	var b3 := _ball()
+	bm._swat(b3, board.parts[si])
+	var r1 := float(b3.get_meta("raw"))
+	bm._swat(b3, board.parts[si])
+	_check("land_swat", r1 > 0.0 and is_equal_approx(float(b3.get_meta("raw")), r1), "raw1=%.0f" % r1)
+	_kill(b3)
+	# 猴子智慧傳球：超重豬 → 指定犀牛，命中時 ×1.5
+	_reset()
+	var mi: int = board.place("monkey", 8, land.x + 4, 0)
+	var ri2: int = board.place("rhino", 14, land.x + 4, 0)
+	var b4 := _ball("basic", board.raw_center_of(board.parts[mi]))
+	bm.STATES.add(b4, "heavy")
+	bm._catch_late(b4, mi, DB.def("monkey"))
+	_check("land_monkey_pass", int(b4.get_meta("pass_pi", -1)) == ri2, "pi=%d want=%d" % [int(b4.get_meta("pass_pi", -1)), ri2])
+	bm._advance_hold(b4, 9.0)
+	b4.set_meta("last_hit", {})
+	var r0 := float(b4.get_meta("raw"))
+	_hit(b4, ri2)
+	var g := float(b4.get_meta("raw")) - r0
+	var want := roundf(float(DB.def("rhino")["pts"]) * SC.HIT_SCALE) * 1.5
+	_check("land_smart_hit", is_equal_approx(g, want), "g=%.0f want=%.0f" % [g, want])
+	_kill(b4)
+	# 袋鼠：援軍小豬被蹬出帶俯衝，下一撞 ×2
+	_reset()
+	var ki: int = board.place("kangaroo", 8, land.x + 4, 0)
+	var hi2: int = board.place("hedgehog", 14, land.x + 4, 0)
+	var b5 := _ball("basic", board.raw_center_of(board.parts[ki]))
+	b5.set_meta("splits", 1)
+	bm._catch_late(b5, ki, DB.def("kangaroo"))
+	_check("land_kangaroo_dive", bool(b5.get_meta("dive2", false)))
+	bm._advance_hold(b5, 9.0)
+	b5.set_meta("last_hit", {})
+	var r5 := float(b5.get_meta("raw"))
+	_hit(b5, hi2)
+	var g5 := float(b5.get_meta("raw")) - r5
+	var want5 := roundf(float(DB.def("hedgehog")["pts"]) * SC.HIT_SCALE) * 2.0
+	_check("land_dive_hit", is_equal_approx(g5, want5), "g=%.0f want=%.0f" % [g5, want5])
+	_kill(b5)
+	# 獅子恐懼鏈：兔子原地噴援軍、倉鼠狂暴、蝸牛縮殼
+	_reset()
+	board.place("rabbit", 6, land.x + 4, 0)
+	var hmi: int = board.place("hamster", 12, land.x + 4, 0)
+	var sni: int = board.place("snail", 16, land.x + 8, 0)
+	var b6 := _ball()
+	var n0: int = bm.balls.size()
+	bm._rabbit_scare(b6)
+	bm._hamster_rage()
+	bm._snail_scare()
+	_check("land_fear_chain",
+		bm.balls.size() == n0 + 1 and board.parts[hmi].has("rage_t") and board.parts[sni].has("shell_t"),
+		"balls=%d" % bm.balls.size())
+	# 大象水砲：濕透豬撞象鼻 → 周圍動物淋濕，球碰到就變濕透
+	_reset()
+	var ei: int = board.place("elephant", 10, land.x + 4, 0)
+	var hi3: int = board.place("hedgehog", 13, land.x + 4, 0)
+	var wn: int = bm._wet_splash(board.parts[ei])
+	var b7 := _ball()
+	var marked: bool = board.parts[hi3].has("wet_t")
+	bm._wet_touch(b7, board.parts[hi3])
+	_check("land_water_cannon", wn >= 1 and marked and bm.STATES.has(b7, "wet"), "n=%d" % wn)
+	_kill(b7)
+	# 蝸牛縮殼彈墊：縮殼 3 秒內路過的球被往上彈＋沾黏液
+	_reset()
+	var sn2: int = board.place("snail", 10, land.x + 6, 0)
+	board.parts[sn2]["shell_t"] = float(Time.get_ticks_msec()) * 0.001 + 3.0
+	var b8 := _ball("basic", board.raw_center_of(board.parts[sn2]))
+	b8.linear_velocity = Vector2(120.0, 300.0)
+	bm._apply_fields(b8, board.fields())
+	_check("land_snail_pad", b8.linear_velocity.y < 0.0 and bm.STATES.has(b8, "slime"),
+		"vy=%.0f" % b8.linear_velocity.y)
+	_kill(b8)
 
