@@ -2226,7 +2226,7 @@ func _update_knockback(delta: float) -> void:
 		p["off"] = no
 
 
-# 獅吼換位：零件從舊格滑到新格（ease-out，0.26 秒），純視覺；滑完把偏移歸零
+# 獅吼換位：零件從舊格滑到新格（0.26 秒、ease-out-back 微過衝＝到位那一下小彈跳），純視覺
 func _update_slides(_delta: float) -> void:
 	if slides.is_empty():
 		return
@@ -2240,10 +2240,19 @@ func _update_slides(_delta: float) -> void:
 			if not p.is_empty() and board.alive(p):
 				p["off"] = Vector2.ZERO
 				p.erase("sliding")
+				# 到位：一圈小塵土＋浮字感（滑得越遠越大圈）
+				var size := clampf((s["vec"] as Vector2).length() * 0.22, 12.0, 30.0)
+				_add_fx(board.center_of(p), Vector2.ZERO, 0.22, Color("#d8c9b4"), size, "ring")
 			slides.remove_at(i)
 			continue
-		var e := 1.0 - pow(1.0 - k, 2.0)
-		p["off"] = (s["vec"] as Vector2) * (1.0 - e)
+		p["off"] = (s["vec"] as Vector2) * (1.0 - _ease_back(k))
+
+
+# ease-out-back：前段衝、最後 8% 微微衝過頭再回彈（彈跳感），過衝量壓在 6% 以内
+func _ease_back(k: float) -> float:
+	var s := 1.30
+	var t := k - 1.0
+	return 1.0 + (s + 1.0) * t * t * t + s * t * t
 
 
 func _start_slide(idx: int, from_pos: Vector2) -> void:
@@ -4587,9 +4596,10 @@ func _draw_marks() -> void:
 		draw_line(b2 + Vector2(8, -8) * f, b2 + Vector2(-8, 8) * f, col, 1.8)
 
 
-# v5.0 獅吼亂跑：畫動物從原位衝到新位的殘影（0.38 秒內由濃轉淡）
+# v5.0 獅吼亂跑：畫動物從原位衝到新位的殘影（0.26 秒內由濃轉淡）＋滑行速度線
 func _draw_scramble(font: Font) -> void:
-	if scramble_fx.is_empty():
+	var busy := not scramble_fx.is_empty() or not slides.is_empty()
+	if not busy:
 		return
 	var now := Time.get_ticks_msec()
 	for i in range(scramble_fx.size() - 1, -1, -1):
@@ -4612,6 +4622,20 @@ func _draw_scramble(font: Font) -> void:
 		draw_arc(b, 10.0 + 16.0 * k, 0.0, TAU, 18, Color(0.80, 0.72, 0.60, 0.55 * al), 2.0)
 		if k < 0.45:
 			COMIC.ctext(self, font, b.x, b.y - 26.0, "咻", 12, Color(0.55, 0.30, 0.30, al), 2.0)
+	# 滑行中的零件：沿移動反方向補 3 條漸淡速度線，讓「快速移動」看得出來
+	for p in board.parts:
+		if not board.alive(p) or not bool(p.get("sliding", false)):
+			continue
+		var off: Vector2 = p.get("off", Vector2.ZERO)
+		var len := off.length()
+		if len < 6.0:
+			continue
+		var dir := off / len
+		var ctr: Vector2 = board.center_of(p)
+		for j in 3:
+			var d0 := 14.0 + 6.0 * float(j) + len * 0.10
+			var d1 := d0 + 10.0 + len * 0.16
+			draw_line(ctr + dir * d0, ctr + dir * d1, Color(1.0, 0.97, 0.90, 0.42 - 0.11 * float(j)), 4.0 - 0.8 * float(j))
 
 
 func _draw_parts(font: Font) -> void:

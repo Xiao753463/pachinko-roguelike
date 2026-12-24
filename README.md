@@ -1767,7 +1767,7 @@ python tests/make_font.py
 - **不參與位移**：洞口（`zone`／`eff = pocket`）、效果帶（蝸牛黏液那種 `layer = L_BOTTOM`）、光環（`L_TOP`）、鐵樁、園方設施（`hazard`／`seed`）。
 - **記住原位**：第一次被搬的動物寫 `p["home"] = {cx, cy, rot}`；同一輪吼叫再被搬不會覆蓋，所以「原位」永遠是吼叫前的那一格。
 - **球結算**（任何一顆落進終點站）：`_settle()` 先 `board.restore_homes()` 把全部動物一次放回原位（先把要還原的全部釋放再逐一佔格，避免互相卡位）。所以**吼完那幾顆球要面對一張被洗過的盤面**，第一顆落地後盤面就復原。
-- **畫面**：換位不是瞬間跳到新格——`game.slides` 讓零件用既有的 `p["off"]` 視覺偏移從舊格**滑**到新格（0.26 秒 ease-out 二次曲線，`_update_slides()`；滑行中的零件跳過擊退衰減），碰撞體立刻在新格、純視覺補位。同時 `game.scramble_fx` 記 `{from, to, t0}` 畫虛線殘影＋塵圈＋小字「咻」，浮字「動物們全嚇跑了！結算時才回原位」與復原時的「動物們回到原位了」；結算回原位也是同一套滑行（`on_scramble_restore(before)` 用還原前的畫面座標當起點）。
+- **畫面**：換位不是瞬間跳到新格——`game.slides` 讓零件用既有的 `p["off"]` 視覺偏移從舊格**滑**到新格（0.26 秒 `_ease_back()`：前段衝、最後微微衝過頭再回彈＝到位小彈跳；滑行中的零件跳過擊退衰減），碰撞體立刻在新格、純視覺補位。滑行時沿移動反方向補 3 條漸淡速度線（`_draw_scramble`），到位再撒一圈塵土；同時 `game.scramble_fx` 記 `{from, to, t0}` 畫虛線殘影＋小字「咻」，浮字「動物們全嚇跑了！結算時才回原位」與復原時的「動物們回到原位了」；結算回原位也是同一套滑行（`on_scramble_restore(before)` 用還原前的畫面座標當起點）。
 - **一起移除**（使用者選「全部拿掉」）：麻雀 `pad` 救球彈墊、`sp_fly` 飛行佇列、兔子受驚噴援軍、倉鼠 3 倍狂暴、蝸牛縮殼彈墊（`shell_t`），連 `on_*` 回呼與盤面 skip 一起刪。
 
 驗證：`verb_test` 的 `sky_sparrow_scatter` → `sky_roar_scramble`（麻雀／兔子／螃蟹三區都搬到別格且都記住原位、獅子不動）、新增 `sky_scramble_restore`（結算後三隻全部回原位且 `home` 清空）、`sky_pad` → `sky_no_pad`（沒 pad 就照常結算）、`land_fear_chain` → `land_no_fear_chain`（吼叫不再噴球、不再狂暴、蝸牛效果帶不參與位移），11 支測試全綠。截圖 `shots/roar_before.png`、`shots/roar_scrambled2.png`、`shots/roar_restored.png`。
