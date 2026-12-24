@@ -349,27 +349,44 @@ func _test_sky() -> void:
 	_check("sky_peacock_ecology", is_equal_approx(sp, 1.05) and is_equal_approx(game.score.relay_mul, 1.25 * sp),
 		"sp=%.3f mul=%.4f" % [sp, game.score.relay_mul])
 	_kill(b2)
-	# 麻雀受驚逃竄：獅吼後場上麻雀搬到天空區別的位置，並排進飛行動畫佇列
+	# 獅吼全盤亂跑：吼一次 → 天空／陸地／海洋的動物都搬到同區別的格子，並記住原位
 	_reset()
-	var sp_before: Array = []
-	for k in 3:
-		var si: int = board.place("sparrow", 3 + k * 7, sky.x + 3, 0)
-		sp_before.append(Vector2i(int(board.parts[si]["cx"]), int(board.parts[si]["cy"])))
+	var idx_sp: int = board.place("sparrow", 4, sky.x + 3, 0)
+	var idx_rb: int = board.place("rabbit", 6, land.x + 3, 0)
+	var idx_cr: int = board.place("crab", 9, sea.x + 2, 0)
+	var homes := [
+		Vector2i(int(board.parts[idx_sp]["cx"]), int(board.parts[idx_sp]["cy"])),
+		Vector2i(int(board.parts[idx_rb]["cx"]), int(board.parts[idx_rb]["cy"])),
+		Vector2i(int(board.parts[idx_cr]["cx"]), int(board.parts[idx_cr]["cy"])),
+	]
 	var li2: int = board.place("lion", 12, land.x + 6, 0)
 	var bsp := _ball()
 	_hit(bsp, li2)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var sp_after: Array = []
-	for q in board.parts:
-		if String(q["id"]) == "sparrow":
-			sp_after.append(Vector2i(int(q["cx"]), int(q["cy"])))
 	var moved_n := 0
+	var kept_home := 0
 	for k in 3:
-		if k < sp_after.size() and sp_before[k] != sp_after[k]:
+		var p: Dictionary = board.parts[[idx_sp, idx_rb, idx_cr][k]]
+		if Vector2i(int(p["cx"]), int(p["cy"])) != homes[k]:
 			moved_n += 1
-	_check("sky_sparrow_scatter", moved_n == 3 and int(bsp.get_meta("pad")) == 1,
-		"moved=%d pad=%d" % [moved_n, int(bsp.get_meta("pad"))])
+		if p.has("home") and Vector2i(int(p["home"]["cx"]), int(p["home"]["cy"])) == homes[k]:
+			kept_home += 1
+	_check("sky_roar_scramble", moved_n == 3 and kept_home == 3,
+		"moved=%d homes=%d" % [moved_n, kept_home])
+	# 獅子自己不該被搬走
+	_check("sky_roar_lion_stays", not board.parts[li2].has("home"), "")
+	# 球結算時全部回原位
+	var bset := _ball("basic", Vector2(360.0, G.LAND_Y + 20.0))
+	bset.set_meta("settled", false)
+	bm._settle(bset, bm.SETTLE_LANDED)
+	var back := 0
+	for k in 3:
+		var q: Dictionary = board.parts[[idx_sp, idx_rb, idx_cr][k]]
+		if Vector2i(int(q["cx"]), int(q["cy"])) == homes[k] and not q.has("home"):
+			back += 1
+	_check("sky_scramble_restore", back == 3 and not board.has_homes(), "back=%d" % back)
+	_kill(bset)
 	_kill(bsp)
 	# 鸚鵡雙吼：模仿獅子後 0.4 秒再吼一次
 	_reset()
@@ -402,14 +419,12 @@ func _test_sky() -> void:
 	bm._apply_fields(b5, board.fields())
 	_check("sky_scatter", int(b5.get_meta("carry")) == 0, "carry=%d" % int(b5.get_meta("carry")))
 	_kill(b5)
-	# 麻雀彈墊：受過驚嚇的球落地時被頂回上方，不結算
+	# 舊的「麻雀彈墊」已移除：球沒有 pad 就照常進站結算（不會再被頂回上方）
 	_reset()
 	var b6 := _ball("basic", Vector2(360.0, G.LAND_Y - 6.0))
-	b6.set_meta("pad", 1)
 	b6.set_meta("settled", false)
 	bm._settle(b6, bm.SETTLE_LANDED)
-	_check("sky_pad", not bool(b6.get_meta("settled")) and b6.position.y < G.LAND_Y,
-		"y=%.0f settled=%s" % [b6.position.y, b6.get_meta("settled")])
+	_check("sky_no_pad", bool(b6.get_meta("settled")), "settled=%s" % b6.get_meta("settled"))
 	_kill(b6)
 	# 老鷹養蠱：黏液慢球在光環內每 0.25 秒 +5 聲勢
 	_reset()
@@ -659,19 +674,24 @@ func _test_land() -> void:
 	var want5 := roundf(float(DB.def("hedgehog")["pts"]) * SC.HIT_SCALE) * 2.0
 	_check("land_dive_hit", is_equal_approx(g5, want5), "g=%.0f want=%.0f" % [g5, want5])
 	_kill(b5)
-	# 獅子恐懼鏈：兔子原地噴援軍、倉鼠狂暴、蝸牛縮殼
+	# 舊的恐懼鏈已移除：吼叫不再噴援軍、不再狂暴（只剩全盤亂跑；蝸牛是效果帶不參與）
 	_reset()
-	board.place("rabbit", 6, land.x + 4, 0)
+	var rbi: int = board.place("rabbit", 6, land.x + 4, 0)
 	var hmi: int = board.place("hamster", 12, land.x + 4, 0)
 	var sni: int = board.place("snail", 16, land.x + 8, 0)
+	var li3: int = board.place("lion", 10, land.x + 8, 0)
 	var b6 := _ball()
 	var n0: int = bm.balls.size()
-	bm._rabbit_scare(b6)
-	bm._hamster_rage()
-	bm._snail_scare()
-	_check("land_fear_chain",
-		bm.balls.size() == n0 + 1 and board.parts[hmi].has("rage_t") and board.parts[sni].has("shell_t"),
-		"balls=%d" % bm.balls.size())
+	_hit(b6, li3)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("land_no_fear_chain",
+		bm.balls.size() == n0 and not bm.has_method("_rabbit_scare") and not bm.has_method("_snail_scare")
+		and not board.parts[hmi].has("rage_t") and not board.parts[sni].has("shell_t")
+		and board.parts[rbi].has("home") and board.parts[hmi].has("home") and not board.parts[sni].has("home"),
+		"balls=%d rb_home=%s ham_home=%s sn_home=%s" % [bm.balls.size(),
+		board.parts[rbi].has("home"), board.parts[hmi].has("home"), board.parts[sni].has("home")])
+	board.restore_homes()
 	# 大象水砲：濕透豬撞象鼻 → 周圍動物淋濕，球碰到就變濕透
 	_reset()
 	var ei: int = board.place("elephant", 10, land.x + 4, 0)
@@ -682,16 +702,6 @@ func _test_land() -> void:
 	bm._wet_touch(b7, board.parts[hi3])
 	_check("land_water_cannon", wn >= 1 and marked and bm.STATES.has(b7, "wet"), "n=%d" % wn)
 	_kill(b7)
-	# 蝸牛縮殼彈墊：縮殼 3 秒內路過的球被往上彈＋沾黏液
-	_reset()
-	var sn2: int = board.place("snail", 10, land.x + 6, 0)
-	board.parts[sn2]["shell_t"] = float(Time.get_ticks_msec()) * 0.001 + 3.0
-	var b8 := _ball("basic", board.raw_center_of(board.parts[sn2]))
-	b8.linear_velocity = Vector2(120.0, 300.0)
-	bm._apply_fields(b8, board.fields())
-	_check("land_snail_pad", b8.linear_velocity.y < 0.0 and bm.STATES.has(b8, "slime"),
-		"vy=%.0f" % b8.linear_velocity.y)
-	_kill(b8)
 
 
 # =====================================================================

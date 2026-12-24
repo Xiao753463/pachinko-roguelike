@@ -158,10 +158,8 @@ var board = null
 var balls = null
 var score = null
 var deck = null
-# v5.0 麻雀逃竄／飛回接球：每筆 {idx, from, to, t0, dur, ret}
-#   ret=false → 從 from 飛到 to 就停（獅吼時搬家用）
-#   ret=true  → 飛到 to 接球，再飛回 from（球結算時用）
-var sp_fly: Array = []
+# v5.0 獅吼亂跑：紀錄動物「原位→新位」的拖影，讓玩家看見牠們是嚇跑的
+var scramble_fx: Array = []
 # v5.0 微子彈時間：跨物種反應的時間戳與狀態
 var react_times: Array = []
 var slowmo_on := false
@@ -2608,43 +2606,6 @@ func on_scatter(_ball: RigidBody2D, at: Vector2, n: int) -> void:
 	_add_shake(SHAKE_BIG * 0.5)
 
 
-func on_sparrow_rescue(_ball: RigidBody2D) -> void:
-	_add_float(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 120.0), "麻雀嚇飛了——落地時會飛回來！", Color("#c99a6b"), 18)
-	_add_fx(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 16.0), Vector2.ZERO, 0.35, Color("#c99a6b"), 40.0, "ring")
-
-
-# 麻雀真的搬家：畫面上從原格飛到新格（board 已經搬好了，這裡只補飛行動畫）
-func on_sparrow_scatter(moves: Array) -> void:
-	var now := Time.get_ticks_msec()
-	for m in moves:
-		sp_fly.append({
-			"idx": int(m.get("idx", -1)), "from": m.get("from", Vector2.ZERO),
-			"to": m.get("to", Vector2.ZERO), "t0": now, "dur": 420, "ret": false,
-		})
-		var to: Vector2 = m.get("to", Vector2.ZERO)
-		_add_fx(to, Vector2(0, -20), 0.32, Color("#e8d3b0"), 22.0, "ring")
-
-
-func on_pad_bounce(ball: RigidBody2D, at: Vector2) -> void:
-	_add_float(at + Vector2(0, -30), "麻雀接住了！", Color("#ffd166"), 20)
-	_add_fx(at, Vector2.ZERO, 0.45, Color("#ffd166"), 38.0, "ring")
-	_add_shake(SHAKE_BIG * 0.8)
-	# 球要結算了 → 麻雀從現在站的格子飛回終點站接球，接到再飛回原位
-	var now := Time.get_ticks_msec()
-	var n := 0
-	for q in board.parts:
-		if not board.alive(q) or String(q["id"]) != "sparrow":
-			continue
-		sp_fly.append({
-			"idx": int(q["idx"]), "from": board.center_of(q),
-			"to": at + Vector2(-26.0 + 26.0 * float(n), 0.0),
-			"t0": now + n * 40, "dur": 260, "ret": true,
-		})
-		n += 1
-		if n >= 3:
-			break
-
-
 func on_peck_animal(_ball: RigidBody2D, from: Vector2, to: Vector2) -> void:
 	_add_float(to + Vector2(0, -20), "空啄補刀！", Color("#e8c07a"), 16)
 	_add_fx(from.lerp(to, 0.5), (to - from).normalized() * 60.0, 0.22, Color("#e8c07a"), 6.0, "spark")
@@ -2696,27 +2657,6 @@ func on_swat(_ball: RigidBody2D, at: Vector2, n: int, add: float) -> void:
 func on_giraffe_grind(_ball: RigidBody2D, at: Vector2) -> void:
 	_add_float(at + Vector2(0, -18), "磨脖子 +4", Color("#ffcf6b"), 13)
 
-
-func on_rabbit_scare(at: Vector2) -> void:
-	_add_float(at + Vector2(0, -26), "受驚生子！", Color("#ff9cc8"), 16)
-
-
-func on_hamster_rage(at: Vector2) -> void:
-	_add_float(at + Vector2(0, -24), "狂奔 ×3！", Color("#ffd166"), 16)
-	_add_fx(at, Vector2.ZERO, 0.4, Color("#ffd166"), 30.0, "ring")
-
-
-func on_snail_scare(at: Vector2) -> void:
-	_add_float(at + Vector2(0, -22), "縮殼！", Color("#a8d08d"), 15)
-	_add_fx(at, Vector2.ZERO, 0.4, Color("#7bbf5a"), 34.0, "ring")
-
-
-func on_snail_pad(_ball: RigidBody2D, at: Vector2) -> void:
-	_add_float(at + Vector2(0, -20), "硬殼彈墊", Color("#a8d08d"), 14)
-
-
-func on_fear_chain(_ball: RigidBody2D, at: Vector2) -> void:
-	_add_float(at + Vector2(0, -44), "生態恐懼鏈！", Color("#ff8f5e"), 18)
 
 
 func on_smart_pass(_ball: RigidBody2D, at: Vector2, _target: int) -> void:
@@ -2969,13 +2909,33 @@ func on_roar(ball: RigidBody2D, p: Dictionary, n: int) -> void:
 	_add_float(ctr + Vector2(0, -60), "全體接力 +%d" % n, Color("#ff8fb1"), 14)
 	_add_fx(ctr, Vector2.ZERO, 0.5, C_WARM, 60.0, "ring")
 	_add_shake(SHAKE_BIG * 0.8)
-	# v5.0 麻雀救球要有麻雀才成立：場上一隻都沒有時講明白，免得玩家以為壞了
-	var sp := 0
-	for q in board.parts:
-		if board.alive(q) and String(q["id"]) == "sparrow":
-			sp += 1
-	if sp == 0:
-		_add_float(ctr + Vector2(0, -84), "場上沒有麻雀，救不了球", Color("#9a8f80"), 13)
+
+
+# v5.0 獅吼：動物全盤亂跑（先給回饋字，實際搬遷在下一幀）
+func on_roar_scramble(at: Vector2) -> void:
+	_add_float(at + Vector2(0, -84), "動物們全嚇跑了！結算時才回原位", Color("#ffb3c7"), 15)
+	_add_fx(at, Vector2.ZERO, 0.6, Color("#ffd9e2"), 90.0, "ring")
+
+
+# 搬遷完成：每隻動物從原位拖一條殘影到新位，並在原地揚一團沙
+func on_roar_scramble_moved(moves: Array) -> void:
+	var now := Time.get_ticks_msec()
+	var ctr := Vector2.ZERO
+	for m in moves:
+		var from: Vector2 = m.get("from", Vector2.ZERO)
+		var to: Vector2 = m.get("to", Vector2.ZERO)
+		scramble_fx.append({"from": from, "to": to, "t0": now, "dur": 380})
+		_add_fx(from, (to - from).normalized() * 40.0, 0.3, Color("#cdbba4"), 16.0, "spark")
+		ctr += to
+	_add_shake(SHAKE_BIG * 0.6)
+	if not moves.is_empty():
+		_add_fx(ctr / float(moves.size()), Vector2.ZERO, 0.45, Color("#ffe9b0"), 46.0, "ring")
+
+
+# 結算回原位
+func on_scramble_restore() -> void:
+	scramble_fx.clear()
+	_add_float(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 110.0), "動物們回到原位了", Color("#ffd166"), 15)
 
 
 # 啄木鳥順便啄鐵樁
@@ -4233,6 +4193,7 @@ func _draw() -> void:
 	if state != "select" and deck != null:
 		_draw_marks()
 		_draw_parts(font)
+		_draw_scramble(font)
 		_draw_coins(font)
 		_draw_landing(font)
 		_draw_rail(font)
@@ -4576,6 +4537,33 @@ func _draw_marks() -> void:
 		draw_line(b2 + Vector2(8, -8) * f, b2 + Vector2(-8, 8) * f, col, 1.8)
 
 
+# v5.0 獅吼亂跑：畫動物從原位衝到新位的殘影（0.38 秒內由濃轉淡）
+func _draw_scramble(font: Font) -> void:
+	if scramble_fx.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	for i in range(scramble_fx.size() - 1, -1, -1):
+		var e: Dictionary = scramble_fx[i]
+		var k := float(now - int(e["t0"])) / float(e["dur"])
+		if k >= 1.0:
+			scramble_fx.remove_at(i)
+			continue
+		var a: Vector2 = e["from"]
+		var b: Vector2 = e["to"]
+		var al := 1.0 - k
+		# 起點殘影（虛線）＋終點一圈塵土
+		var steps := 6
+		for s in steps:
+			var t0 := float(s) / float(steps)
+			var t1 := float(s + 1) / float(steps) - 0.08
+			var p0 := a.lerp(b, t0)
+			var p1 := a.lerp(b, maxf(t0, t1))
+			draw_line(p0, p1, Color(0.16, 0.11, 0.09, 0.34 * al), 3.0)
+		draw_arc(b, 10.0 + 16.0 * k, 0.0, TAU, 18, Color(0.80, 0.72, 0.60, 0.55 * al), 2.0)
+		if k < 0.45:
+			COMIC.ctext(self, font, b.x, b.y - 26.0, "咻", 12, Color(0.55, 0.30, 0.30, al), 2.0)
+
+
 func _draw_parts(font: Font) -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	# 圖層語意：先鋪下層（經過效果帶）→ 上層（輔助場）→ 最後才是中層實體零件，
@@ -4586,9 +4574,6 @@ func _draw_parts(font: Font) -> void:
 			if not board.alive(p) or int(p["layer"]) != layer:
 				continue
 			var d: Dictionary = DB.def(String(p["id"]))
-			# 麻雀正在飛（逃竄／回接）時，盤面上那一隻整個不畫（連標籤也不留），只留飛的那隻
-			if String(p["id"]) == "sparrow" and _sparrow_flying(int(p.get("idx", -1))):
-				continue
 			var shape := String(d["shape"])
 			if bool(d.get("hazard", false)):
 				# 園方設施（v4.59）：自己的畫法（紅色機身＋警示斜紋），不套動物的外框與特徵
@@ -4630,9 +4615,6 @@ func _draw_parts(font: Font) -> void:
 #   麻雀（v4.86）：平常收翅，定時張翅（open）；被球打到 0.24 秒內換成「被打到」那張，並做擠壓變形
 func _draw_sprite_part(p: Dictionary, d: Dictionary) -> void:
 	var kind := ART.sprite_kind(d)
-	# 麻雀正在飛（逃竄或回接）時，盤面上那一隻先不畫，畫面上只留飛的那隻
-	if kind == "sparrow" and _sparrow_flying(int(p.get("idx", -1))):
-		return
 	var ctr: Vector2 = board.center_of(p)
 	# 圖的大小跟著「沒旋轉時的佔格」走，斜擺時邊界框會變大，不能拿它當寬度
 	var w := ART.sprite_width(kind, float(board.foot(String(p["id"]), 0).x) * G.CELL)
@@ -5235,64 +5217,6 @@ func _draw_landing(font: Font) -> void:
 		ART.pocket(self, d, r, Time.get_ticks_msec() / 1000.0)
 		COMIC.ctext(self, font, r.get_center().x, r.get_center().y - 2.0, tag_text, 16, COMIC.INK, 0.0)
 		COMIC.ctext(self, font, r.get_center().x, r.get_center().y + 17.0, "+%d" % int(d["pts"]), 11, COMIC.CREAM, 2.0)
-	# v5.0 麻雀彈墊：有球掛著 pad 就標一行小字（麻雀本體已經在盤面上亂跑了，不再畫待命隊列）
-	var pads := 0
-	for bb in balls.balls:
-		if is_instance_valid(bb) and int(bb.get_meta("pad")) > 0:
-			pads += 1
-	if pads > 0:
-		COMIC.ctext(self, font, G.VIEW_W * 0.5, G.LAND_Y - 56.0, "麻雀守著 ×%d" % pads, 13, Color("#c99a6b"), 3.0)
-	_draw_sparrows(font)
-
-
-# 這隻麻雀現在是不是在飛（畫面上用飛的那隻代表牠，盤面那隻先藏起來）
-func _sparrow_flying(idx: int) -> bool:
-	if idx < 0:
-		return false
-	for e in sp_fly:
-		if int(e.get("idx", -1)) == idx:
-			return true
-	return false
-
-
-# v5.0 麻雀飛行動畫：逃竄（from→to）與結算回接（from→to→from）
-func _draw_sparrows(font: Font) -> void:
-	if sp_fly.is_empty():
-		return
-	var now := Time.get_ticks_msec()
-	var t := float(now) / 1000.0
-	for i in range(sp_fly.size() - 1, -1, -1):
-		var e: Dictionary = sp_fly[i]
-		var dur := float(e["dur"])
-		var el := float(now - int(e["t0"]))
-		var legs := 2.0 if bool(e["ret"]) else 1.0
-		if el < 0.0:
-			continue
-		if el > dur * legs:
-			sp_fly.remove_at(i)
-			continue
-		var a: Vector2 = e["from"]
-		var b: Vector2 = e["to"]
-		var leg := el / dur
-		var at: Vector2
-		var flap := 1.0
-		if leg <= 1.0:
-			var k := 1.0 - pow(1.0 - clampf(leg, 0.0, 1.0), 2.0)
-			at = a.lerp(b, k) + Vector2(0.0, -46.0 * sin(PI * clampf(leg, 0.0, 1.0)))
-		else:
-			var k2 := clampf(leg - 1.0, 0.0, 1.0)
-			k2 = 1.0 - pow(1.0 - k2, 2.0)
-			at = b.lerp(a, k2) + Vector2(0.0, -46.0 * sin(PI * clampf(leg - 1.0, 0.0, 1.0)))
-			flap = 0.86
-		var bob := sin(t * 22.0 + float(i)) * 3.0
-		_draw_icon(self, "sparrow", at + Vector2(0.0, bob), flap * 1.05)
-	# 收尾：至少一隻在飛時補個小字，讓玩家懂「麻雀正在趕路」
-	if not sp_fly.is_empty():
-		var far := Vector2.ZERO
-		for e2 in sp_fly:
-			far = far.max(e2["to"])
-		COMIC.ctext(self, font, clampf(far.x, G.FX0 + 40.0, G.FX1 - 40.0), far.y - 26.0, "咻——", 11, Color("#c99a6b"), 2.0)
-
 
 func _arc_band(ctr: Vector2, r0: float, r1: float, a0: float, seg: int) -> PackedVector2Array:
 	var pts := PackedVector2Array()
@@ -5860,6 +5784,7 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("轉成滑行方向・速度不變")
 		"roar":
 			parts.append("吼叫：場上每隻小豬接力 +%d" % int(d.get("roar", 2)))
+			parts.append("全盤動物嚇到亂跑，結算時回原位")
 		"flock":
 			parts.append("每多一隻同種 +%d 聲勢（最多 8 隻）" % int(d.get("flock_step", 2.0)))
 		"thorn":

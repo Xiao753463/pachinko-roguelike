@@ -433,30 +433,79 @@ func move_to(idx: int, cx: int, cy: int, rot: int, bans: Array = []) -> bool:
 	return true
 
 
-# v5.0 麻雀「受驚逃竄」：獅吼時把場上每隻麻雀搬去天空區的隨機空格（1×1），
-# 回傳 [{idx, from, to}]，畫面上再補飛行動畫。搬不動（找不到空位）的就留在原地。
-func scatter_sparrows() -> Array:
+# v5.0 獅吼「全盤亂跑」：把所有實體動物（中層、非園方設施、非鐵樁、非洞口）搬到同區的隨機空格。
+# 每隻第一次被搬時記下原位 p["home"]，球結算時由 restore_homes() 全部放回去。
+# 回傳 [{idx, id, from, to}] 給畫面做特效。
+func scramble_animals(skip_idx := -1) -> Array:
 	var moved: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(Time.get_ticks_usec())
-	var rows: Vector2i = DB.region_rows_of("sky")
 	for idx in parts.size():
+		if idx == skip_idx:
+			continue
 		var p: Dictionary = parts[idx]
-		if not alive(p) or String(p["id"]) != "sparrow":
+		if not alive(p) or int(p["layer"]) != DB.L_MID:
+			continue
+		if bool(p.get("hazard", false)) or bool(p.get("seed", false)) or _is_peg(p):
+			continue
+		var d: Dictionary = DB.def(String(p["id"]))
+		if String(d.get("shape", "")) == "zone" or String(d.get("eff", "")) == "pocket":
 			continue
 		var from: Vector2 = center_of(p)
+		var o_cx := int(p["cx"])
+		var o_cy := int(p["cy"])
+		var o_rot := int(p["rot"])
+		var fp := foot(String(p["id"]), int(p["rot"]))
+		var rows: Vector2i = DB.region_rows_of(String(DB.def(String(p["id"])).get("region", "land")))
 		var ok := false
-		for k in 60:
-			var cx := rng.randi_range(0, G.COLS - 1)
-			var cy := rng.randi_range(rows.x, rows.y)
-			if cx == int(p["cx"]) and cy == int(p["cy"]):
+		for k in 80:
+			var cx := rng.randi_range(0, maxi(0, G.COLS - fp.x))
+			var cy := rng.randi_range(rows.x, maxi(rows.x, rows.y - fp.y + 1))
+			if cx == o_cx and cy == o_cy:
 				continue
-			if move_to(idx, cx, cy, 0):
+			if move_to(idx, cx, cy, int(p["rot"])):
 				ok = true
 				break
 		if ok:
-			moved.append({"idx": idx, "from": from, "to": center_of(parts[idx])})
+			if not p.has("home"):
+				p["home"] = {"cx": o_cx, "cy": o_cy, "rot": o_rot}
+			moved.append({"idx": idx, "id": String(p["id"]), "from": from, "to": center_of(p)})
 	return moved
+
+
+func has_homes() -> bool:
+	for p in parts:
+		if alive(p) and p.has("home"):
+			return true
+	return false
+
+
+# 結算還原：先把所有被搬動的動物移出格子，再逐一放回原位（避免互相卡位）
+func restore_homes() -> int:
+	var list: Array = []
+	for idx in parts.size():
+		var p: Dictionary = parts[idx]
+		if alive(p) and p.has("home"):
+			list.append(idx)
+	if list.is_empty():
+		return 0
+	for idx in list:
+		_release(idx, parts[idx])
+		_free_body(idx)
+	for idx in list:
+		var p: Dictionary = parts[idx]
+		var h: Dictionary = p["home"]
+		var fp := foot(String(p["id"]), int(h["rot"]))
+		p["cx"] = int(h["cx"])
+		p["cy"] = int(h["cy"])
+		p["rot"] = int(h["rot"])
+		p["cw"] = fp.x
+		p["ch"] = fp.y
+		_occupy(idx, p)
+		_spawn_body(idx)
+		p.erase("home")
+	recalc_boost()
+	return list.size()
 
 
 func place_unoccupy(idx: int) -> void:

@@ -76,7 +76,7 @@ var chip_add := 0              # v4.67 鐵剪：撞鐵樁、設施多削 N 點�
 var charge_mul := 0.0          # v4.67 象腳印章：衝撞甩出速度 ×(1+N)
 var charge_combo := 0          # v4.67 象腳印章：衝撞時接力 +N
 var haz_break_pts := 0.0       # 動土典禮鐵鎚：拆掉園方設施時聲勢再 +N
-var _scatter_pending := false  # v5.0 麻雀搬家：一次獅吼只排一次，避免每顆球各搬一次
+var _scramble_pending := false  # v5.0 獅吼亂跑：一次吼叫只排一次搬遷，避免每顆球各搬一次
 
 
 func setup(host_node: Node2D, board_node, score_mgr) -> void:
@@ -414,13 +414,6 @@ func _apply_fields(b: RigidBody2D, fields: Array) -> void:
 				_scatter_sparrows(b, ctr)
 		elif eff == "decel":
 			b.linear_velocity *= 0.62
-			# v5.0 蝸牛「受驚縮殼」：被獅子吼過後 3 秒內縮成硬殼彈墊，球被往上彈並沾黏液
-			if f.has("shell_t") and float(Time.get_ticks_msec()) * 0.001 < float(f["shell_t"]):
-				b.linear_velocity = Vector2(b.linear_velocity.x * 0.7, -maxf(b.linear_velocity.length() * 0.9, 420.0 * G.BALL_SPEED))
-				STATES.add(b, "slime")
-				_sonic_step(b)
-				if host.has_method("on_snail_pad"):
-					host.on_snail_pad(b, ctr)
 		elif eff == "slide":
 			# 滑行（企鵝）：方向轉成企鵝面向（旋轉 0° 朝右），速率不變（太慢的球給一點底速，免得停在冰上）
 			var sdir := Vector2.RIGHT.rotated(deg_to_rad(float(int(f.get("rot", 0)))))
@@ -1323,51 +1316,6 @@ func _scatter_sparrows(ball: RigidBody2D, at: Vector2) -> void:
 			host.on_scatter(ball, at, hit)
 
 
-# 麻雀「受驚救球」：獅子吼叫時，麻雀飛到小豬正下方排成臨時彈墊（每球擋一次落地）
-func _sparrow_rescue(ball: RigidBody2D) -> bool:
-	var found := false
-	for q in board.parts:
-		if not board.alive(q) or String(q["id"]) != "sparrow":
-			continue
-		found = true
-		break
-	if not found:
-		return false
-	if int(ball.get_meta("pad")) > 0:
-		return false
-	ball.set_meta("pad", 1)
-	if host.has_method("on_sparrow_rescue"):
-		host.on_sparrow_rescue(ball)
-	# v5.0：獅吼當下麻雀「真的嚇跑」——搬到同區隨機空格，等球結算再飛回來接
-	if not _scatter_pending:
-		_scatter_pending = true
-		call_deferred("_sparrow_scatter_late")
-	return true
-
-
-# 麻雀搬家（延後一幀做，因為這裡常在碰撞回呼裡，不能直接增刪物理body）
-func _sparrow_scatter_late() -> void:
-	_scatter_pending = false
-	var moved: Array = board.scatter_sparrows()
-	if moved.is_empty():
-		return
-	if host.has_method("on_sparrow_scatter"):
-		host.on_sparrow_scatter(moved)
-
-
-# 落到終點站時如果有麻雀彈墊：消耗一次、把球彈回上方，不結算
-func _pad_bounce(ball: RigidBody2D) -> bool:
-	if int(ball.get_meta("pad")) <= 0:
-		return false
-	ball.set_meta("pad", 0)
-	ball.set_meta("settled", false)
-	var x := clampf(ball.position.x + randf_range(-40.0, 40.0), G.FX0 + 60.0, G.FX1 - 60.0)
-	ball.global_position = Vector2(x, G.LAND_Y - 60.0)
-	ball.linear_velocity = Vector2(randf_range(-90.0, 90.0), -820.0 * G.BALL_SPEED)
-	if host.has_method("on_pad_bounce"):
-		host.on_pad_bounce(ball, Vector2(x, G.LAND_Y))
-	return true
-
 
 # 蝙蝠：找最近一隻「會給這種狀態」的動物（濕透／帶電夥伴）
 func _state_part(ball: RigidBody2D, idx: int, kind: String) -> Vector2:
@@ -1405,8 +1353,6 @@ func _state_part(ball: RigidBody2D, idx: int, kind: String) -> Vector2:
 #   大象 超重砲口／水砲連發｜長頸鹿 滑道主幹／沿途點名｜兔子 血脈繼承／受驚生子
 #   鼴鼠 碎樁開洞／魚腥標記｜蝸牛 黏液起點／受驚縮殼
 # =====================================================================
-const RAGE_T := 3.0            # 倉鼠受驚狂奔的秒數
-const SNAIL_SHELL_T := 3.0     # 蝸牛縮殼彈墊的秒數
 const SWAT_R := 1.0            # 蛇氣流掃蕩半徑（格，含緊鄰的鄰居）
 const WET_SPLASH_R := 1.5      # 大象水砲半徑（格）
 const MOLE_HOLES := 3          # 鼴鼠一場最多多開幾個洞
@@ -1561,54 +1507,6 @@ func _giraffe_tick(ball: RigidBody2D) -> void:
 			if host.has_method("on_giraffe_grind"):
 				host.on_giraffe_grind(ball, c)
 		_swat(ball, p)
-
-
-# 兔子「受驚生子」：不用被撞，原地噴 1 隻援軍（繼承母球狀態）
-func _rabbit_scare(src: RigidBody2D) -> int:
-	var n := 0
-	for p in board.parts:
-		if not board.alive(p) or String(p["id"]) != "rabbit":
-			continue
-		if balls.size() >= MAX_BALLS:
-			continue
-		var c: Vector2 = board.raw_center_of(p)
-		var child := spawn(c + Vector2(0, -18),
-			Vector2(randf_range(-120.0, 120.0), -320.0 * G.BALL_SPEED),
-			Color("#ffd6e8"), int(src.get_meta("splits")) + 1, {}, String(src.get_meta("btype")))
-		if child == null:
-			continue
-		child.set_meta("st", (src.get_meta("st") as Dictionary).duplicate())
-		child.set_meta("carry", int(src.get_meta("carry")))
-		n += 1
-		if host.has_method("on_rabbit_scare"):
-			host.on_rabbit_scare(c)
-	return n
-
-
-# 倉鼠「受驚狂奔」：滾輪 3 倍狂暴轉速
-func _hamster_rage() -> int:
-	var n := 0
-	for p in board.parts:
-		if not board.alive(p) or String(p["id"]) != "hamster":
-			continue
-		p["rage_t"] = float(Time.get_ticks_msec()) * 0.001 + RAGE_T
-		n += 1
-		if host.has_method("on_hamster_rage"):
-			host.on_hamster_rage(board.center_of(p))
-	return n
-
-
-# 蝸牛「受驚縮殼」：原地縮成硬殼彈墊 3 秒，球碰上去沾黏液＋被彈開
-func _snail_scare() -> int:
-	var n := 0
-	for p in board.parts:
-		if not board.alive(p) or String(p["id"]) != "snail":
-			continue
-		p["shell_t"] = float(Time.get_ticks_msec()) * 0.001 + SNAIL_SHELL_T
-		n += 1
-		if host.has_method("on_snail_scare"):
-			host.on_snail_scare(board.center_of(p))
-	return n
 
 
 # =====================================================================
@@ -1857,11 +1755,7 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		elif eff == "wheel":
 			var tan2 := Vector2(-dir.y, dir.x)
 			var sgn := 1.0 if int(p.get("spin", 1)) >= 0 else -1.0
-			# v5.0 倉鼠「受驚狂奔」：獅子吼過之後 3 秒內滾輪 3 倍狂暴轉速
-			var rage := 1.0
-			if p.has("rage_t") and float(Time.get_ticks_msec()) * 0.001 < float(p["rage_t"]):
-				rage = 3.0
-			ball.linear_velocity += (tan2 * 220.0 * sgn * rage + dir * 90.0) * G.BALL_SPEED
+			ball.linear_velocity += (tan2 * 220.0 * sgn + dir * 90.0) * G.BALL_SPEED
 			# v5.0 倉鼠「馬達發電／甩膠」：帶電 → 3 顆球形閃電；黏液 → 甩滿周圍 1 格
 			if STATES.has(ball, "volt"):
 				score.add_combo(3)
@@ -1936,16 +1830,13 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 		score.add_combo(int(d.get("roar", 2)) * n_live)
 		if host.has_method("on_roar"):
 			host.on_roar(ball, p, int(d.get("roar", 2)) * n_live)
-		# v5.0 麻雀「受驚救球」：全場麻雀飛到小豬正下方排成臨時彈墊（每球擋一次落地）
-		for q in balls:
-			if is_instance_valid(q):
-				_sparrow_rescue(q)
-		# v5.0 生態恐懼鏈：兔子原地噴援軍、倉鼠 3 倍狂奔、蝸牛縮殼＋噴黏液池
-		_rabbit_scare(ball)
-		_hamster_rage()
-		_snail_scare()
-		if host.has_method("on_fear_chain"):
-			host.on_fear_chain(ball, board.center_of(p))
+		# v5.0 獅吼：全盤動物（天空／陸地／海洋）一起嚇到亂跑，各自搬到同區隨機空格；
+		# 等球結算時再由 restore_homes() 全部放回原位。物理回呼裡不能搬身體，延後一幀。
+		if not _scramble_pending:
+			_scramble_pending = true
+			call_deferred("_scramble_late", idx)
+		if host.has_method("on_roar_scramble"):
+			host.on_roar_scramble(board.center_of(p))
 	elif eff == "catch":
 		# 接住再丟：物理回呼裡不能凍結球，延後到下一幀
 		if int(ball.get_meta("catches")) < CATCH_MAX:
@@ -2359,6 +2250,18 @@ func charge_dir(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> Ve
 
 
 # =====================================================================
+# 獅吼亂跑（延後一幀做，因為這裡常在碰撞回呼裡，不能直接搬物理body）
+# =====================================================================
+func _scramble_late(idx := -1) -> void:
+	_scramble_pending = false
+	var moved: Array = board.scramble_animals(idx)
+	if moved.is_empty():
+		return
+	if host.has_method("on_roar_scramble_moved"):
+		host.on_roar_scramble_moved(moved)
+
+
+# =====================================================================
 # 導引（guide）：長頸鹿。小豬貼著長條身體的那一側，沿長軸滑到底，滑到底再拿 guide_pts 的分。
 # 方向：撞上時沿長軸的速度分量；分量太小就往下滑（橫擺時沿原本的水平方向）。
 # =====================================================================
@@ -2706,9 +2609,11 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))
 	var pocket: Dictionary = board.pocket_at(x)
-	# v5.0 麻雀彈墊：受過驚嚇的場次裡，麻雀托住這顆球一次，把牠頂回上方（不結算）
-	if _pad_bounce(ball):
-		return
+	# v5.0 獅吼亂跑：第一顆球結算時，全盤動物放回原位（之後吼叫才又會重新亂跑）
+	if board.has_homes():
+		board.restore_homes()
+		if host.has_method("on_scramble_restore"):
+			host.on_scramble_restore()
 	# v5.0 防死鎖（單球迴圈體力）：蛤蜊 1 次、電鰻 1 次、鯨魚 2 次，超過就照常進站結算
 	if not pocket.is_empty():
 		var rp: Dictionary = DB.def(String(pocket["id"]))
