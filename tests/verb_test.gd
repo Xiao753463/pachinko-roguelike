@@ -88,6 +88,36 @@ func _extra_tests() -> void:
 	await _test_sky()
 	await _test_land()
 	await _test_sea()
+	_test_testmode()
+
+
+# v5.1 隱藏測試關（F2）：無限發射、無限派遣點、全部動物分頁
+func _test_testmode() -> void:
+	var pool: Array = game.test_pool()
+	var pages: int = game.test_pages()
+	game._toggle_test()
+	var on_ok: bool = game.test_mode and game.balls_max == game.TEST_DISPATCH \
+		and game.place_cap() == game.TEST_DISPATCH and game.hand.size() == min(game.TEST_HAND, pool.size()) \
+		and pages >= 1
+	var saw_sea: bool = false
+	for id in pool:
+		if DB.region_of(String(id)) == "sea":
+			saw_sea = true
+	_check("test_mode_on", on_ok and saw_sea, "pool=%d pages=%d hand=%d" % [pool.size(), pages, game.hand.size()])
+	# 換頁：第二頁的第一張跟第一頁不同
+	var first0: String = String(game.hand[0]["id"])
+	game._test_flip(1)
+	var first1: String = String(game.hand[0]["id"]) if game.hand.size() > 0 else ""
+	_check("test_mode_paging", first1 != "" and first1 != first0 and game.test_page == 1, "%s->%s" % [first0, first1])
+	# 打完一投不會過關、不會清盤、派遣點回到滿
+	var bi: int = game.ball_index
+	var lv: int = game.level
+	game._after_shot()
+	_check("test_mode_infinite", game.ball_index == bi + 1 and game.level == lv
+		and game.balls_max == game.TEST_DISPATCH and game.place_cap() == game.TEST_DISPATCH,
+		"ball=%d lv=%d" % [game.ball_index, game.level])
+	game._toggle_test()
+	_check("test_mode_off", not game.test_mode and game.balls_max == 5, "balls_max=%d" % game.balls_max)
 
 
 #   roar   獅子：連擊 +1（自己）＋吼叫 2 × 場上球數

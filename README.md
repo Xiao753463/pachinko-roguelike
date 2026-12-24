@@ -1771,3 +1771,15 @@ python tests/make_font.py
 - **一起移除**（使用者選「全部拿掉」）：麻雀 `pad` 救球彈墊、`sp_fly` 飛行佇列、兔子受驚噴援軍、倉鼠 3 倍狂暴、蝸牛縮殼彈墊（`shell_t`），連 `on_*` 回呼與盤面 skip 一起刪。
 
 驗證：`verb_test` 的 `sky_sparrow_scatter` → `sky_roar_scramble`（麻雀／兔子／螃蟹三區都搬到別格且都記住原位、獅子不動）、新增 `sky_scramble_restore`（結算後三隻全部回原位且 `home` 清空）、`sky_pad` → `sky_no_pad`（沒 pad 就照常結算）、`land_fear_chain` → `land_no_fear_chain`（吼叫不再噴球、不再狂暴、蝸牛效果帶不參與位移），11 支測試全綠。截圖 `shots/roar_before.png`、`shots/roar_scrambled2.png`、`shots/roar_restored.png`。
+
+## v5.1 隱藏測試關（F2）
+給開發／驗收用的除錯關卡，**任何畫面（含序章、派系選擇）按 `F2` 都能開關**，不用改存檔、不用作弊碼。
+
+- **無限發射**：`balls_max = place_left = 999`。打完一投不會判過關、不會清盤、不會跳下一關，`ball_index` 只會往前推一格繼續投。
+- **無限派遣點**：`place_cap()`／`_dispatch_for_ball()` 在測試關直接回 999，派遣點永遠 `∞`。
+- **全部動物**：`test_pool()` 直接掃 `DB.card_ids()`，排除園方設施（`hazard`）與洞口／效果帶（`shape == zone`、`eff == pocket`），依 天空→陸地→海洋 排序，共 **35 隻**；一頁 8 張、共 **5 頁**，用 `[` `]` 或 `Tab` 換頁（`_refill_hand_test()` 每次換頁都補滿，打出去不會消耗牌庫）。
+- **乾淨盤面**：`_start_level()` 在測試關跳過 `_seed_hazards()` 與 `_seed_coins()`，方便單獨觀察動物行為。
+- **回到正常遊戲**：再按一次 `F2` 會 `start_run()` 重開一局普通局（等級 1、`balls_max` 5、派遣點 2/5）。
+- **UI**：HUD 右上紅字「★隱藏測試關（F2 關閉）・發射 ∞・派遣點 ∞」；手牌標題顯示「測試關 手牌 N（第 k/5 頁）」；開場卡與頁尾的球數都顯示 `∞`；派系選擇畫面底部有小字提示。
+
+驗證：`tests/verb_test.gd` 新增 `test_mode_on`（35 隻、5 頁、手牌 8、派遣點 999、含海洋動物）、`test_mode_paging`（換頁換一批）、`test_mode_infinite`（打完一投等級不變、發射數與派遣點仍滿）、`test_mode_off`（關閉後 `balls_max` 回 5），`verb_test` 12 支全綠。截圖 `shots/test_mode_on.png`、`shots/test_mode_board.png`、`shots/test_mode_page4.png`、`shots/test_mode_page5.png`。

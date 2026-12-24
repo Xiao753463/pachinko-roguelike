@@ -175,6 +175,8 @@ var shake_amp := 0.0
 var shake_phase := 0.0
 
 var state := "select"
+# v5.1 隱藏測試關（F2 開關）：無限發射次數、無限派遣點、全部動物自由擺
+var test_mode := false
 var school := "nail"
 var level := 1
 var level_score := 0.0
@@ -523,6 +525,85 @@ func _slowmo() -> void:
 	slowmo_on = false
 
 
+# =====================================================================
+# v5.1 隱藏測試關（F2）：無限發射次數、無限派遣點、全部動物自由擺
+# =====================================================================
+const TEST_DISPATCH := 999
+const TEST_HAND := 8      # 一頁 8 張（約 76px 寬，字還讀得清楚）；[ ] 或 Tab 換頁
+
+var test_page := 0
+var _test_pool_cache: Array = []
+
+
+# 測試關可擺的全部零件：非園方設施、非洞口，照 天空→陸地→海洋→其他 排好
+func test_pool() -> Array:
+	if not _test_pool_cache.is_empty():
+		return _test_pool_cache
+	var order := {"sky": 0, "land": 1, "sea": 2}
+	var rows: Array = []
+	for id in DB.card_ids():
+		var sid := String(id)
+		var d: Dictionary = DB.def(sid)
+		if DB.is_hazard(sid):
+			continue
+		if String(d.get("shape", "")) == "zone" or String(d.get("eff", "")) == "pocket":
+			continue
+		rows.append({"id": sid, "reg": int(order.get(String(d.get("region", "")), 3)),
+			"w": int(d.get("w", 1)) * int(d.get("h", 1)), "nm": String(d.get("name", sid))})
+	rows.sort_custom(func(a, b):
+		if int(a["reg"]) != int(b["reg"]):
+			return int(a["reg"]) < int(b["reg"])
+		if int(a["w"]) != int(b["w"]):
+			return int(a["w"]) < int(b["w"])
+		return String(a["nm"]) < String(b["nm"]))
+	for r in rows:
+		_test_pool_cache.append(String(r["id"]))
+	return _test_pool_cache
+
+
+func test_pages() -> int:
+	return maxi(1, int(ceil(float(test_pool().size()) / float(TEST_HAND))))
+
+
+func _refill_hand_test() -> void:
+	hand.clear()
+	var pool := test_pool()
+	test_page = wrapi(test_page, 0, test_pages())
+	var start := test_page * TEST_HAND
+	for i in TEST_HAND:
+		var k := start + i
+		if k >= pool.size():
+			break
+		hand.append({"id": String(pool[k]), "placed": false, "part": -1})
+
+
+func _test_flip(d: int) -> void:
+	if not test_mode:
+		return
+	test_page = wrapi(test_page + d, 0, test_pages())
+	_refill_hand_test()
+	message = "測試關：第 %d/%d 頁手牌（[ ] 或 Tab 換頁）" % [test_page + 1, test_pages()]
+	message_t = 2.2
+	queue_redraw()
+
+
+func _toggle_test() -> void:
+	test_mode = not test_mode
+	if test_mode:
+		test_page = 0
+		var sc: String = school if school != "" else String(DB.SCHOOLS[0]["id"])
+		start_run(sc)
+		balls_max = TEST_DISPATCH
+		place_left = TEST_DISPATCH
+		message = "★隱藏測試關★ 無限發射・派遣點 ∞・全部動物（[ ] 或 Tab 換頁，F2 關閉）"
+		message_t = 6.0
+	else:
+		start_run(school if school != "" else String(DB.SCHOOLS[0]["id"]))
+		message = "隱藏測試關關閉（重開一局普通局）"
+		message_t = 2.4
+	queue_redraw()
+
+
 func start_run(school_id: String) -> void:
 	school = school_id
 	# v5.0 微子彈時間：開新局一定把時間縮放歸零，免得慢動作卡住整局
@@ -557,6 +638,10 @@ func start_run(school_id: String) -> void:
 	relic_sell_pick = -1
 	_sync_relics()
 	_start_level()
+	if test_mode:
+		balls_max = TEST_DISPATCH
+		level_score = 0.0
+		place_left = TEST_DISPATCH
 
 
 func _start_level() -> void:
@@ -594,8 +679,10 @@ func _start_level() -> void:
 	# 起始釘子就是「可破壞的釘子」，不再另外撒木箱路障
 	_seed_base_pegs()
 	_seed_slots()
-	_seed_hazards()
-	_seed_coins()
+	# 測試關：不撒園方設施與金幣，盤面乾淨好擺（金幣只在補給站有用）
+	if not test_mode:
+		_seed_hazards()
+		_seed_coins()
 	relic_used.clear()
 	relic_last_combo = 0
 	_sync_relics()
@@ -829,11 +916,15 @@ func _is_hazard(idx: int) -> bool:
 
 # 派遣點上限＝派系上限＋額外派遣點（v4.56：點數會留到下一隻小豬，但不能超過上限）
 func place_cap() -> int:
+	if test_mode:
+		return TEST_DISPATCH
 	return DB.dispatch_of(school) + place_extra + int(relic_mod("dispatch_cap"))
 
 
 # 這隻小豬開始時的派遣點：每關第 1 隻給開局點數，之後每隻補充 gain 點、累積到上限為止
 func _dispatch_for_ball() -> int:
+	if test_mode:
+		return TEST_DISPATCH
 	if ball_index == 0:
 		return mini(place_cap(), DB.dispatch_start_of(school) + place_extra + int(relic_mod("dispatch_start")))
 	return mini(place_cap(), place_left + DB.dispatch_gain_of(school) + int(relic_mod("dispatch_gain")))
@@ -1097,6 +1188,11 @@ func _begin_ball() -> void:
 
 
 func _recycle_hand() -> void:
+	if test_mode:
+		# 測試關：手牌不進棄牌區（下一顆球會重新發整頁，方便反覆擺同一隻）
+		for h in hand:
+			h["placed"] = false
+		return
 	# 這回合沒放上機台的牌進棄牌區；放上機台的牌留在機台（這關不會再回來）
 	for h in hand:
 		if not bool(h["placed"]):
@@ -1106,6 +1202,9 @@ func _recycle_hand() -> void:
 
 # 從牌庫抽 DRAW_PER_BALL 張；牌庫不足就抽剩下的，把棄牌區洗回牌庫後補滿（v4.53）
 func _refill_hand() -> void:
+	if test_mode:
+		_refill_hand_test()
+		return
 	if deck == null:
 		hand.clear()
 		return
@@ -1215,6 +1314,14 @@ func _after_shot() -> void:
 	ball_index += 1
 	relic_last_combo = int(score.combo)
 	score.begin_shot()
+	# 測試關：不判過關、不清盤，直接補滿手牌與派遣點再發下一顆
+	if test_mode:
+		balls_max = TEST_DISPATCH
+		_begin_ball()
+		place_left = TEST_DISPATCH
+		_add_float(Vector2(505, 62), "+%d 分" % int(shot), COMIC.YEL if shot > 0.0 else Color("#b9b6cf"), 18)
+		queue_redraw()
+		return
 	# 只要這顆球結算完就已經達到門檻，直接過關，不用把 5 顆球打完
 	if level_score >= target or ball_index >= balls_max:
 		_finish_level()
@@ -3295,6 +3402,10 @@ func on_ball_missed(pos: Vector2, reason: String) -> void:
 # =====================================================================
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		# v5.1 隱藏測試關：F2 任何時候都有效（含序章、標題畫面）
+		if event.keycode == KEY_F2:
+			_toggle_test()
+			return
 		# 序章：Esc 跳過，其他鍵翻下一張
 		if state == "prologue" and event.keycode != KEY_F1:
 			if event.keycode == KEY_ESCAPE:
@@ -3309,6 +3420,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F1:
 				debug = not debug
 				return
+			KEY_BRACKETLEFT:
+				if test_mode:
+					_test_flip(-1)
+					return
+			KEY_BRACKETRIGHT, KEY_TAB:
+				if test_mode:
+					_test_flip(1)
+					return
 			KEY_P:
 				show_path = not show_path
 				message = "路線預覽：%s" % ("開" if show_path else "關")
@@ -5412,6 +5531,8 @@ func _draw_hud(font: Font) -> void:
 	COMIC.rrect_outline(self, HUD_COIN, 15.0, C_INK, 3.0)
 	COMIC.disc(self, HUD_COIN.position + Vector2(18, 15), 8.5, COMIC.YEL, 2.0)
 	COMIC.text(self, font, HUD_COIN.position + Vector2(32, 21), "代幣 %d" % coin_total, 13, C_INK, 0.0)
+	if test_mode:
+		COMIC.text(self, font, Vector2(246, 118), "★隱藏測試關（F2 關閉）・發射 ∞・派遣點 ∞", 12, COMIC.RED, 0.0)
 	if hover_ball >= 0:
 		_draw_ball_tip(font)
 
@@ -5425,7 +5546,11 @@ func _ball_dot_pos(i: int) -> Vector2:
 func _draw_ball_row(font: Font) -> void:
 	if state == "select":
 		return
-	var n := balls_max - mini(ball_index, balls_max)
+	# 測試關球數是 ∞：托盤只畫接下來 8 顆，避免 999 顆全部排到畫面外
+	var show_max := balls_max
+	if test_mode:
+		show_max = mini(balls_max, ball_index + 8)
+	var n := show_max - mini(ball_index, show_max)
 	if n <= 0:
 		return
 	# 球種托盤：深色圓角板，從拉把往左延伸，長度跟著剩餘球數收短
@@ -5436,7 +5561,7 @@ func _draw_ball_row(font: Font) -> void:
 	COMIC.rrect_outline(self, tray, 16.0, C_INK, 4.0)
 	COMIC.text(self, font, Vector2(tray.position.x + 2.0, 978), "待命小豬（點選或滑過看說明）", 10,
 		Color(1, 1, 1, 0.72), 0.0)
-	for i in range(ball_index, balls_max):
+	for i in range(ball_index, show_max):
 		var p := _ball_dot_pos(i)
 		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
 		var cur := i == ball_index
@@ -5570,9 +5695,15 @@ func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float =
 
 func _draw_hand(font: Font) -> void:
 	COMIC.panel(self, _hand_panel(), COMIC.CREAM, 4.0, 7.0)
-	COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
-		"手牌 %d　派遣點 %d/%d　（擺上機台扣點・拖回手牌退點・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap()],
-		10, COMIC.RED if place_left <= 0 else COMIC.INK, 0.0)
+	if test_mode:
+		COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
+			"測試關　手牌 %d（第 %d/%d 頁・[ ] 或 Tab 換頁）　派遣點 ∞　F2 關閉" %
+			[hand.size(), test_page + 1, test_pages()],
+			10, COMIC.RED, 0.0)
+	else:
+		COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
+			"手牌 %d　派遣點 %d/%d　（擺上機台扣點・拖回手牌退點・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap()],
+			10, COMIC.RED if place_left <= 0 else COMIC.INK, 0.0)
 	for i in hand.size():
 		var r := _hand_rect(i)
 		var id := String(hand[i]["id"])
@@ -5671,7 +5802,8 @@ func _draw_status(font: Font) -> void:
 	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 41.0, "%d" % int(shown), 20, C_INK, 0.0)
 	# 結算時這個位置是算式條
 	if state != "settle":
-		COMIC.ctext(self, font, 360, 1312, "每關 %d 隻小豬　分數過突破線就解放園區　同關機台保留" % balls_max, 10, Color(1, 1, 1, 0.55), 1.2)
+		COMIC.ctext(self, font, 360, 1312, "每關 %s 隻小豬　分數過突破線就解放園區　同關機台保留" %
+		("∞" if test_mode else str(balls_max)), 10, Color(1, 1, 1, 0.55), 1.2)
 
 
 # 即時分數：這一投現在結算會拿到的分數（接力 × 目前聲勢，扣完管理費；跟 _after_shot 同一套函式）
@@ -6449,9 +6581,10 @@ func _draw_intro_card(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 82.0, String(info["area"]), 44, COMIC.YEL, 4.5)
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 128.0, String(info["line"]), 19, C_INK, 0.0)
 	COMIC.ctext(ci, font, G.VIEW_W * 0.5, card.position.y + 162.0,
-		"突破線 %d%s　小豬 %d 隻　點一下開始" % [int(target),
-			("（園方加強戒備 +%d%%）" % roundi((act_mul(level) - 1.0) * 100.0)) if act_mul(level) > 1.0 else "", balls_max],
-		12, COMIC.RED if act_mul(level) > 1.0 else C_SLATE, 0.0)
+		"突破線 %d%s　小豬 %s　點一下開始" % [int(target),
+			("（園方加強戒備 +%d%%）" % roundi((act_mul(level) - 1.0) * 100.0)) if act_mul(level) > 1.0 else "",
+			"∞" if test_mode else str(balls_max)],
+		12, COMIC.RED if (act_mul(level) > 1.0 or test_mode) else C_SLATE, 0.0)
 	_intro_hazard_line(ci, font, card.end.y + 34.0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -6617,6 +6750,9 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.ctext(ci, font, 360, 264, "一關 %d 隻小豬．每隻抽 %d 張，花派遣點派夥伴上機台" % [BALLS_PER_LEVEL, DRAW_PER_BALL], 13, Color(1, 1, 1, 0.85), 0.0)
 	COMIC.ctext(ci, font, 360, 288, "選一個派系，帶小豬衝撞園方：彈射器往下拉越深越快", 11,
 		Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.9), 0.0)
+	# 隱藏測試關提示（F2）：小字放標題下方，不擋卡片
+	COMIC.ctext(ci, font, 360, 308, "F2：隱藏測試關（無限發射・無限派遣點・全部動物）", 10,
+		Color(1, 1, 1, 0.42), 0.0)
 	for i in DB.SCHOOLS.size():
 		var s: Dictionary = DB.SCHOOLS[i]
 		var r := _school_rect(i)
