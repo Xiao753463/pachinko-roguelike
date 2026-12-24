@@ -160,6 +160,9 @@ var score = null
 var deck = null
 # v5.0 獅吼亂跑：紀錄動物「原位→新位」的拖影，讓玩家看見牠們是嚇跑的
 var scramble_fx: Array = []
+# v5.0 換位滑行：零件不是瞬間出現在新格，而是從舊格「快速滑」到新格（純視覺，碰撞已在新格）
+const SLIDE_T := 0.26
+var slides: Array = []  # {idx, vec, t0, dur}
 # v5.0 微子彈時間：跨物種反應的時間戳與狀態
 var react_times: Array = []
 var slowmo_on := false
@@ -2060,6 +2063,7 @@ func _process(delta: float) -> void:
 	state_t += delta
 	_update_hit_stop()
 	_update_knockback(delta)
+	_update_slides(delta)
 	_update_cam(delta)
 	_update_shake(delta)
 	_update_fx(delta)
@@ -2211,6 +2215,8 @@ func _update_hit_stop() -> void:
 # 被擊中的零件往後退一點再彈回（純視覺偏移，碰撞位置不變）
 func _update_knockback(delta: float) -> void:
 	for p in board.parts:
+		if bool(p.get("sliding", false)):
+			continue  # 正在滑行（獅吼換位）的零件，偏移由 _update_slides 接管
 		var o: Vector2 = p.get("off", Vector2.ZERO)
 		if o == Vector2.ZERO:
 			continue
@@ -2218,6 +2224,45 @@ func _update_knockback(delta: float) -> void:
 		if no.length() < 0.4:
 			no = Vector2.ZERO
 		p["off"] = no
+
+
+# 獅吼換位：零件從舊格滑到新格（ease-out，0.26 秒），純視覺；滑完把偏移歸零
+func _update_slides(_delta: float) -> void:
+	if slides.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	for i in range(slides.size() - 1, -1, -1):
+		var s: Dictionary = slides[i]
+		var idx := int(s["idx"])
+		var p: Dictionary = board.parts[idx] if idx >= 0 and idx < board.parts.size() else {}
+		var k := float(now - int(s["t0"])) / float(s["dur"])
+		if k >= 1.0 or p.is_empty() or not board.alive(p):
+			if not p.is_empty() and board.alive(p):
+				p["off"] = Vector2.ZERO
+				p.erase("sliding")
+			slides.remove_at(i)
+			continue
+		var e := 1.0 - pow(1.0 - k, 2.0)
+		p["off"] = (s["vec"] as Vector2) * (1.0 - e)
+
+
+func _start_slide(idx: int, from_pos: Vector2) -> void:
+	if idx < 0 or idx >= board.parts.size():
+		return
+	var p: Dictionary = board.parts[idx]
+	if not board.alive(p):
+		return
+	var vec: Vector2 = from_pos - board.raw_center_of(p)
+	for i in range(slides.size() - 1, -1, -1):
+		if int(slides[i]["idx"]) == idx:
+			slides.remove_at(i)
+	if vec.length() < 1.0:
+		p["off"] = Vector2.ZERO
+		p.erase("sliding")
+		return
+	p["off"] = vec
+	p["sliding"] = true
+	slides.append({"idx": idx, "vec": vec, "t0": Time.get_ticks_msec(), "dur": int(SLIDE_T * 1000.0)})
 
 
 # 發射後的鏡頭：絲滑放大跟著彈珠，結算／回到擺盤時縮回原尺寸
@@ -2924,7 +2969,9 @@ func on_roar_scramble_moved(moves: Array) -> void:
 	for m in moves:
 		var from: Vector2 = m.get("from", Vector2.ZERO)
 		var to: Vector2 = m.get("to", Vector2.ZERO)
-		scramble_fx.append({"from": from, "to": to, "t0": now, "dur": 380})
+		# 不要瞬間出現在新格：從舊格快速滑過去（碰撞已經在新格，這裡只補視覺）
+		_start_slide(int(m.get("idx", -1)), from)
+		scramble_fx.append({"from": from, "to": to, "t0": now, "dur": int(SLIDE_T * 1000.0)})
 		_add_fx(from, (to - from).normalized() * 40.0, 0.3, Color("#cdbba4"), 16.0, "spark")
 		ctr += to
 	_add_shake(SHAKE_BIG * 0.6)
@@ -2932,9 +2979,12 @@ func on_roar_scramble_moved(moves: Array) -> void:
 		_add_fx(ctr / float(moves.size()), Vector2.ZERO, 0.45, Color("#ffe9b0"), 46.0, "ring")
 
 
-# 結算回原位
-func on_scramble_restore() -> void:
+# 結算回原位（before：{idx: 還原前的畫面座標}，一樣用滑的回原位）
+func on_scramble_restore(before := {}) -> void:
 	scramble_fx.clear()
+	if before is Dictionary:
+		for k in before.keys():
+			_start_slide(int(k), before[k])
 	_add_float(Vector2(G.VIEW_W * 0.5, G.LAND_Y - 110.0), "動物們回到原位了", Color("#ffd166"), 15)
 
 

@@ -2609,11 +2609,15 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 	var hits := int(ball.get_meta("hits"))
 	var raw := float(ball.get_meta("raw"))
 	var pocket: Dictionary = board.pocket_at(x)
-	# v5.0 獅吼亂跑：第一顆球結算時，全盤動物放回原位（之後吼叫才又會重新亂跑）
+	# v5.0 獅吼亂跑：第一顆球結算時，全盤動物滑回原位（之後吼叫才又會重新亂跑）
 	if board.has_homes():
+		var before := {}
+		for q in board.parts:
+			if board.alive(q) and q.has("home"):
+				before[int(q["idx"])] = board.center_of(q)
 		board.restore_homes()
 		if host.has_method("on_scramble_restore"):
-			host.on_scramble_restore()
+			host.on_scramble_restore(before)
 	# v5.0 防死鎖（單球迴圈體力）：蛤蜊 1 次、電鰻 1 次、鯨魚 2 次，超過就照常進站結算
 	if not pocket.is_empty():
 		var rp: Dictionary = DB.def(String(pocket["id"]))
