@@ -4,6 +4,13 @@ Night-market pachinko roguelike prototype. Godot 4.8, GDScript, GL Compatibility
 720×1430 portrait, physics at 120 Hz. `README.md` (Traditional Chinese) is the detailed design log,
 one section per version. Read the section for whatever system you touch.
 
+## Specs first (OpenSpec)
+
+- **Before developing:** read the spec of every system you will touch, in `openspec/specs/<name>/spec.md`. They describe what the game does now.
+  `openspec list --specs` lists them, `openspec list` shows changes in progress. Read only the relevant ones, not all of them.
+- **After changing behavior:** update the related specs so they match the code again.
+- **Before pushing:** update `README.md` and commit it. It does not have to be updated with every commit.
+
 ## Project layout
 
 - **Entry scene: `Game.tscn`** → `scripts/v4/game.gd`. Only `scripts/v4/` is live code.
@@ -142,7 +149,7 @@ Dispatching (main session):
 - The main session owns the version bump, `README.md` section, web export and commits.
 
 Rules for every agent:
-- When documents disagree: code > newest `README.md` section > this file > design docs / `openspec/specs`. Report stale docs you find.
+- Report stale docs you find.
 - Stay in your own area. If the fix belongs to another system, report what is needed instead of changing it.
 - Do not commit, push, bump the version, export to `docs/`, or stash / reset the working tree.
 - Do not change balance numbers beyond what was asked; propose them instead.
@@ -158,11 +165,12 @@ Rules for every agent:
 
 Each feature ships as a version bump `v4.NN`. Follow the existing pattern:
 
-1. Code change, plus a new `## v4.NN …` section appended to `README.md` (Chinese) describing the behavior,
-   plus sim / regression numbers. Add or adjust a `tests/*_test` scene and `shots/` screenshot when visual.
+1. Code change plus the related spec updates. Add or adjust a `tests/*_test` scene and `shots/` screenshot when visual.
    Regenerate the font if new characters were added.
    Commit: `v4.NN short english description`.
-2. Re-export the web build into `docs/` and commit separately: `docs: export v4.NN web build`.
+2. Before pushing, append a `## v4.NN …` section to `README.md` (Chinese) for each version, describing the behavior
+   plus sim / regression numbers, and commit it.
+3. Re-export the web build into `docs/` and commit separately: `docs: export v4.NN web build`.
 
 After balance-affecting changes, run `sim5` for all three schools (at least 3 levels) and report the scores.
 
