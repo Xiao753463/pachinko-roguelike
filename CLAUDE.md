@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Night-market pachinko roguelike prototype. Godot 4.8, GDScript, GL Compatibility renderer,
-720×1280 portrait, physics at 120 Hz. `README.md` (Traditional Chinese) is the detailed design log,
+720×1430 portrait, physics at 120 Hz. `README.md` (Traditional Chinese) is the detailed design log,
 one section per version. Read the section for whatever system you touch.
 
 ## Project layout
@@ -11,17 +11,22 @@ one section per version. Read the section for whatever system you touch.
   `scripts/parts_db.gd`, `scripts/run_state.gd`.
 - `scripts/v4/` modules:
   - `geom.gd`: shared geometry constants (board, grid, rail, ball, launch). The single source of truth for drawing and physics.
-  - `part_db.gd`: `PARTS` (29 animals + the `stone` seed peg), `REGIONS` (sky / land / sea), `SCHOOLS` (3 starter decks: nail / split / mult).
-    Use `DB.def(id)`, never raw `PARTS[id]`. Shop, codex and decks use `DB.card_ids()` (excludes `wild` entries such as `stone`).
+  - `part_db.gd`: `PARTS` (39 animal cards + the `stone` seed peg + 6 `hazard` facilities), `REGIONS` (sky / land / sea), `SCHOOLS` (3 starter decks: nail / split / mult).
+    Use `DB.def(id)`, never raw `PARTS[id]`. Shop, codex and decks use `DB.card_ids()` (excludes `wild` entries: `stone` and the hazards).
   - `part_geom.gd`: shape → footprint / collider / outline (`circle rect poly arc badge rotor field zone`).
     Collider and drawing must use the same size source: `rotor` and `arc` use the data size (`DB.def` w/h), not the rotated footprint, so any angle matches what is drawn.
   - `board.gd`: grid occupancy, part bodies, seed pegs, frame, spotlight boost, pockets.
   - `ball_mgr.gd`: ball lifecycle, collisions, field effects, stuck rescue, settlement, trails, path recording.
-  - `score_mgr.gd`, `deck_mgr.gd`: combo and multipliers; draw / discard / reshuffle.
+  - `states.gd`: the 5 pig states (`slime wet fishy volt heavy`): timers plus reversible side effects, no scoring.
+  - `score_mgr.gd`, `deck_mgr.gd`: relay (combo × `relay_mul`), hype and multipliers; draw / discard / reshuffle.
   - `ball_db.gd`: ball types (`TYPES`, `SPECIALS`).
-  - `animal_art.gd`: draws animal features from a part's `look` dict (`back` / `front` / `flock` / `pocket`), layered on the shape body.
+  - `relic_db.gd`, `relic_art.gd`: relics (抗爭道具) data and badges.
+  - `animal_art.gd`: draws animal features from a part's `look` dict (`back` / `front` / `flock` / `pocket`), layered on the shape body;
+    `sprite()` draws the animals that have a hand-drawn image (`sprite` field).
+  - `pig_art.gd`, `hazard_art.gd`: pigs (balls) and facilities.
   - `comic.gd`: palette and drawing helpers (`rrect`, `rrect_outline`, `rays`, …).
-  - `game.gd` (~3900 lines): state machine, input, **all** UI and FX drawing, coins, shop, codex, boss levels.
+  - `game.gd` (~7900 lines): state machine, input, **all** UI and FX drawing, coins, shop, codex, boss levels.
+- `art/`: hand-drawn PNGs supplied by the user (elephant, sparrow, basic pig).
 - `tests/`: headless sims and regression scenes, screenshot scenes, `make_font.py`.
 - `shots/`: verification screenshots (committed).
 - `docs/`: **published GitHub Pages web build** (committed on purpose). `docs/v11`, `v12`, `v13` are old builds.
@@ -29,34 +34,47 @@ one section per version. Read the section for whatever system you touch.
 
 ## Core rules / conventions
 
-- **Everything is procedural.** All visuals are `_draw()` calls and all colliders are built at runtime.
-  The only asset is `assets/ui_font.otf`. Don't add image or texture assets, and don't build nodes in `.tscn` for game objects.
+- **Procedural by default.** All visuals are `_draw()` calls and all colliders are built at runtime.
+  Exceptions are the font (`assets/ui_font.otf`) and the user's hand-drawn sprites in `art/` (elephant, sparrow, basic pig), which are also
+  drawn inside `_draw()`: animals through the `sprite` field and `animal_art.sprite()`, the basic pig in `pig_art.gd`.
+  Add an image only when the user supplies one, and don't build nodes in `.tscn` for game objects.
 - **Data-driven parts and balls.** Parts are animals. A new part is one entry in `part_db.gd` `PARTS` (`shape`, `w/h` in _design cells_,
   shape params, `bounce/kick`, `pts/combo/eff/...`, `cat`, `region`, `look`), plus optionally a `SCHOOLS[i].deck` entry.
   A new ball type is one entry in `ball_db.gd` `TYPES` plus its id in `SPECIALS`. Ball behavior dispatches on the type's `eff`
   (cached as meta `beff`) and reads its numbers with `BDB.param(id, key, default)`; never branch on a ball id.
   Don't special-case them in `board` or drawing code.
   All balls share `BALL_MASS` (0.70) and the default physics material (v4.41, restored in v4.78): a ball type must not change speed or bounciness, so don't add per-type `mass`/`mat_bounce`/`bounce`/`friction`.
-- **Grid density:** `G.GS = 2`. Part data uses design cells; `DB.def()` multiplies `w,h` by `GS` (board is 28×38 cells,
+  Pig states (`states.gd`) may change speed, gravity or mass temporarily, and must restore them when they expire.
+- **Grid density:** `G.GS = 2`. Part data uses design cells; `DB.def()` multiplies `w,h` by `GS` (board is 28×41 cells,
   `CELL = 610/30`). Anything placed or scattered on the grid (pegs, coins, ban zones, arc-blocked area) must scale by `GS`.
   Tooltips still show design-cell sizes.
-- **Regions (v4.39):** the board is split by rows into sky (rows 0–9), land (10–27) and sea (28–37) (`geom.gd` `REGION_*`).
-  Each animal may only be placed inside its `region`; always check placement with `board.can_place(id, …)` (region + same-layer cells).
+- **Regions (v4.39):** the board is split by rows into sky (rows 0–15), land (16–33) and sea (34–40)
+  (`geom.gd` `REGION_*` are in design rows; `DB.region_rows_of()` gives real rows).
+  Each animal may only be placed inside its `region`, or inside any one of its `regions` (cross-region animals, v4.70). Always check placement with
+  `board.can_place(id, cx, cy, w, h, ignore, rot)` (region + same-layer cells); pass `rot` for tilted parts.
   Pockets are sea animals. Regions are spatial and independent of layers.
 - **Three layers:** `L_TOP` (aux fields: eagle magnet and owl spotlight, which buff mid parts), `L_MID` (**the only colliding layer**),
   `L_BOTTOM` (pass-through fields + `zone` pockets). Occupancy is exclusive per layer, and layers may stack.
   `board.pocket_at()` only matches `shape == "zone"`.
-- **Rotation:** free 0–359° in 15° steps (Q/E, wheel; R = 90°; tapping a placed animal rotates it 45° for touch screens). Footprint = ceil of the rotated AABB.
+- **Rotation:** free 0–355° in 5° steps (`ROT_STEP`; Q/E, wheel; R = 90°; tapping a placed animal rotates it 45° for touch screens).
+  Footprint = the cells the rotated outline really covers (`PG.cell_mask`, v4.77; an empty mask means the whole bounding box).
   Physics, occupancy and pocket checks use `raw_rect_of/raw_center_of`. `rect_of/center_of` include the visual knockback offset.
 - **Launch rail is guided, not simulated:** the ball is frozen and moved along a precomputed polyline, then released tangentially.
   The first ball has zero spin, so its trajectory is deterministic. Don't turn the rail back into pure physics.
 - **Physics callbacks:** never add or remove nodes inside `body_entered` and similar callbacks. Use `call_deferred`.
-- **Anti-explosion caps:** keep them when you change scoring. They are: one effect per part per ball, ≤70 hits per ball, ≤96 hits per shot (including splits),
-  ≤2 split depths, ≤6 balls, 10 s ball lifetime, stuck-nudge ×4, split balls score `0.45^depth` (`SPLIT_DECAY`).
-  The landing formula lives only in `ball_mgr.ball_value()`; the in-flight HUD score calls it too.
-- **Deck loop (v4.18, v4.53):** draw `DRAW_PER_BALL = 4` (if the draw pile runs short, reshuffle discard and top up at once).
-  Placement is a **dispatch-point budget** per ball: `place_cap()` = school `dispatch` (`DB.dispatch_of`) + `place_extra`,
-  each animal costs `DB.dp(id)` (`dp` field; `cost` is the shop price). Budget resets every ball; moving a placed animal is free;
+- **Anti-explosion caps:** keep them when you change scoring. They are: one effect per part per ball (peacock 2), ≤70 hits per ball, ≤96 hits per shot (including splits),
+  ≤2 split depths, ≤6 balls, effect-chain depth ≤3 (`TRIGGER_DEPTH`), limited pocket re-entry per ball (`reentry`),
+  stuck-nudge ×2 (`MAX_NUDGE`, then the ball scores 0), 45 s lifetime as a safety net (`HARD_LIFE`), split balls score `0.45^depth` (`SPLIT_DECAY`).
+  The old ×2.2 multiplier cap is gone since v5.0 (`BALL_MULT_CAP` is 99), and `relay_mul` has no cap.
+- **Scoring (v4.85, v5.0):** shot score = `score.relay()` (combo × `relay_mul`, at least 1) × `hype_pool`, computed after every ball has settled.
+  A ball's landing hype lives only in `ball_mgr.ball_value()`; the in-flight HUD uses it through `shot_state()`. Header of `score_mgr.gd` has the full formula.
+- **Lion roar (v5.0):** moves all `L_MID` animals to random cells in their region; `board.restore_homes()` puts them back when a ball lands in a pocket.
+  Read positions from the board at run time, never cache them across a shot.
+- **Deck loop (v4.18, v4.53–v4.56):** draw `DRAW_PER_BALL = 4`. The discard is reshuffled only when the draw pile is empty;
+  if fewer than 4 cards are left, only those are drawn.
+  Placement costs **dispatch points**: a level starts with the school's `dispatch_start`, each later ball adds `dispatch_gain`,
+  and unused points carry over up to `place_cap()` (school `dispatch` + `place_extra` + relics).
+  Each animal costs `DB.dp(id)` (`dp` field; `cost` is the shop price). Moving a placed animal is free;
   dragging an animal placed this ball back to the hand refunds it (`return_to_hand`). The placed card leaves the cycle; the rest go to discard on launch.
   On a new level, alive board blueprints return to the deck and discard reshuffles in. Unique parts must never duplicate.
   `tests/consume_test.tscn` and `tests/dispatch_test.tscn` guard this.
@@ -64,7 +82,9 @@ one section per version. Read the section for whatever system you touch.
   Keep new randomness seeded the same way. In-flight randomness (splits, nudges, lucky, fuse burst, portals) and the shop
   use the unseeded global `randf()`, so `sim5` scores differ run to run; use `tests/ball_type_test.tscn` (seeded) for exact regressions.
 - **Run structure:** 9 levels, and every 3rd is a boss (`BOSS_EVERY`, target ×`BOSS_TARGET_MUL`, random restrictions).
-  Reaching the target ends the level immediately. Target = `TARGET_BASE × TARGET_GROW^(level-1)`.
+  Reaching the target ends the level once the shot has settled. Target = `TARGET_BASE × TARGET_GROW^(level-1) × ACT_MUL^(bosses beaten)` (`level_target()`).
+- **Hidden test level (v5.1):** F2 toggles `test_mode` on any screen (endless balls and dispatch points, every animal in paged hands, no hazards or coins).
+  Turning it off starts a new run. Guard new level-flow code against it.
 - **Art style** (`comic.gd` palette): flat fills, thick ink outline `#17142b`, cabinet magenta `#d81b70`,
   neon cyan `#5fe3e8` **only for interactive things**, hard single-offset shadows, no gradients and no soft glow.
   Black text gets no outline.
@@ -129,8 +149,8 @@ Rules for every agent:
 - Run tests with the Godot console build, `D:\Desktop\程式\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe`
   (the first `.exe` is a folder). Run independent tests and the three `sim5` schools in parallel, at most about 4 at a time.
 - Judge a test by its printed `RESULT` / `CHECK` lines, not the exit code (failing tests can exit 0).
-  Known failures at v4.78: `hazard_test` `fence_break_free`, `relic_test` `hoof_speed`, `verb_test` `charge_any`,
-  `move_test` 440/554. Anything beyond these is a regression. Update this list when they are fixed.
+  Known failure at v5.1: `relic_test` `chair_cap` (v5.0 raised `BALL_MULT_CAP` to 99, so the swivel chair's cap bonus does nothing).
+  Anything beyond this is a regression. Update this list when they are fixed.
 - Report back: files changed, behavior before / after, test results with numbers, new CJK characters or font rebuild,
   and anything left for another agent or for the README section.
 
