@@ -84,12 +84,12 @@
 
 #### Scenario: 高分命中
 - **WHEN** 單次聲勢 `gain >= 30`
-- **THEN** 觸發擊中頓幀：`Engine.time_scale = 0.30`，持續 0.05 秒（`gain >= 60` 為 0.08 秒）
+- **THEN** 觸發擊中頓幀：`Engine.time_scale = 0.30 × time_base`，持續 0.05 秒（`gain >= 60` 為 0.08 秒）
 - **AND** `gain >= 40` 時另加暖黃環與 `SHAKE_BIG × 0.7` 震動，否則 `SHAKE_HIT × 0.45`
 
 #### Scenario: 頓幀只在飛行中
 - **WHEN** 頓幀期間狀態離開 `flying`
-- **THEN** 下一幀恢復 `Engine.time_scale = 1.0`
+- **THEN** 下一幀恢復 `Engine.time_scale = time_base`（一般遊戲恆為 1.0）
 
 #### Scenario: 貼圖型夥伴
 - **WHEN** 小豬撞到麻雀
@@ -155,8 +155,9 @@
 - **THEN** 顯示「音爆！」、黃色環與速度線、大震動，並觸發 0.05 秒頓幀
 
 ### Requirement: 微子彈時間
-0.2 秒內觸發 3 次以上會計入的跨物種反應（呼叫 `_note_reaction()` 者）時，系統 SHALL 把 `Engine.time_scale` 降到 0.2 並維持真實時間 0.3 秒，
-同時在盤面上方顯示「連鎖反應！」。慢動作期間 MUST NOT 重複觸發，結束後恢復 1.0；開新局時也 MUST 重設為 1.0。
+0.2 秒內觸發 3 次以上會計入的跨物種反應（呼叫 `_note_reaction()` 者）時，系統 SHALL 把 `Engine.time_scale` 降到 `0.2 × time_base` 並維持真實時間 0.3 秒，
+同時在盤面上方顯示「連鎖反應！」。慢動作期間 MUST NOT 重複觸發，結束後恢復 `time_base`；開新局時也 MUST 重設為 `time_base`，場景關閉時 MUST 重設為 1.0。
+`time_base` 在一般遊戲恆為 1.0，只有測試關的倍速會改（見 `ui-test-mode`）；測試關固定種子時不觸發頓幀與微子彈時間。
 
 #### Scenario: 連續三個反應
 - **WHEN** 0.2 秒內依序發生散羽、水砲、感電三個反應

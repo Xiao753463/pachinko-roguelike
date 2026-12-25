@@ -90,8 +90,8 @@ one section per version. Read the section for whatever system you touch.
   use the unseeded global `randf()`, so `sim5` scores differ run to run; use `tests/ball_type_test.tscn` (seeded) for exact regressions.
 - **Run structure:** 9 levels, and every 3rd is a boss (`BOSS_EVERY`, target ×`BOSS_TARGET_MUL`, random restrictions).
   Reaching the target ends the level once the shot has settled. Target = `TARGET_BASE × TARGET_GROW^(level-1) × ACT_MUL^(bosses beaten)` (`level_target()`).
-- **Hidden test level (v5.1):** F2 toggles `test_mode` on any screen (endless balls and dispatch points, every animal in paged hands, no hazards or coins).
-  Turning it off starts a new run. Guard new level-flow code against it.
+- **Hidden test level (v5.1, v5.3):** F2 toggles `test_mode` on any screen (endless balls and dispatch points, all 39 animals in paged hands).
+  `scripts/v4/test_tools.gd` is its tool panel (T); spec `ui-test-mode`. Tools must do nothing outside `test_mode`. Turning it off starts a new run. Guard new level-flow code against it.
 - **Art style** (`comic.gd` palette): flat fills, thick ink outline `#17142b`, cabinet magenta `#d81b70`,
   neon cyan `#5fe3e8` **only for interactive things**, hard single-offset shadows, no gradients and no soft glow.
   Black text gets no outline.
@@ -156,8 +156,7 @@ Rules for every agent:
 - Run tests with the Godot console build, `D:\Desktop\程式\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe`
   (the first `.exe` is a folder). Run independent tests and the three `sim5` schools in parallel, at most about 4 at a time.
 - Judge a test by its printed `RESULT` / `CHECK` lines, not the exit code (failing tests can exit 0).
-  Known flaky at v5.2: `push_test` `nest_sky_0` (fails about half the runs, also before v5.2; rerun to tell).
-  Any other failure is a regression. Update this list when they are fixed.
+  There are no known failures: any failure is a regression. If one has to stay, list it here and remove it once fixed.
 - Report back: files changed, behavior before / after, test results with numbers, new CJK characters or font rebuild,
   and anything left for another agent or for the README section.
 

@@ -20,6 +20,7 @@ const PIG = preload("res://scripts/v4/pig_art.gd")
 const HAZ = preload("res://scripts/v4/hazard_art.gd")
 const RDB = preload("res://scripts/v4/relic_db.gd")
 const RART = preload("res://scripts/v4/relic_art.gd")
+const TestTools = preload("res://scripts/v4/test_tools.gd")
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -46,6 +47,10 @@ const HAZARD_GAP := 2            # 設施彼此至少隔幾個設計格
 const HAZARD_BOSS_EXTRA := 2     # 魔王限制「加裝設施」多撒幾個
 const SEAL_SEED_BASE := 6600
 const SEAL_SEED_STEP := 23
+# 獅吼換位的種子：關卡、第幾投、這一投第幾次吼叫（同一關同一投會搬到一樣的位置）
+const ROAR_SEED_BASE := 4700
+const ROAR_SEED_STEP := 1000003
+const ROAR_SEED_BALL := 1009
 # 底部終點站的格子倍率（v4.56）：每關用關卡種子打亂排列；終點站動物蓋住的格子改用動物效果
 # v4.56 收斂：×0.5～×2（平均 ×1.075），運氣成分降低
 const SLOT_MULS := [0.5, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.5, 1.5, 2.0]
@@ -196,6 +201,8 @@ var shake_phase := 0.0
 var state := "select"
 # v5.1 隱藏測試關（F2 開關）：無限發射次數、無限派遣點、全部動物自由擺
 var test_mode := false
+var tools: Node2D = null        # 測試工具面板（test_tools.gd）：第一次開測試關才建立，關著時不起作用
+var time_base := 1.0            # 平常的時間倍率：頓幀與微子彈時間乘在它上面、結束回到它（只有測試工具會改）
 var school := "nail"
 var level := 1
 var level_score := 0.0
@@ -535,6 +542,11 @@ func _ready() -> void:
 	queue_redraw()
 
 
+# 頓幀或微子彈時間途中關閉場景：時間倍率是引擎全域的，要還回去（測試工具在自己的 _exit_tree 還原倍速）
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+
 # =====================================================================
 # 流程
 # =====================================================================
@@ -544,18 +556,18 @@ func _note_reaction() -> void:
 	react_times.append(now)
 	while react_times.size() > 0 and now - int(react_times[0]) > 200:
 		react_times.pop_front()
-	if react_times.size() >= 3 and not slowmo_on:
+	if react_times.size() >= 3 and not slowmo_on and not _time_locked():
 		_slowmo()
 		react_times.clear()
 
 
 func _slowmo() -> void:
 	slowmo_on = true
-	Engine.time_scale = 0.2
+	Engine.time_scale = 0.2 * time_base
 	if overlay != null:
 		_add_float(Vector2(G.VIEW_W * 0.5, G.FY0 + 300.0), "連鎖反應！", Color("#ffe066"), 26)
 	await get_tree().create_timer(0.3, true, false, true).timeout
-	Engine.time_scale = 1.0
+	Engine.time_scale = time_base
 	slowmo_on = false
 
 
@@ -569,7 +581,12 @@ var test_page := 0
 var _test_pool_cache: Array = []
 
 
-# 測試關可擺的全部零件：非園方設施、非洞口，照 天空→陸地→海洋→其他 排好
+# 固定種子時不放慢時間：頓幀與微子彈時間照真實時間計，會讓同樣的投法跑出不同路線
+func _time_locked() -> bool:
+	return test_mode and tools.seeded
+
+
+# 測試關可擺的全部零件：所有夥伴卡（含終點站與效果帶），照 天空→陸地→海洋→其他 排好
 func test_pool() -> Array:
 	if not _test_pool_cache.is_empty():
 		return _test_pool_cache
@@ -578,10 +595,6 @@ func test_pool() -> Array:
 	for id in DB.card_ids():
 		var sid := String(id)
 		var d: Dictionary = DB.def(sid)
-		if DB.is_hazard(sid):
-			continue
-		if String(d.get("shape", "")) == "zone" or String(d.get("eff", "")) == "pocket":
-			continue
 		rows.append({"id": sid, "reg": int(order.get(String(d.get("region", "")), 3)),
 			"w": int(d.get("w", 1)) * int(d.get("h", 1)), "nm": String(d.get("name", sid))})
 	rows.sort_custom(func(a, b):
@@ -622,7 +635,15 @@ func _test_flip(d: int) -> void:
 
 
 func _toggle_test() -> void:
+	if tools == null:
+		tools = TestTools.new()
+		add_child(tools)
+		tools.setup(self)
 	test_mode = not test_mode
+	if test_mode:
+		tools.enable()
+	else:
+		tools.disable()
 	if test_mode:
 		test_page = 0
 		var sc: String = school if school != "" else String(DB.SCHOOLS[0]["id"])
@@ -646,7 +667,7 @@ func start_run(school_id: String) -> void:
 	scramble_fx.clear()
 	slides.clear()
 	# v5.0 微子彈時間：開新局一定把時間縮放歸零，免得慢動作卡住整局
-	Engine.time_scale = 1.0
+	Engine.time_scale = time_base
 	slowmo_on = false
 	react_times.clear()
 	# 上一局殘留的手牌要丟掉，不然 _refill_hand 會把它們塞進新派系的棄牌區（v4.53 修正）
@@ -717,10 +738,14 @@ func _start_level() -> void:
 	intro_len = INTRO_TIME_BOSS if boss else INTRO_TIME
 	intro_t = intro_len
 	# 起始釘子就是「可破壞的釘子」，不再另外撒木箱路障
-	_seed_base_pegs()
+	if not (test_mode and tools.no_pegs):
+		_seed_base_pegs()
 	_seed_slots()
-	# 測試關：不撒園方設施與金幣，盤面乾淨好擺（金幣只在補給站有用）
-	if not test_mode:
+	# 測試關：不撒園方設施與金幣，盤面乾淨好擺；從測試工具切關時才照關卡撒
+	if test_mode and not tools.wants_field():
+		coins.clear()
+		hazard_new.clear()
+	else:
 		_seed_hazards()
 		_seed_coins()
 	relic_used.clear()
@@ -789,16 +814,18 @@ func _roll_loadout() -> Array:
 
 
 func cur_ball_type() -> String:
+	if test_mode and tools.ball_type != "":
+		return tools.ball_type
 	if ball_index >= 0 and ball_index < loadout.size():
 		return String(loadout[ball_index])
 	return BDB.BASIC
 
 
-func _seed_base_pegs() -> void:
+func _seed_base_pegs(salt := 0) -> void:
 	# 起始只給 3～7 顆「可破壞的釘子」：隨機分布、彼此至少隔一格，其餘全靠玩家自己蓋。
 	# 用關卡當亂數種子，同一關重跑時位置不變（方便測試重現）。
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7100 + level * 13
+	rng.seed = 7100 + level * 13 + salt * 1009   # salt 只有測試工具的「重灑」會給
 	var want := rng.randi_range(3, 7) + peg_extra
 	var placed: Array = []
 	var tries := 0
@@ -1198,7 +1225,7 @@ func _collect_coins() -> void:
 
 
 func _begin_ball() -> void:
-	# v4.17：每回合從牌庫抽 4 張（不足 4 張就抽剩下的，再把棄牌洗回牌庫供下回合）
+	# v4.17：每回合從牌庫抽 4 張（不足 4 張就只抽剩下的；牌庫空了才把棄牌洗回）
 	_refill_hand()
 	place_left = _dispatch_for_ball()
 	if ball_index > 0:
@@ -1227,6 +1254,11 @@ func _begin_ball() -> void:
 	queue_redraw()
 
 
+# 這一投第 n 次（0 起算）獅吼換位的種子
+func roar_seed(n: int) -> int:
+	return ROAR_SEED_BASE + level * ROAR_SEED_STEP + ball_index * ROAR_SEED_BALL + n
+
+
 func _recycle_hand() -> void:
 	if test_mode:
 		# 測試關：手牌不進棄牌區（下一顆球會重新發整頁，方便反覆擺同一隻）
@@ -1240,7 +1272,7 @@ func _recycle_hand() -> void:
 	hand.clear()
 
 
-# 從牌庫抽 DRAW_PER_BALL 張；牌庫不足就抽剩下的，把棄牌區洗回牌庫後補滿（v4.53）
+# 從牌庫抽 DRAW_PER_BALL 張；牌庫不足就只抽剩下的，牌庫空了才把棄牌區洗回（v4.55）
 func _refill_hand() -> void:
 	if test_mode:
 		_refill_hand_test()
@@ -1291,15 +1323,13 @@ func fire() -> void:
 	message_t = 1.0
 
 
-# 依拉把力道發射：power 0（最輕）～1（拉到底）
-# 球在軌道上是被「導引」著跑的（不靠通道裡的物理碰撞），到弧線出口才交給物理，
-# 這樣力道只影響進場速度，不會出現球在通道裡亂彈卡住。
-func _launch(power: float) -> void:
-	power = clampf(power, 0.0, 1.0)
+# 讓目前這隻小豬在 pos 出發、進入飛行（彈射器與測試工具的投放共用）
+func _spawn_shot(pos: Vector2, vel: Vector2, power := 1.0) -> RigidBody2D:
 	var btype := cur_ball_type()
+	if test_mode:
+		tools.before_shot()
 	balls.shot_born = 0
-	var ball = balls.spawn(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2.ZERO,
-		BDB.tint(btype), 0, {}, btype)
+	var ball: RigidBody2D = balls.spawn(pos, vel, BDB.tint(btype), 0, {}, btype)
 	state = "flying"
 	state_t = 0.0
 	pull_drag = false
@@ -1309,6 +1339,20 @@ func _launch(power: float) -> void:
 	# 鑰匙給的那幾隻小豬出發時亮一下
 	if ball_index >= balls_max - int(relic_mod("balls")):
 		_relic_pulse_mod("balls")
+	if test_mode and ball != null:
+		tools.after_spawn(ball)
+	return ball
+
+
+# 依拉把力道發射：power 0（最輕）～1（拉到底）
+# 球在軌道上是被「導引」著跑的（不靠通道裡的物理碰撞），到弧線出口才交給物理，
+# 這樣力道只影響進場速度，不會出現球在通道裡亂彈卡住。
+func _launch(power: float) -> void:
+	power = clampf(power, 0.0, 1.0)
+	var btype := cur_ball_type()
+	if test_mode:
+		tools.note_launch(power)
+	var ball = _spawn_shot(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2.ZERO, power)
 	if ball == null:
 		return
 	if BDB.eff(btype) == "spider":
@@ -1568,7 +1612,8 @@ func _deck_counts() -> Dictionary:
 		out[String(c)] = int(out.get(String(c), 0)) + 1
 	for c in deck.discard_pile:
 		out[String(c)] = int(out.get(String(c), 0)) + 1
-	for h in hand:
+	# 測試關的手牌是憑空發的，不是牌組裡的圖紙，不算張數（擺上機台的那隻由下面算一次）
+	for h in ([] if test_mode else hand):
 		if not bool(h["placed"]):
 			out[String(h["id"])] = int(out.get(String(h["id"]), 0)) + 1
 	if board != null:
@@ -1699,6 +1744,9 @@ func _racc_say(line: String) -> void:
 
 func _leave_shop() -> void:
 	if state != "shop":
+		return
+	if test_mode:
+		tools.back_to_board()   # 測試關：回同一關、同一個盤面
 		return
 	sell_open = false
 	sell_count = 0
@@ -2110,6 +2158,8 @@ func relic_pulse(id: String, text: String = "") -> void:
 	var f: Dictionary = relic_fx.get(id, {})
 	if not f.is_empty() and now - float(f.get("at", -9.0)) < 0.25:
 		return
+	if test_mode:
+		tools.on_relic(id, text)
 	relic_fx[id] = {"at": now, "t": 0.0, "text": text if text != "" else String(RDB.def(id).get("pop", ""))}
 
 
@@ -2209,6 +2259,11 @@ func _process(delta: float) -> void:
 			queue_redraw()
 	if relic_sell_pick >= 0 and not _relic_sell_armed(relic_sell_pick):
 		_relic_sell_cancel()
+	# 測試工具暫停：小豬停在空中，流程與特效一起停，只重畫
+	if test_mode and tools.paused and state == "flying" and balls.alive_count() > 0:
+		queue_redraw()
+		overlay.queue_redraw()
+		return
 	state_t += delta
 	_update_hit_stop()
 	_update_knockback(delta)
@@ -2240,7 +2295,8 @@ func _process(delta: float) -> void:
 				if aim_t >= 0.22:
 					_launch(1.0)
 		"flying":
-			_collect_coins()
+			if not _time_locked():   # 固定種子時由測試工具在物理步裡撿
+				_collect_coins()
 			if balls.alive_count() == 0:
 				state = "settle"
 				state_t = 0.0
@@ -2350,11 +2406,11 @@ func _update_shake(delta: float) -> void:
 
 
 func _hit_stop(sec: float) -> void:
-	if state != "flying":
+	if state != "flying" or _time_locked():
 		return
 	var until := Time.get_ticks_msec() + int(sec * 1000.0)
 	hit_stop_until = maxi(hit_stop_until, until)
-	Engine.time_scale = HIT_STOP_SCALE
+	Engine.time_scale = HIT_STOP_SCALE * time_base
 
 
 func _update_hit_stop() -> void:
@@ -2362,7 +2418,7 @@ func _update_hit_stop() -> void:
 		return
 	if Time.get_ticks_msec() >= hit_stop_until or state != "flying":
 		hit_stop_until = 0
-		Engine.time_scale = 1.0
+		Engine.time_scale = time_base
 
 
 # 被擊中的零件往後退一點再彈回（純視覺偏移，碰撞位置不變）
@@ -2418,7 +2474,7 @@ func _start_slide(idx: int, from_pos: Vector2) -> void:
 	for i in range(slides.size() - 1, -1, -1):
 		if int(slides[i]["idx"]) == idx:
 			slides.remove_at(i)
-	if vec.length() < 1.0:
+	if vec.length() < 1.0 or _time_locked():   # 滑行照系統時鐘，固定種子時直接到位
 		p["off"] = Vector2.ZERO
 		p.erase("sliding")
 		return
@@ -2614,6 +2670,8 @@ func combo_fire_color(lv: int) -> Color:
 
 # 由 ball_mgr 每幾幀呼叫一次，在球身上噴火焰粒子
 func on_combo_flame(pos: Vector2, lv: int) -> void:
+	if _time_locked():
+		return   # 固定種子：火焰每個畫面幀抽亂數，會把飛行中的亂數順序打亂
 	var col: Color = combo_fire_color(lv)
 	var off: Vector2 = Vector2(randf_range(-1.0, 1.0), randf_range(-0.3, 1.0)) * (G.BALL_R * 0.62)
 	_add_fx(pos + off, Vector2(randf_range(-38.0, 38.0), randf_range(-90.0, -34.0)),
@@ -2631,6 +2689,8 @@ func _combo_milestone(pos: Vector2, lv: int) -> void:
 
 func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -> void:
 	total_hits += 1
+	if test_mode:
+		tools.on_hit(p, d, gain)
 	# 抗爭道具回饋：區域加成（飼料桶等）與放寬後的接力上限（抗議大聲公）
 	if not relics.is_empty():
 		if score.relic_pts(p, d) > 0.0:
@@ -2645,7 +2705,8 @@ func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -
 	# 零件被擊退：往球飛來的方向彈開幾像素，之後彈回原位
 	var kick := ball.linear_velocity.normalized()
 	var off: Vector2 = p.get("off", Vector2.ZERO) + kick * 7.5
-	p["off"] = off.limit_length(11.0)
+	if not _time_locked():   # 固定種子：後退位移照畫面幀衰減，而部分效果是從這個位置起算
+		p["off"] = off.limit_length(11.0)
 	p["hit_t"] = Time.get_ticks_msec()
 	# 命中星花：從零件中心炸出 3 顆漫畫星星
 	for i in 3:
@@ -3468,6 +3529,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# 關卡開場卡：任何按鍵都讓它提早淡出（按鍵本身照常生效）
 		if intro_t > INTRO_FADE:
 			intro_t = INTRO_FADE
+		if test_mode and tools.key(event.keycode):
+			return
 		match event.keycode:
 			KEY_F1:
 				debug = not debug
@@ -3616,7 +3679,9 @@ func _update_hover(pos: Vector2) -> void:
 	var hc := -1
 	var hb := -1
 	var hsl := -1
-	if state == "build":
+	# 指標在測試工具面板上：蓋住的盤面、手牌、球種托盤都沒有反應
+	var under := test_mode and bool(tools.covers(pos))
+	if state == "build" and not under:
 		if drag_idx < 0 and move_idx < 0:
 			hp = _part_at(pos)
 			if hp < 0:
@@ -3625,7 +3690,7 @@ func _update_hover(pos: Vector2) -> void:
 			if hp < 0 and hc < 0 and pos.y >= G.LAND_Y and pos.y <= G.LAND_Y + G.LAND_H \
 					and pos.x >= G.FX0 and pos.x <= G.FX1 and board.slot_sealed(pos.x):
 				hsl = board.slot_index(pos.x)
-	if state != "select" and state != "prologue" and pos.y >= 986.0 and pos.y <= 1040.0:
+	if not under and state != "select" and state != "prologue" and pos.y >= 986.0 and pos.y <= 1040.0:
 		for i in range(ball_index, balls_max):
 			if _ball_dot_pos(i).distance_to(pos) <= 24.0:
 				hb = i
@@ -3688,6 +3753,8 @@ func _update_hover(pos: Vector2) -> void:
 
 # 找出游標下「現在按得下去」的按鈕；停用的按鈕回傳空字串
 func _btn_at(pos: Vector2) -> String:
+	if test_mode and tools.covers(pos):
+		return tools.btn_at(pos)
 	match state:
 		"build":
 			if BTN_MAIN.has_point(pos):
@@ -3777,6 +3844,10 @@ func _on_press(pos: Vector2) -> void:
 		_codex_press(pos)
 	# 觸控輕點不會先送 motion：按下時先更新 hover，說明視窗與按鈕狀態才會對
 	_update_hover(pos)
+	if test_mode and tools.press(pos):
+		_update_hover(pos)   # 面板開合、換頁後，指標下的按鈕不一樣了
+		queue_redraw()
+		return
 	if state == "prologue":
 		if PRO_SKIP.has_point(pos):
 			_end_prologue()
@@ -5613,7 +5684,7 @@ func _draw_hud(font: Font) -> void:
 	COMIC.rrect_outline(self, HUD_COIN, 15.0, C_INK, 3.0)
 	COMIC.disc(self, HUD_COIN.position + Vector2(18, 15), 8.5, COMIC.YEL, 2.0)
 	COMIC.text(self, font, HUD_COIN.position + Vector2(32, 21), "代幣 %d" % coin_total, 13, C_INK, 0.0)
-	if test_mode:
+	if test_mode and relics.is_empty():   # 有道具時這一列是道具架
 		COMIC.text(self, font, Vector2(246, 118), "★隱藏測試關（F2 關閉）・發射 ∞・派遣點 ∞", 12, COMIC.RED, 0.0)
 	if hover_ball >= 0:
 		_draw_ball_tip(font)
@@ -5645,7 +5716,7 @@ func _draw_ball_row(font: Font) -> void:
 		Color(1, 1, 1, 0.72), 0.0)
 	for i in range(ball_index, show_max):
 		var p := _ball_dot_pos(i)
-		var bid := String(loadout[i]) if i < loadout.size() else BDB.BASIC
+		var bid := cur_ball_type() if i == ball_index else (String(loadout[i]) if i < loadout.size() else BDB.BASIC)
 		var cur := i == ball_index
 		var r := 15.5 if cur else 13.0
 		# 選取圈畫在小豬後面（耳朵與道具會超出圓身）
@@ -6140,7 +6211,7 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("加速 +往下推")
 		"decel":
 			# 減速帶 ×0.62（ball_mgr 的 decel）；會掛黏液的再乘一次 ×0.62（states.add）
-			var keep := 0.62 * (0.62 if String(d.get("gives", "")) == "slime" else 1.0)
+			var keep := STATES.SLIME_SLOW * (STATES.SLIME_SLOW if String(d.get("gives", "")) == "slime" else 1.0)
 			parts.append("速度約 ×%.2f" % keep)
 		"magnet":
 			parts.append("引力場")
@@ -6154,8 +6225,7 @@ func _effect_summary(d: Dictionary) -> String:
 			parts.append("%s聲勢 ×%.1f・接力 +6" % [_pocket_when(d), float(d.get("pocket_mult", 1.5))])
 		"croc":
 			parts.append("陸：咬住翻滾甩 %d" % int(d.get("throw", 850.0)))
-			var deg := float(d.get("ramp_deg", -15.0))
-			parts.append("海：斜坡加速 ×%.2f、%s偏 %d°" % [float(d.get("ramp_mul", 1.35)), "逆時針" if deg < 0.0 else "順時針", int(absf(deg))])
+			parts.append("海：斜坡加速 ×%.2f、往上偏 %d°" % [float(d.get("ramp_mul", 1.35)), int(absf(float(d.get("ramp_deg", 15.0))))])
 		"hop":
 			parts.append("被撞再 +%d 聲勢・朝面向跳 %d 格（每關 %d 次）" % [int(d.get("hop_pts", 15.0)), int(d.get("hop_cells", 2)), int(d.get("hop_max", 3))])
 		"shell":
@@ -7094,7 +7164,7 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		else:
 			_draw_icon(ci, id, Vector2(r.position.x + 46, r.position.y + 80), 1.35)
 		var fs := 19
-		while fs > 11 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 158.0:
+		while fs > 11 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 184.0:   # 右邊 88 是價格牌，留 8 px
 			fs -= 1
 		ci.draw_string(font, Vector2(r.position.x + 88, r.position.y + 44), nm,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COMIC.INK)
@@ -7169,6 +7239,8 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 	var leave_t := "出發：%s" % area_name(level + 1)
 	if level >= LEVELS:
 		leave_t = "收工・解放全園"
+	if test_mode:
+		leave_t = "回到測試關"
 	_btn(ci, SHOP_LEAVE, COMIC.SKY, leave_t, 17, hover_btn == "leave", 18.0)
 	if shop_note_t > 0.0 and shop_note != "":
 		COMIC.ctext(ci, font, 360, 1016, shop_note, 14, COMIC.YEL, 2.0)
@@ -7193,7 +7265,8 @@ func _held_y() -> float:
 
 # 補給站／戰利品畫面的道具架第 i 格（含空格）
 func _held_rect(i: int, y0: float) -> Rect2:
-	return Rect2(148.0 + float(i) * HELD_STEP, y0 + 2.0, HELD_SZ, HELD_SZ)
+	# 正常最多 SLOTS_MAX 件；測試工具可以開更多，間距縮小擠在同一段
+	return Rect2(148.0 + float(i) * minf(HELD_STEP, HELD_STEP * float(RDB.SLOTS_MAX - 1) / float(maxi(1, relics.size() - 1))), y0 + 2.0, HELD_SZ, HELD_SZ)
 
 
 func _loot_rect(i: int) -> Rect2:
@@ -7203,7 +7276,12 @@ func _loot_rect(i: int) -> Rect2:
 # HUD 道具架第 i 件的徽章方框（螢幕座標，沒縮放鏡頭時）：繪圖、hover／點擊、說明視窗都用這一份。
 # 一般關、魔王關同一個位置（魔王橫幅讓到下一列，道具架不再搬到手牌那邊）
 func _hud_relic_rect(i: int) -> Rect2:
-	return Rect2(HUD_RELIC_AT + Vector2(float(i) * HUD_RELIC_STEP, 0), Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ))
+	return Rect2(HUD_RELIC_AT + Vector2(float(i) * _relic_step(HUD_RELIC_STEP, HUD_RIGHT - HUD_RELIC_AT.x - HUD_RELIC_SZ), 0), Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ))
+
+
+# 道具很多時（只有測試工具做得到）縮小間距，整排不超過 room
+func _relic_step(step: float, room: float) -> float:
+	return minf(step, room / float(maxi(1, relics.size() - 1)))
 
 
 func _hud_relic_visible() -> bool:
@@ -7225,7 +7303,7 @@ func _draw_relic_hud(ci: CanvasItem, font: Font) -> void:
 	var sz := 28.0 if zoomed else HUD_RELIC_SZ
 	for i in relics.size():
 		var id := String(relics[i])
-		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_rect(i).get_center()
+		var c := Vector2(14.0 + sz * 0.5 + float(i) * _relic_step(sz + 5.0, 640.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_rect(i).get_center()
 		RART.badge(ci, c, sz, id, _relic_scale(id))
 		if not zoomed and hover_relic == "hud:%d" % i:
 			COMIC.rrect_outline(ci, Rect2(c - Vector2(sz, sz) * 0.5, Vector2(sz, sz)).grow(3.0), sz * 0.25, COMIC.YEL, 2.5)
@@ -7235,7 +7313,7 @@ func _draw_relic_hud(ci: CanvasItem, font: Font) -> void:
 		var f: Dictionary = relic_fx.get(id, {})
 		if f.is_empty() or String(f.get("text", "")) == "":
 			continue
-		var c := Vector2(14.0 + sz * 0.5 + float(i) * (sz + 5.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_rect(i).get_center()
+		var c := Vector2(14.0 + sz * 0.5 + float(i) * _relic_step(sz + 5.0, 640.0), sz * 0.5 + 4.0) if zoomed else _hud_relic_rect(i).get_center()
 		var t := float(f["t"])
 		var a := clampf(1.0 - (t - 0.5) / 0.4, 0.0, 1.0)
 		# 相鄰兩件同時觸發（哨子＋皇冠）時上下錯開，字不會疊在一起
@@ -7321,7 +7399,7 @@ func _draw_held_row(ci: CanvasItem, font: Font, y0: float) -> void:
 	COMIC.ctext(ci, font, lab.get_center().x, lab.position.y + 16.0, "道具架", 13, COMIC.INK, 0.0)
 	COMIC.ctext(ci, font, lab.get_center().x, lab.position.y + 31.0, "%d/%d" % [relics.size(), relic_slots], 11,
 		COMIC.RED if relic_full() else C_SLATE, 0.0)
-	for i in RDB.SLOTS_MAX:
+	for i in maxi(RDB.SLOTS_MAX, relics.size()):
 		var r := _held_rect(i, y0)
 		var c := r.get_center()
 		if i < relics.size():
@@ -7799,6 +7877,8 @@ func _add_fx(pos: Vector2, vel: Vector2, life: float, color: Color, size: float,
 
 
 func _add_float(pos: Vector2, text: String, color: Color, size: int) -> void:
+	if test_mode:
+		tools.on_float(text)
 	if floaters.size() >= 70:
 		floaters.remove_at(0)
 	# 同一點的浮字往上疊，避免「+13／+22／+4」疊成一團
@@ -7814,6 +7894,8 @@ func _add_float(pos: Vector2, text: String, color: Color, size: int) -> void:
 const SFX_WORDS := ["POW!", "BAM!", "ZAP!", "BONK!", "SMACK!", "BIFF!", "WHAM!"]
 
 func _add_sfx(pos: Vector2, word: String = "", color: Color = Color("#ffd23f"), size: int = 22) -> void:
+	if _time_locked():
+		return   # 固定種子：抽不抽亂數要看上一個字飄多久了，跟畫面幀有關
 	if sfx_words.size() >= 24:
 		sfx_words.remove_at(0)
 	# 太靠近剛噴出的音效字就略過，避免兩個字疊在一起看不清
@@ -8096,7 +8178,7 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 		PIG.draw_pig(ci, r.position + Vector2(36, 60), 20.0, String(id))
 		var tx := r.position.x + 68.0
 		var nfs := 17
-		while nfs > 9 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > cw - 62.0:
+		while nfs > 9 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > cw - 78.0:   # 名稱從 68 開始，右邊留 10 px
 			nfs -= 1
 		ci.draw_string(font, Vector2(tx, r.position.y + 34), nm,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, nfs, COMIC.INK)

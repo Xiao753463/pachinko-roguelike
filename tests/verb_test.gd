@@ -111,6 +111,7 @@ func _extra_tests() -> void:
 	await _test_run_cleanup()
 	await _test_plunger_rule()
 	_test_dig_reset()
+	await _test_v53()
 
 
 # v5.1 隱藏測試關（F2）：無限發射、無限派遣點、全部動物分頁
@@ -1076,7 +1077,7 @@ func _test_frost() -> void:
 	ra = board.place("rabbit", 4, land.x + 2, 0)
 	b = _frost_ball([ra])
 	_frost_hit(b, fi)
-	var kept := bool(b.get_meta("frost"))
+	var kept: bool = bool(b.get_meta("frost"))
 	h1 = _frost_hit(b, ra)
 	_check("frost_hazard", fi >= 0 and kept and h1[0] == 48.0, "kept=%s raw=%s" % [kept, h1[0]])
 	_kill(b)
@@ -1806,3 +1807,394 @@ func _dig(n: int) -> int:
 	for k in n:
 		bm._on_stone_break(Vector2(360.0, 700.0 + 20.0 * float(k)))
 	return bm.digs.size()
+
+
+# =====================================================================
+# v5.3 除錯：每項一個獨立函式
+#   step_*   河馬吸球時每顆球每步只更新一次；absorb_* 被吸走就離場
+#   owl_*    貓頭鷹重播不會自己接駁、不會把剛存的電放掉
+#   bat_*    帶電的小豬被導向電鰻｜croc_* 海區斜坡左右都往上
+#   steel_ball_*  同一顆球的鐵屑強化最多 90｜splash_* 甩膠、水砲從佔格框邊緣量
+#   spot_*   接住再丟的起手位置｜roar_seed_* 換位可重現｜test_count 測試關張數
+#   turtle_wall_* 加長不伸出盤面
+# =====================================================================
+func _test_v53() -> void:
+	bm.set_physics_process(false)
+	game.state = "build"
+	_test_step_once()
+	await _test_absorb_leave()
+	_test_owl_touch()
+	_test_bat_eel()
+	_test_croc_ramp()
+	_test_steel_ball()
+	_test_splash_range()
+	_test_spot_space()
+	await _test_roar_seed()
+	await _test_turtle_walls()
+	_test_testmode_count()
+
+
+class ErrTap extends Logger:
+	var n := 0
+
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String,
+			_editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == Logger.ERROR_TYPE_SCRIPT:
+			n += 1
+
+
+# 依生成順序擺小豬：h＝含在河馬嘴裡、n＝吸力範圍內、f＝遠處
+func _hippo_setup(order: String) -> Dictionary:
+	_reset()
+	var hi: int = board.place("hippo", 10, sea.x + 2, 0)
+	var c: Vector2 = board.raw_center_of(board.parts[hi])
+	var out := {"h": [], "n": [], "f": []}
+	for k in order:
+		var at := c if k == "h" else (c + Vector2(40, 0) if k == "n" else Vector2(200, 300))
+		var b := _ball("basic", at)
+		b.freeze = true
+		if k == "h":
+			b.set_meta("hold", {"t": 0.0, "dur": 0.6, "from": at, "to": at, "vel": Vector2.UP, "combo": 0, "pi": hi, "word": ""})
+		out[k].append(b)
+	return out
+
+
+func _test_step_once() -> void:
+	var tap := ErrTap.new()
+	OS.add_logger(tap)
+	for order in ["hn", "nh", "nnh", "nnnh", "fnh", "fnnh"]:
+		var s := _hippo_setup(order)
+		var e0 := tap.n
+		bm._physics_process(0.01)
+		var h: RigidBody2D = s["h"][0]
+		var t := float((h.get_meta("hold") as Dictionary)["t"])
+		var far := true
+		for f in s["f"]:
+			far = far and is_equal_approx(float(f.get_meta("life")), 0.01)
+		_check("step_once_" + order, tap.n == e0 and is_equal_approx(t, 0.01) and far
+			and int(h.get_meta("layers")) == s["n"].size() and bm.balls.size() == 1 + s["f"].size(),
+			"停留=%.2f 遠處=%s 吸走=%d 錯誤=%d" % [t, far, int(h.get_meta("layers")), tap.n - e0])
+	OS.remove_logger(tap)
+
+
+func _test_absorb_leave() -> void:
+	var s := _hippo_setup("nh")
+	var n: RigidBody2D = s["n"][0]
+	var h: RigidBody2D = s["h"][0]
+	n.set_meta("raw", 100.0)
+	h.set_meta("raw", 50.0)
+	bm.call_deferred("_split_late", n)
+	bm._physics_process(0.01)
+	var gone := bool(n.get_meta("settled"))
+	await get_tree().process_frame
+	_check("absorb_no_split", gone and bm.balls.size() == 1, "離場=%s 場上=%d" % [gone, bm.balls.size()])
+	_check("absorb_merge", is_equal_approx(float(h.get_meta("raw")), 150.0) and int(h.get_meta("layers")) == 1
+		and bm.STATES.has(h, "heavy"), "raw=%.0f 層=%d" % [float(h.get_meta("raw")), int(h.get_meta("layers"))])
+
+
+func _test_owl_touch() -> void:
+	# 合法擺法：貓頭鷹罩住啄木鳥，啄木鳥沒樁可啄就讓下方陸區的動物再發動一次
+	for id in ["snake", "armadillo"]:
+		_reset()
+		board.place("owl", 8, sky.y - 6, 0)
+		var wi: int = board.place("woodpecker", 10, sky.y - 2, 0)
+		var ti: int = board.place(id, 10, land.x, 0)
+		var b := _ball()
+		if id == "armadillo":
+			bm.STATES.add(b, "volt")
+		var used_owl: bool = not bm._focus_of(board.parts[wi]).is_empty()
+		_hit(b, wi)
+		if id == "snake":
+			_check("owl_peck_slide", used_owl and is_equal_approx(game.score.relay_mul, 1.0), "×接力=%.3f" % game.score.relay_mul)
+			b.set_meta("life", 1.0)
+			_hit(b, ti)
+			_check("owl_next_slide", is_equal_approx(game.score.relay_mul, 1.25), "1 秒後真的再碰一次 ×接力=%.3f" % game.score.relay_mul)
+		else:
+			var kept: bool = bool(board.parts[ti].get("cap", false)) and not bm.STATES.has(b, "volt")
+			_check("owl_peck_cap", used_owl and kept, "殼有電=%s 小豬帶電=%s" % [board.parts[ti].get("cap", false), bm.STATES.has(b, "volt")])
+			var b2 := _ball()
+			_hit(b2, ti)
+			_check("owl_next_cap", bm.STATES.has(b2, "volt") and not bool(board.parts[ti].get("cap", true)))
+	# 直接罩住（不管分區）：滑道不自己接駁；電容放電時小豬拿到的電也不會被重播收回
+	_reset()
+	var si: int = board.place("snake", 10, sky.x + 6, 0)
+	board.place("owl", 9, sky.x + 5, 0)
+	var b3 := _ball()
+	_hit(b3, si)
+	_check("owl_slide", is_equal_approx(game.score.relay_mul, 1.0), "×接力=%.3f" % game.score.relay_mul)
+	_reset()
+	var ai: int = board.place("armadillo", 10, sky.x + 6, 0)
+	board.place("owl", 9, sky.x + 5, 0)
+	var b4 := _ball()
+	bm.STATES.add(b4, "volt")
+	_hit(b4, ai)
+	var stored: bool = bool(board.parts[ai].get("cap", false)) and not bm.STATES.has(b4, "volt")
+	var b5 := _ball()
+	_hit(b5, ai)
+	_check("owl_cap", stored and bm.STATES.has(b5, "volt") and not bool(board.parts[ai].get("cap", true)),
+		"存電=%s 下一隻帶電=%s" % [stored, bm.STATES.has(b5, "volt")])
+
+
+func _bat_dir(state: String, eel: bool, whale := false) -> Array:
+	_reset()
+	var bi: int = board.place("bat", 12, sky.x + 2, 0)
+	var si: int = board.place("sparrow", 20, sky.x + 2, 0)
+	var ei := -1
+	if eel:
+		ei = board.place("eel", 2, G.ROWS - 2, 0)
+	if whale:
+		board.place("whale", 2, G.ROWS - 2, 0)
+	var b := _ball("basic", board.raw_center_of(board.parts[bi]) + Vector2(0, -50))
+	if state != "":
+		bm.STATES.add(b, state)
+	_hit(b, bi)
+	var v := b.linear_velocity.normalized()
+	var to := func(i: int) -> bool: return i >= 0 and v.dot((board.raw_center_of(board.parts[i]) - b.position).normalized()) > 0.999
+	return [to.call(si), to.call(ei)]
+
+
+func _test_bat_eel() -> void:
+	_check("bat_volt_eel", _bat_dir("volt", true) == [false, true])
+	_check("bat_volt_no_eel", _bat_dir("volt", false) == [true, false], "沒有電鰻照舊找最近的動物")
+	_check("bat_plain", _bat_dir("", true) == [true, false])
+	_check("bat_wet_whale", _bat_dir("wet", false, true) == [true, false], "濕透不找終點站的鯨魚")
+
+
+# [進來的方向（從正上方起算、順時針為正，度）, 小豬在鱷魚哪一側, 預期方向]
+func _test_croc_ramp() -> void:
+	var bad: Array = []
+	var rows := [[90, 0, 75], [-90, 0, -75], [135, 0, 120], [-135, 0, -120], [45, 0, 30], [-45, 0, -30],
+		[10, 0, 0], [-10, 0, 0], [0, 0, 0], [180, 30, 165], [180, -30, -165], [180, 0, 165]]
+	for r in rows:
+		_reset()
+		var ci: int = board.place("croc", 10, sea.x + 2, 0)
+		var b := _ball("basic", board.raw_center_of(board.parts[ci]) + Vector2(float(r[1]), -40))
+		b.linear_velocity = Vector2.UP.rotated(deg_to_rad(float(r[0]))) * 600.0
+		if int(r[0]) == 180:
+			b.linear_velocity = Vector2(0, 600)
+		_hit(b, ci)
+		var got := rad_to_deg(Vector2.UP.angle_to(b.linear_velocity))
+		if absf(got - float(r[2])) > 0.05 or absf(b.linear_velocity.length() - 810.0) > 0.1:
+			bad.append([r, snappedf(got, 0.1)])
+	_check("croc_ramp_up", bad.is_empty(), "不對=%s" % str(bad))
+
+
+func _test_steel_ball() -> void:
+	for how in ["twice", "parrot", "owl"]:
+		_reset()
+		var h1: int = board.place("hedgehog", 4, land.x + 2, 0)
+		var h2: int = board.place("hedgehog", 10, land.x + 2, 0)
+		var pi: int = board.place("parrot", 10, sky.x + 2, 0)
+		if how == "owl":
+			board.place("owl", 9, land.x + 1, 0)
+		var b := _ball()
+		b.set_meta("filings", 2)
+		_hit(b, h1)
+		var n1 := int(b.get_meta("thorns"))
+		b.set_meta("filings", 2)
+		_hit(b, pi if how == "parrot" else h2)
+		_check("steel_ball_" + how, is_equal_approx(float(b.get_meta("thorn_bonus")), 90.0) and n1 == 5
+			and int(b.get_meta("thorns")) == 7 and int(b.get_meta("filings")) == 0,
+			"獎勵=%.0f 刺=%d→%d" % [float(b.get_meta("thorn_bonus")), n1, int(b.get_meta("thorns"))])
+
+
+# [動物, 欄, 列, 鄰居, 鄰居欄, 鄰居列, 會不會沾到]；鄰居都是合法擺法
+func _test_splash_range() -> void:
+	var y: int = land.x + 6
+	var sy: int = sky.x + 6
+	for r in [["hamster", 10, y, "hedgehog", 14, y, true], ["hamster", 10, y, "lion", 14, y, true], ["hamster", 10, y, "hedgehog", 17, y, false],
+			["hummingbird", 10, sy, "sparrow", 16, sy, true], ["hummingbird", 10, sy, "sparrow", 19, sy, false],
+			["elephant", 10, y, "hedgehog", 16, y, true], ["elephant", 10, y, "lion", 16, y, true], ["elephant", 10, y, "hedgehog", 20, y, false]]:
+		_reset()
+		var ai: int = board.place(r[0], r[1], r[2], 0)
+		var f: Vector2i = board.foot(r[3], 0)
+		var legal: bool = board.can_place(r[3], r[4], r[5], f.x, f.y)
+		var ni: int = board.place(r[3], r[4], r[5], 0)
+		var b := _ball()
+		bm.STATES.add(b, "wet" if r[0] == "elephant" else "slime")
+		_hit(b, ai)
+		var got: bool = board.parts[ni].has("wet_t" if r[0] == "elephant" else "glue_t")
+		_check("splash_%s_%s_%d" % [r[0], r[3], int(r[4]) - int(r[1])], legal and got == bool(r[6]), "合法=%s 沾到=%s" % [legal, got])
+		_kill(b)
+
+
+# 讓 pi 接住一隻小豬，回傳 hold（位置、速度）；小豬在動物上方
+func _grab(pi: int, d: Dictionary) -> Dictionary:
+	var b := _ball("basic", board.raw_center_of(board.parts[pi]) + Vector2(0, -70))
+	bm._catch_late(b, pi, d)
+	var h: Dictionary = b.get_meta("hold")
+	var out := {"to": h["to"], "vel": h["vel"], "at": board.raw_center_of(board.parts[pi]) + Vector2(0, -70)}
+	_kill(b)
+	return out
+
+
+func _test_spot_space() -> void:
+	# 沒被擋住：位置與方向跟原本的算式完全相同
+	var bad: Array = []
+	for id in ["kangaroo", "monkey", "elephant", "hippo", "eagle", "croc", "duck"]:
+		for rot in [0, 90, 215]:
+			_reset()
+			var rg: Vector2i = {"sky": sky, "land": land, "sea": sea}[DB.region_of(id)]
+			var i: int = board.place(id, 11, rg.x + (1 if id == "hippo" else 5), rot)
+			var d: Dictionary = DB.def(id).duplicate()
+			d["spread"] = 0.0
+			if String(d["aim"]) in ["random", "auto"]:
+				d["aim"] = "facing"
+			var p: Dictionary = board.parts[i]
+			var dir: Vector2 = bm.catch_dir(p, d)
+			var want: Vector2 = board.raw_center_of(p) + dir * (bm.part_extent(p, dir) + G.BALL_R + 3.0)
+			var g := _grab(i, d)
+			if g["to"] != want or not (g["vel"] as Vector2).normalized().is_equal_approx(dir):
+				bad.append([id, rot])
+	_check("spot_free_same", bad.is_empty(), "變了=%s" % str(bad))
+	# 出口緊鄰別的動物：起手位置不能插進去，方向不變
+	_reset()
+	var k: int = board.place("kangaroo", 10, land.x + 8, 0)
+	board.place("lion", 10, land.x + 4, 0)
+	var kd: Dictionary = DB.def("kangaroo").duplicate()
+	kd["spread"] = 0.0
+	var kg := _grab(k, kd)
+	_check("spot_neighbor", not _pig_blocked(kg["to"], k) and (kg["vel"] as Vector2).normalized().is_equal_approx(Vector2.UP),
+		"to=%s vel=%s" % [kg["to"], kg["vel"]])
+	# 出口貼牆
+	for rot in [90, 270]:
+		_reset()
+		var f: Vector2i = board.foot("elephant", rot)
+		var e: int = board.place("elephant", (G.COLS - f.x) if rot == 90 else 0, land.x + 6, rot)
+		var eg := _grab(e, DB.def("elephant"))
+		var ev := Vector2.UP.rotated(deg_to_rad(float(rot)))
+		_check("spot_wall_%d" % rot, not _pig_blocked(eg["to"], e) and (eg["vel"] as Vector2).normalized().is_equal_approx(ev), "to=%s" % eg["to"])
+	# 猴子的目標緊鄰：從新位置重新瞄準，仍朝目標丟
+	_reset()
+	var m: int = board.place("monkey", 10, land.x + 8, 0)
+	var t: int = board.place("lion", 14, land.x + 8, 0)
+	var mg := _grab(m, DB.def("monkey"))
+	var tc: Vector2 = board.raw_center_of(board.parts[t])
+	_check("spot_monkey", not _pig_blocked(mg["to"], m) and (mg["vel"] as Vector2).normalized().dot((tc - (mg["to"] as Vector2)).normalized()) > 0.95,
+		"to=%s vel=%s" % [mg["to"], mg["vel"]])
+	# 四周都放不下：留在小豬現在的位置
+	_reset()
+	k = board.place("kangaroo", 10, land.x + 8, 0)
+	for q in [["lion", 6, 4], ["lion", 10, 4], ["lion", 14, 4], ["lion", 6, 8], ["lion", 14, 8]]:
+		board.place(q[0], int(q[1]), land.x + int(q[2]), 0)
+	kg = _grab(k, kd)
+	_check("spot_none", kg["to"] == kg["at"], "to=%s at=%s" % [kg["to"], kg["at"]])
+
+
+# 吼一次，回傳所有動物換位後的位置
+func _roar_places(lion: int) -> Array:
+	var b := _ball()
+	_hit(b, lion)
+	await _frames(2)
+	var out: Array = []
+	for p in board.parts:
+		out.append(Vector2i(int(p["cx"]), int(p["cy"])))
+	return out
+
+
+func _roar_board() -> int:
+	_reset()
+	game.state = "build"
+	for q in [["sparrow", 4, sky.x + 3], ["rabbit", 6, land.x + 3], ["crab", 9, sea.x + 2]]:
+		board.place(q[0], q[1], q[2], 0)
+	return board.place("lion", 12, land.x + 6, 0)
+
+
+func _test_roar_seed() -> void:
+	game.set_process(false)   # 只看換位，不讓流程往下走
+	game.ball_index = 0
+	var li := _roar_board()
+	var a: Array = await _roar_places(li)
+	board.restore_homes()
+	var a2: Array = await _roar_places(li)     # 同一投第二次吼叫
+	bm.end_flight()
+	li = _roar_board()
+	var b: Array = await _roar_places(li)      # 重來一次
+	bm.end_flight()
+	game.ball_index = 1
+	li = _roar_board()
+	var c: Array = await _roar_places(li)      # 下一投
+	bm.end_flight()
+	game.start_run("nail")
+	await _frames(1)
+	li = _roar_board()
+	var d: Array = await _roar_places(li)      # 開新局
+	bm.end_flight()
+	game.set_process(true)
+	_check("roar_seed_same", a == b, "%s ／ %s" % [a, b])
+	_check("roar_seed_new_run", a == d, "%s ／ %s" % [a, d])
+	_check("roar_seed_next", a != a2 and a != c, "第2次=%s 下一投=%s" % [a2, c])
+
+
+# 碰撞體實際的左右範圍（世界座標）
+func _bar_span(idx: int) -> Vector2:
+	var body := board.bodies[idx] as Node2D
+	var out := Vector2(INF, -INF)
+	for q in ((body.get_child(0) as CollisionShape2D).shape as ConvexPolygonShape2D).points:
+		out.x = minf(out.x, body.position.x + (q as Vector2).x)
+		out.y = maxf(out.y, body.position.x + (q as Vector2).x)
+	return out
+
+
+# 沒有比加長前更往外、碰撞體長度 154、跟畫面（center_of）同一個中心
+func _wall_ok(idx: int) -> bool:
+	var p: Dictionary = board.parts[idx]
+	var base: Vector2 = board.center_at("turtle", int(p["cx"]), int(p["cy"]), int(p["rot"]))
+	var PG = load("res://scripts/v4/part_geom.gd")
+	var d: Dictionary = DB.def("turtle")
+	var half: float = absf(cos(deg_to_rad(float(int(p["rot"]))))) * PG.bar_half(d) + PG.bar_radius(d)
+	var s := _bar_span(idx)
+	return s.x >= minf(G.FX0, base.x - half) - 0.05 and s.y <= maxf(G.FX1, base.x + half) + 0.05 and _len_ok(idx, 154.0) \
+		and (board.bodies[idx] as Node2D).position.distance_to(board.center_of(p)) < 0.01
+
+
+func _test_turtle_walls() -> void:
+	var bad: Array = []
+	for rot in range(0, 180, 15):
+		for right in [false, true]:
+			_reset()
+			var f: Vector2i = board.foot("turtle", rot)
+			var ti: int = board.place("turtle", (G.COLS - f.x) if right else 0, land.x + 5, rot)
+			board.grow_bar(ti, 2)
+			await get_tree().process_frame
+			if not _wall_ok(ti):
+				bad.append([rot, right, _bar_span(ti)])
+	_check("turtle_wall_grow", bad.is_empty(), "超出=%s" % str(bad))
+	# 中間加長後搬到牆邊、旋轉、再搬回中間；獅吼換位與歸位
+	_reset()
+	var t: int = board.place("turtle", 10, land.x + 5, 0)
+	board.grow_bar(t, 2)
+	await get_tree().process_frame
+	var mid: bool = (board.bodies[t] as Node2D).position.distance_to(board.center_at("turtle", 10, land.x + 5, 0)) < 0.01
+	var ok: bool = board.move_to(t, 0, land.x + 5, 0) and _wall_ok(t)
+	ok = board.move_to(t, 0, land.x + 5, 30) and _wall_ok(t) and ok
+	ok = board.move_to(t, 0, land.x + 5, 0) and _wall_ok(t) and ok
+	var home: Vector2 = (board.bodies[t] as Node2D).position
+	_check("turtle_wall_move", mid and ok)
+	board.scramble_animals()
+	await get_tree().process_frame
+	var away: bool = _wall_ok(t)
+	board.restore_homes()
+	await get_tree().process_frame
+	_check("turtle_wall_roar", away and _wall_ok(t) and (board.bodies[t] as Node2D).position.distance_to(home) < 0.01)
+	# 加長的部分不佔格：旁邊仍可擺動物
+	var df: Vector2i = board.foot("hedgehog", 0)
+	_check("turtle_wall_cells", board.can_place("hedgehog", 6, land.x + 5, df.x, df.y) and _occ_synced(t))
+
+
+func _test_testmode_count() -> void:
+	game._toggle_test()
+	var n0: int = game._deck_size()
+	var id := String(game.hand[0]["id"])
+	var c0 := int(game._deck_counts().get(id, 0))
+	board.reset()
+	game._mark_placed(0, board.place(id, 4, sky.x + 2, 0))
+	var c1 := int(game._deck_counts().get(id, 0))
+	game._recycle_hand()
+	var c2 := int(game._deck_counts().get(id, 0))
+	game._refill_hand()
+	var c3 := int(game._deck_counts().get(id, 0))
+	var again := String(game.hand[0]["id"]) == id and not bool(game.hand[0]["placed"])
+	_check("test_count", c1 == c0 + 1 and c2 == c1 and c3 == c1 and game._deck_size() == n0 + 1 and again,
+		"%s 擺前 %d 擺後 %d 發射後 %d 下一顆 %d 還能再擺=%s" % [id, c0, c1, c2, c3, again])
+	game._toggle_test()

@@ -829,7 +829,7 @@ const SUM_WANT := {
 	"eel": [["第 2 次進站才收下（之前會吐回）：聲勢 ×1.5・接力 +6", "狀態：帶電"], []],
 	"turtle": [["本關每被撞約 +5 聲勢（最多約 +19）"], ["×3"]],
 	"lion": [["其他實體動物", "有小豬進站或這一投結束時回原位"], ["全盤"]],
-	"croc": [["斜坡加速 ×1.35、逆時針偏 15°"], ["往上導"]],
+	"croc": [["斜坡加速 ×1.35、往上偏 15°"], ["時針"]],
 	"hummingbird": [["旋轉甩出"], ["彈回"]],
 	"woodpecker": [["啄鐵樁或設施 1 點", "再發動一次"], []],
 	"kingfisher": [["空：俯衝 900、接力再 +2", "狀態：濕透"], []],
@@ -858,7 +858,7 @@ func _summary_checks() -> void:
 	# 數值讀資料、不認 id：改欄位就跟著變
 	var ok2: bool = game._effect_summary({"eff": "pocket", "pocket_mult": 3.0, "reentry": 4}).contains("第 5 次進站才收下（之前會吐回）：聲勢 ×3.0") \
 		and game._effect_summary({"eff": "grow", "pts": 10, "grow_step": 3.0}).contains("約 +7 聲勢（最多約 +48）") \
-		and game._effect_summary({"eff": "croc", "ramp_deg": 20.0}).contains("順時針偏 20°") \
+		and game._effect_summary({"eff": "croc", "ramp_deg": 20.0}).contains("往上偏 20°") \
 		and game._effect_summary({"eff": "catch", "aim": "nearest", "aim_region": "sea"}).contains("最近的海洋夥伴")
 	_check("sum_data_driven", ok2)
 	# 手牌短字與盤面小標：接住型寫法一致，不再用「分」

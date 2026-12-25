@@ -29,6 +29,7 @@ const COLOR := {
 }
 const LIFE := {"slime": 6.0, "wet": 6.0, "fishy": 6.0, "volt": 5.0, "heavy": 5.0}
 const WET_GRAV := 1.12
+const SLIME_SLOW := 0.62   # 黏液減速：穿過蝸牛（ball_mgr 的 decel）與沾上黏液的當下各乘一次
 const HEAVY_MASS := 1.35
 const HEAVY_LOOK := 1.5
 
@@ -47,7 +48,7 @@ static func add(b: Node, kind: String, t: float = -1.0) -> bool:
 	d[kind] = maxf(float(d.get(kind, 0.0)), life)
 	# 一次性副作用只在掛上的當下生效；持續性的（重力、質量）交給 apply_physics
 	if kind == "slime":
-		b.linear_velocity *= 0.62
+		b.linear_velocity *= SLIME_SLOW
 	apply_physics(b)
 	return true
 
