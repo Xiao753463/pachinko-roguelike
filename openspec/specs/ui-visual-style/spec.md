@@ -64,7 +64,7 @@
 - **THEN** 身體仍為粉紅，配件不同
 
 ### Requirement: 文字不溢出
-會變長的文字 SHALL 以縮字（`_fit_fs`）或逐字換行（`_wrap_ci`）留在框內。介面使用繁體中文，英文只用於遊戲名、ROGUELIKE、BOSS STAGE 與漫畫音效字。
+會變長的文字 SHALL 以縮字（`_fit_fs`）或換行（`_wrap_ci`、`_tidy_lines`）留在框內；文字裡的 `\n` 一律視為換段。名冊夥伴卡不縮字，改讓卡片變高。介面使用繁體中文，英文只用於遊戲名、ROGUELIKE、BOSS STAGE 與漫畫音效字。
 
 #### Scenario: 手牌名稱太長
 - **WHEN** 夥伴名稱超過手牌寬度

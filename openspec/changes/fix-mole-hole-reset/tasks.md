@@ -2,12 +2,12 @@
 
 ## 1. 清除洞口
 
-- [ ] 1.1 `_start_level()` 清空 `digs`；驗證：`verb_test` 新增檢查：換關與開新局後都是 0 個，且新關卡可以再挖
+- [x] 1.1 `_start_level()` 清空 `digs`；驗證：`verb_test` 新增檢查：換關與開新局後都是 0 個，且新關卡可以再挖
 
 ## 2. 回歸與文件
 
-- [ ] 2.1 `verb_test`、`consume_test` 通過
-- [ ] 2.2 `README.md` 新增本次修正的版本章節（行為前後差異與測試數字）；驗證：章節內容與實際測試輸出一致
+- [x] 2.1 `verb_test`、`consume_test` 通過
+- [x] 2.2 `README.md` 新增本次修正的版本章節（行為前後差異與測試數字）；驗證：章節內容與實際測試輸出一致
 
 ## Workflow follow-up
 

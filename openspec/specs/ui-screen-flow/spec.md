@@ -66,7 +66,7 @@
 
 #### Scenario: 按 C 開關名冊
 - **WHEN** 在 `select` 或 `shop` 按 `C`
-- **THEN** `codex_back = state`、`codex_tab = 0`、`state = "codex"`
+- **THEN** `codex_back = state`、`codex_tab = 0`、夥伴頁捲回頂端、`state = "codex"`
 - **AND** 在 `codex` 再按 `C` 時回到 `codex_back`
 
 #### Scenario: 點返回按鈕
@@ -84,6 +84,7 @@
 | `Q`／`E` | 拿著夥伴時 | 逆／順時針旋轉 5°，長按每 0.045 秒連發（首次延遲 0.26 秒） |
 | `R` | 拿著夥伴時 | 旋轉 90° |
 | 滾輪上／下 | 拿著夥伴時 | 順／逆時針旋轉 5° |
+| 滾輪上／下 | `codex` 夥伴頁 | 往上／往下捲動名冊（見 `ui-codex`） |
 | Esc | 抓著夥伴時 | 放回手牌或原位 |
 | `[`／`]`／Tab | 測試關 | 手牌換上一頁／下一頁 |
 
@@ -125,6 +126,7 @@
 ### Requirement: 點擊依狀態路由
 左鍵按下時系統 SHALL 先以按下的位置更新 hover 狀態（讓沒有指標移動事件的觸控點擊也有正確目標），再依 `state` 判定：
 `prologue` → `codex` → `select` → `over`／`clear` → `levelclear` → `loot` → `shop` → `flying`（蜘蛛絲）→ `build`。其他狀態不處理點擊。
+名冊夥伴頁的卡片與捲動在放開時才判定輕點或拖曳（見 `ui-codex`）。
 右鍵在任何狀態都 MUST NOT 有作用；所有流程操作 MUST 只靠點擊與拖曳就能完成。
 
 #### Scenario: 擺盤時的判定順序
@@ -151,6 +153,7 @@
 ### Requirement: 各狀態的繪製層
 系統 SHALL 分兩層繪製：主節點 `_draw()` 畫機台、盤面與常駐 UI；`Overlay` 節點的 `paint_overlay()` 依序畫拖曳預覽、算式條、
 浮字、音效字、HUD 道具架、訊息膠囊、開場卡、整頁畫面、說明視窗與 debug 面板。
+名冊夥伴頁例外：卡片畫在 `Overlay` 底下會裁切的 `codex_list` 層，說明視窗與 debug 面板改畫在它上面的 `codex_tip` 層。
 整頁畫面（`prologue`、`select`、`codex`、`shop`、`loot`、`levelclear`、`over`、`clear`）MUST 以 `_page_bg` 或封面背景整個蓋住盤面。
 
 #### Scenario: 擺盤階段

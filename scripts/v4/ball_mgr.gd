@@ -67,6 +67,7 @@ var host: Node2D = null
 var board = null
 var score = null
 var balls: Array = []
+var shot_born := 0              # 這一投總共生過幾隻小豬（只在 spawn 累加；發射與清場歸零），> 1 就沒有免費重拉
 var flame_tick := 0
 # 抗爭道具（v4.65）：game._sync_relics() 寫入
 var split_decay_add := 0.0     # 育嬰室保溫燈：援軍每層保留比例 +N
@@ -166,14 +167,19 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.body_exited.connect(_on_body_left.bind(ball))
 	add_child(ball)
 	balls.append(ball)
+	shot_born += 1
 	return ball
 
 
+# 清場（開新局、測試用）：先標成已結算再釋放，已排程的分裂、接住、傳送等延後行為看到標記就放棄
 func clear_all() -> void:
 	for b in balls:
 		if is_instance_valid(b):
+			b.set_meta("settled", true)
 			b.queue_free()
 	balls.clear()
+	shot_born = 0
+	_scramble_pending = false
 	queue_redraw()
 
 
@@ -269,9 +275,8 @@ func _physics_process(delta: float) -> void:
 			_settle(b, SETTLE_LANDED)
 		elif b.position.y > G.LAUNCH_Y + 6.0 and absf(b.position.x - G.RAIL_CH_X) < 32.0 \
 				and b.linear_velocity.y > 40.0:
-			# 力道不足：球沒過弧頂，滾回拉把 → 不算一顆球，讓玩家重拉
+			# 球沒過弧頂或掉回通道，滾回拉把 → 單隻免費重拉，多隻照出界結算
 			_return_to_plunger(b)
-			balls.remove_at(i)
 			i -= 1
 			continue
 		elif t > HARD_LIFE or b.position.x < G.FX0 - 40.0 or b.position.x > G.FX1 + 60.0 \
@@ -348,11 +353,17 @@ func _stuck_check(b: RigidBody2D, t: float) -> bool:
 	return false
 
 
-# 回彈到拉把：直接移除（不結算、不算這顆球）
+# 滾回拉把。整投只有這一隻：直接移除、免費重拉（不結算、不算這顆球）。
+# 這一投生過別的小豬（還在飛或已離場都算）：這隻照一般出界結算，這一投繼續走到 settle
 func _return_to_plunger(ball: RigidBody2D) -> void:
+	if shot_born > 1:
+		_settle(ball, "出界")
+		return
+	ball.set_meta("settled", true)
+	balls.erase(ball)
+	ball.queue_free()
 	if host.has_method("on_ball_returned"):
 		host.on_ball_returned()
-	ball.queue_free()
 
 
 # 記錄完整球路（每移動 10px 取一點，最多 220 點），供練習/測試 AI 與之後的路徑提示用
@@ -468,14 +479,14 @@ func _apply_auras(b: RigidBody2D) -> void:
 		_hazard_effect(b, a, d)
 
 
-# 逆風扇：吹起的期間重力被抵消（再多一點往上），時間到恢復
+# 逆風扇：吹起的期間重力被抵消（再多一點往上），時間到恢復成當下狀態應有的重力（濕透的小豬比較重）
 func _fan_step(b: RigidBody2D, delta: float) -> void:
 	if not b.has_meta("fan_left"):
 		return
 	var left := float(b.get_meta("fan_left")) - delta
 	if left <= 0.0:
 		b.remove_meta("fan_left")
-		b.gravity_scale = G.BALL_GRAVITY
+		STATES.apply_physics(b)
 		return
 	b.set_meta("fan_left", left)
 
@@ -713,6 +724,10 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		gain += pearl
 		if host.has_method("on_pearl_steal"):
 			host.on_pearl_steal(ball, board.center_of(p), pearl)
+	# v5.0 結霜（濕透穿過企鵝）：下一次計分的撞擊（動物或鐵樁）碰撞聲勢 ×2，用掉即消失
+	if gain > 0.0 and bool(ball.get_meta("frost", false)):
+		ball.set_meta("frost", false)
+		gain *= 2.0
 	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
 	if host.has_method("on_ball_hit"):
@@ -735,10 +750,6 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 		# v5.0 螃蟹武器投擲：甩出去的流星錘／帶電豬沿途多削 1 點耐久
 		if bool(ball.get_meta("crab_cut", false)):
 			chip2 += 1
-		# v5.0 結霜（企鵝冰球撞過）：這一撞聲勢雙倍，用掉即消失
-		if bool(ball.get_meta("frost", false)):
-			ball.set_meta("frost", false)
-			ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
 		chip2 += chip_add
 		var pctr: Vector2 = board.center_of(p)
 		var php: int = board.damage_peg(idx, chip2)
@@ -1002,10 +1013,11 @@ func _tag_effects(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 		ball.set_meta("mace", true)
 		if host.has_method("on_mace"):
 			host.on_mace(ball, board.center_of(p))
-	# 刺蝟／海膽吸鐵屑：背刺升級鋼刺（破樁力 ×3）
+	# 刺蝟／海膽吸鐵屑：背刺升級鋼刺（破樁力 ×3）；本來就是鋼刺的刺蝟只多 2 根刺，不疊乘
 	if String(d["eff"]) == "thorn" and int(ball.get_meta("filings")) > 0:
 		ball.set_meta("filings", 0)
-		ball.set_meta("thorn_bonus", float(ball.get_meta("thorn_bonus")) * 3.0)
+		if not bool(p.get("steel", false)):
+			ball.set_meta("thorn_bonus", float(ball.get_meta("thorn_bonus")) * 3.0)
 		ball.set_meta("thorns", int(ball.get_meta("thorns")) + 2)
 		if host.has_method("on_steel_thorn"):
 			host.on_steel_thorn(ball, board.center_of(p))
@@ -1025,7 +1037,7 @@ func _tag_effects(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 		# 蛇「氣流掃蕩」／長頸鹿「沿途點名」：貼著弧面或脖子滑過就掃動相鄰動物
 		if String(p["id"]) == "snake" or String(p["id"]) == "giraffe":
 			_swat(ball, p)
-	# 烏龜「吃鐵變長」：吃到的鐵屑每 2 片把板子加長 1 格（最多 +2 格）
+	# 烏龜「吃鐵變長」：吃到的鐵屑每 2 片把板子加長一級（最多 2 級，見 board.grow_bar）
 	if String(p["id"]) == "turtle" and int(ball.get_meta("filings")) >= 2:
 		var n := int(ball.get_meta("filings")) / 2
 		ball.set_meta("filings", int(ball.get_meta("filings")) - n * 2)
@@ -1035,7 +1047,7 @@ func _tag_effects(ball: RigidBody2D, p: Dictionary, d: Dictionary) -> void:
 				grew += 1
 		if grew > 0:
 			if host.has_method("on_turtle_grow"):
-				host.on_turtle_grow(ball, board.center_of(p), int(p["cw"]))
+				host.on_turtle_grow(ball, board.center_of(p), roundi(float(int(d["w"])) * float(p["len_mul"])))
 			# 承重震波：變長同時把板子撐開，擠掉旁邊的鐵屑
 			_shockwave(ball, board.center_of(p))
 
@@ -1140,7 +1152,7 @@ func _echo_roar_late(ball: RigidBody2D, p: Dictionary, sd: Dictionary) -> void:
 	var n := maxi(1, alive_count())
 	var at: Vector2 = board.center_of(p)
 	await get_tree().create_timer(0.4).timeout
-	if not is_instance_valid(ball) or not board.alive(p):
+	if not is_instance_valid(ball) or bool(ball.get_meta("settled")) or not board.alive(p):
 		return
 	score.add_combo(int(sd.get("roar", 2)) * n)
 	if host.has_method("on_roar"):
@@ -1355,9 +1367,9 @@ func _state_part(ball: RigidBody2D, idx: int, kind: String) -> Vector2:
 # =====================================================================
 const SWAT_R := 1.0            # 蛇氣流掃蕩半徑（格，含緊鄰的鄰居）
 const WET_SPLASH_R := 1.5      # 大象水砲半徑（格）
-const MOLE_HOLES := 3          # 鼴鼠一場最多多開幾個洞
+const MOLE_HOLES := 3          # 鼴鼠每關最多多開幾個洞
 
-var digs: Array = []           # 鼴鼠挖出來的臨時洞口（世界座標）
+var digs: Array = []           # 鼴鼠挖出來的臨時洞口（世界座標，每關開始時清空）
 
 
 # 鐵樁碎掉時的連鎖（拆樁共振、鋼刺升級、鼴鼠開洞）
@@ -1375,16 +1387,16 @@ func _on_stone_break(pos: Vector2) -> void:
 			cur.set_meta("raw", float(cur.get_meta("raw")) + 8.0 * float(shells))
 		if host.has_method("on_shell_resonance"):
 			host.on_shell_resonance(pos, shells)
-	# 刺蝟：附近鐵樁碎裂 → 背刺升級鋼刺
+	# 刺蝟：附近鐵樁碎裂 → 背刺升級鋼刺（獎勵 ×3，每隻只升級一次）
 	for p in board.parts:
-		if not board.alive(p) or String(p["id"]) != "hedgehog":
+		if not board.alive(p) or String(p["id"]) != "hedgehog" or bool(p.get("steel", false)):
 			continue
 		if board.raw_center_of(p).distance_to(pos) <= 3.0 * float(G.GS) * G.CELL:
 			p["steel"] = true
-			p["thorn_bonus"] = maxf(float(p.get("thorn_bonus", 30.0)) * 3.0, 90.0)
+			p["thorn_bonus"] = float(DB.def(String(p["id"])).get("thorn_bonus", 30.0)) * 3.0
 			if host.has_method("on_steel_upgrade"):
 				host.on_steel_upgrade(board.center_of(p))
-	# 鼴鼠：碎樁原位免費挖一個臨時洞口（整場上限 3 個）
+	# 鼴鼠：碎樁原位免費挖一個臨時洞口（每關上限 3 個）
 	if digs.size() < MOLE_HOLES and _has_mole():
 		digs.append(pos)
 		if host.has_method("on_mole_dig"):
@@ -1535,7 +1547,7 @@ func urchin_pocket_bonus() -> float:
 	return 1.0 + URCHIN_POCKET_STEP * float(urchin_count())
 
 
-# 螃蟹「橫向控球」：優先朝最近洞口或河馬嘴丟
+# 螃蟹「橫向控球」：最近的終點站動物（shape＝zone）或河馬；穿過型的沙丁魚群、企鵝也在下層，但不是洞口
 func crab_aim(ball: RigidBody2D) -> Vector2:
 	var best: Vector2 = Vector2.INF
 	var bd := 1e9
@@ -1543,7 +1555,7 @@ func crab_aim(ball: RigidBody2D) -> Vector2:
 		if not board.alive(p):
 			continue
 		var pd: Dictionary = DB.def(String(p["id"]))
-		var is_pocket := int(p["layer"]) == DB.L_BOTTOM
+		var is_pocket := String(pd["shape"]) == "zone"
 		var is_hippo := String(p["id"]) == "hippo"
 		if not is_pocket and not is_hippo:
 			continue
@@ -1556,6 +1568,30 @@ func crab_aim(ball: RigidBody2D) -> Vector2:
 			bd = dist
 			best = c
 	return best
+
+
+# 螃蟹丟出的起手位置與方向。dir 是 catch_dir 給的隨機左右（帶一點往上）。
+#   有目標就丟向目標那一側，起手位置也在同一側（不然小豬會撞到螃蟹自己彈回來）；
+#   那一側有牆或別的動物、放不下小豬就改丟另一側；兩側都放不下就從小豬現在的位置往上拋。
+func _crab_throw(ball: RigidBody2D, p: Dictionary, dir: Vector2) -> Dictionary:
+	var br := float(ball.get_meta("br"))
+	var ctr: Vector2 = board.raw_center_of(p)
+	var aim := crab_aim(ball)
+	var side := signf(dir.x)
+	if aim != Vector2.INF and not is_equal_approx(aim.x, ctr.x):
+		side = signf(aim.x - ctr.x)
+	for s in [side, -side]:
+		var out := Vector2(absf(dir.x) * s, dir.y)
+		var spot := ctr + out * (part_extent(p, out) + br + 3.0)
+		if not board.spot_free(spot, br, int(p["idx"])):
+			continue
+		if aim != Vector2.INF and s == side:
+			var dd := (aim - spot).normalized()
+			out = Vector2(maxf(absf(dd.x), 0.94) * s, clampf(dd.y, -0.14, 0.14)).normalized()
+			if host.has_method("on_crab_aim"):
+				host.on_crab_aim(ball, aim)
+		return {"spot": spot, "dir": out}
+	return {"spot": ball.position, "dir": Vector2.UP}
 
 
 # 海豚「補濕救球」：魚腥豬被拋起時導向最近的沙丁魚群或老鷹光環
@@ -1705,6 +1741,7 @@ func _star_burst(ball: RigidBody2D, at: Vector2) -> int:
 		if child == null:
 			break
 		child.set_meta("st", (ball.get_meta("st") as Dictionary).duplicate())
+		STATES.apply_physics(child)   # 只補重力與質量，黏液減速不再套一次
 		child.set_meta("carry", int(ball.get_meta("carry")))
 		child.set_meta("filings", int(ball.get_meta("filings")))
 		made += 1
@@ -1803,9 +1840,10 @@ func _part_effect(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> 
 			if n > 0 and host.has_method("on_glue_splat"):
 				host.on_glue_splat(ball, board.center_of(p), n)
 	elif eff == "thorn":
-		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus
+		# 帶刺（刺蝟）：之後 thorn_n 次撞石頭（園方鐵樁）多削耐久，撞碎時再加 thorn_bonus（鋼刺刺蝟的值記在盤面零件上）
 		ball.set_meta("thorns", maxi(int(ball.get_meta("thorns")), int(d.get("thorn_n", 3))))
-		ball.set_meta("thorn_bonus", maxf(float(ball.get_meta("thorn_bonus")), float(d.get("thorn_bonus", 30.0))))
+		var tbonus := float(p.get("thorn_bonus", d.get("thorn_bonus", 30.0)))
+		ball.set_meta("thorn_bonus", maxf(float(ball.get_meta("thorn_bonus")), tbonus))
 		if host.has_method("on_thorn"):
 			host.on_thorn(ball, int(ball.get_meta("thorns")))
 	elif eff == "charge":
@@ -2059,6 +2097,11 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	var dir := catch_dir(p, d)
 	var ctr: Vector2 = board.raw_center_of(p)
 	var spot: Vector2 = ctr + dir * (part_extent(p, dir) + float(ball.get_meta("br")) + 3.0)
+	# v5.0 螃蟹「橫向控球」：橫向平推，優先朝最近的終點站動物或河馬嘴（±8°）
+	if String(p["id"]) == "crab":
+		var ct := _crab_throw(ball, p, dir)
+		dir = ct["dir"]
+		spot = ct["spot"]
 	# 保留一部分原本動能（v4.70 鴨子：放手時 520 加上原本動能的 30%）
 	var keep: Vector2 = Vector2.ZERO
 	if float(d.get("keep_mul", 0.0)) > 0.0:
@@ -2074,17 +2117,8 @@ func _catch_late(ball: RigidBody2D, idx: int, d: Dictionary) -> void:
 	if d.has("kick"):
 		spd *= (1.0 + charge_mul)
 		cmb += charge_combo
-	# v5.0 螃蟹「橫向控球」：夾完改成橫向平推，優先朝最近洞口或河馬嘴（±8°）
+	# v5.0 螃蟹「武器投擲」：甩流星錘／帶電豬時，沿途經過的鐵樁多削 1 耐久
 	if String(p["id"]) == "crab":
-		var aim := crab_aim(ball)
-		if aim != Vector2.INF:
-			var dd := (aim - spot).normalized()
-			dd.x = maxf(absf(dd.x), 0.94) * (1.0 if dd.x >= 0.0 else -1.0)
-			dd.y = clampf(dd.y, -0.14, 0.14)
-			dir = dd.normalized()
-			if host.has_method("on_crab_aim"):
-				host.on_crab_aim(ball, aim)
-		# v5.0 螃蟹「武器投擲」：甩流星錘／帶電豬時，沿途經過的鐵樁多削 1 耐久
 		if int(ball.get_meta("thorns")) > 0 or bool(ball.get_meta("mace", false)) or STATES.has(ball, "volt"):
 			ball.set_meta("crab_cut", true)
 			if host.has_method("on_crab_weapon"):
@@ -2253,12 +2287,36 @@ func charge_dir(ball: RigidBody2D, p: Dictionary, d: Dictionary, idx: int) -> Ve
 # 獅吼亂跑（延後一幀做，因為這裡常在碰撞回呼裡，不能直接搬物理body）
 # =====================================================================
 func _scramble_late(idx := -1) -> void:
+	if not _scramble_pending:
+		return   # 排程後這一投已結束或已清場（end_flight／clear_all 取消了）
 	_scramble_pending = false
+	# 同一步裡先吼叫、後離場：場上沒有小豬就不搬，免得換位留到擺盤
+	if alive_count() == 0:
+		return
 	var moved: Array = board.scramble_animals(idx)
 	if moved.is_empty():
 		return
 	if host.has_method("on_roar_scramble_moved"):
 		host.on_roar_scramble_moved(moved)
+
+
+# 獅吼還原：被搬走的動物全部放回原位，並通知畫面滑回去（沒有動物帶 home 就什麼都不做）
+func restore_scramble() -> void:
+	if not board.has_homes():
+		return
+	var before := {}
+	for q in board.parts:
+		if board.alive(q) and q.has("home"):
+			before[int(q["idx"])] = board.center_of(q)
+	board.restore_homes()
+	if host.has_method("on_scramble_restore"):
+		host.on_scramble_restore(before)
+
+
+# 一投結束（場上沒有小豬、離開 flying）：不論小豬怎麼離場，進入擺盤前盤面一定是原樣
+func end_flight() -> void:
+	_scramble_pending = false
+	restore_scramble()
 
 
 # =====================================================================
@@ -2472,6 +2530,7 @@ func _split(src: RigidBody2D) -> void:
 		return
 	child.set_meta("depth", int(src.get_meta("depth")) + 1)
 	child.set_meta("st", (src.get_meta("st") as Dictionary).duplicate())   # 血脈繼承全狀態
+	STATES.apply_physics(child)   # 只補重力與質量，黏液減速不再套一次
 	child.set_meta("carry", int(src.get_meta("carry")))
 	if host.has_method("on_ball_split"):
 		host.on_ball_split(src, child)
@@ -2610,14 +2669,7 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 	var raw := float(ball.get_meta("raw"))
 	var pocket: Dictionary = board.pocket_at(x)
 	# v5.0 獅吼亂跑：第一顆球結算時，全盤動物滑回原位（之後吼叫才又會重新亂跑）
-	if board.has_homes():
-		var before := {}
-		for q in board.parts:
-			if board.alive(q) and q.has("home"):
-				before[int(q["idx"])] = board.center_of(q)
-		board.restore_homes()
-		if host.has_method("on_scramble_restore"):
-			host.on_scramble_restore(before)
+	restore_scramble()
 	# v5.0 防死鎖（單球迴圈體力）：蛤蜊 1 次、電鰻 1 次、鯨魚 2 次，超過就照常進站結算
 	if not pocket.is_empty():
 		var rp: Dictionary = DB.def(String(pocket["id"]))
@@ -2658,8 +2710,9 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		score.add_combo(6)
 	if peff == "pocket_copy":
 		# v5.0 海星「拆分炸彈」：正常一顆援軍；合體巨豬則按層數整批還原炸裂
+		# 分裂最多 2 層：第 2 層分身一律不生援軍，合體層數也不能放寬
 		var lay := int(ball.get_meta("layers"))
-		if lay > 0 or (int(ball.get_meta("splits")) < 2 and balls.size() < MAX_BALLS):
+		if int(ball.get_meta("splits")) < 2 and (lay > 0 or balls.size() < MAX_BALLS):
 			_star_burst(ball, board.center_of(pocket))
 	if host != null and host.get("debug") == true:
 		print("LAND x=%.0f hits=%d raw=%.0f total=%.0f pocket=%s" %

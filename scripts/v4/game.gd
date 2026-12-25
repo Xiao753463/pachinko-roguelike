@@ -14,6 +14,7 @@ const ScoreScript = preload("res://scripts/v4/score_mgr.gd")
 const DeckScript = preload("res://scripts/v4/deck_mgr.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
 const COMIC = preload("res://scripts/v4/comic.gd")
+const STATES = preload("res://scripts/v4/states.gd")
 const ART = preload("res://scripts/v4/animal_art.gd")
 const PIG = preload("res://scripts/v4/pig_art.gd")
 const HAZ = preload("res://scripts/v4/hazard_art.gd")
@@ -96,6 +97,8 @@ const SHOT_BAR := Rect2(40, 1300, 640, 100)   # 算式條（接力 × 聲勢 ＝
 # 商店版面（v4.13）
 const SHOP_CARD_W := 300.0
 const SHOP_CARD_H := 148.0
+const SHOP_DESC := Rect2(90, 72, 196, 66)   # 貨架卡的說明區（相對卡片左上角）
+const SHOP_DESC_FS := 9
 const SHOP_ROW0 := 302.0
 const SHOP_ROW_GAP := 152.0
 const SHOP_REROLL := Rect2(46, 1036, 190, 56)
@@ -142,6 +145,22 @@ const CDX_TAB_BALLS := Rect2(192, 1326, 154, 50)
 const CDX_TAB_RELICS := Rect2(356, 1326, 154, 50)   # v4.67 抗爭道具頁
 const CDX_BACK := Rect2(520, 1326, 172, 50)
 const CDX_FOOT_Y := 1406.0
+# 夥伴頁：卡高依說明行數決定，內容超過可視區就垂直捲動。
+# 改欄數只動 CDX_P_COLS：1 欄用橫式卡（圖示在左、文字在右），2 欄以上用直式卡
+const CDX_P_COLS := 1
+const CDX_P_X := 16.0
+const CDX_P_FULL := 652.0    # 整列寬，各欄平分
+const CDX_P_GAP := Vector2(8, 12)
+const CDX_P_PAD := 12.0      # 說明離卡片右緣（直式卡左右都是）
+# 說明區左上角、字級、行距、卡片最矮高度；字級固定不縮，放不下就讓卡片變高
+const CDX_P_WIDE := {"desc": Vector2(90, 36), "fs": 16, "line": 22.0, "min_h": 78.0}
+const CDX_P_WIDE_NAME := 22   # 橫式卡名稱字級；分類與派遣點用 CDX_P_WIDE_SUB
+const CDX_P_WIDE_SUB := 15
+const CDX_P_TALL := {"desc": Vector2(12, 96), "fs": 20, "line": 26.0, "min_h": 0.0}
+const CDX_VIEW := Rect2(0, 190, 674, 1122)      # 可視區：卡片的繪製與命中都裁在這裡面
+const CDX_BAR_HIT := Rect2(674, 190, 46, 1122)  # 卷軸的抓取範圍（比畫出來的寬，手指才好按）
+const CDX_BAR := Rect2(684, 194, 20, 1114)
+const CDX_WHEEL := 130.0     # 滾輪一格捲多少
 
 # 發射力道只有 10 個刻度（1～10 格），拉把會吸附到格子，比 0～100 好控制
 const POWER_STEPS := 10
@@ -432,6 +451,14 @@ var sell_board_skip := {}      # 送走的是機台上的圖紙：id → 張數�
 # 圖鑑（v4.15）：把 26 種零件與 12 種球種整理成兩頁卡片
 var codex_tab := 0             # 0=零件 1=球種 2=抗爭道具（v4.67）
 var codex_back := "select"     # 從哪裡打開的，關掉時回去
+var cdx_scroll := 0.0          # 夥伴頁捲動量（0～_codex_scroll_max()）；開名冊時歸零，切分頁保留
+var cdx_grab := ""             # 夥伴頁按住的東西："press" 還沒超過位移門檻、"drag" 拖內容、"bar" 拖卷軸
+var cdx_grab_pos := Vector2.ZERO
+var cdx_grab_from := 0.0       # 按下時的捲動量；拖卷軸時是指標離滑塊上緣多遠
+var cdx_cols := CDX_P_COLS     # 夥伴頁欄數（測試會換成別的欄數檢查，換完要清 cdx_layout）
+var cdx_layout := {}           # 夥伴頁排版快取（說明是固定資料，只算一次）
+var codex_list: CodexLayer = null   # 夥伴卡片（裁切在 CDX_VIEW）
+var codex_tip: CodexLayer = null    # 疊在卡片上面的說明視窗與 debug 面板
 var debug := false
 var total_hits := 0
 var total_splits := 0
@@ -493,6 +520,13 @@ func _ready() -> void:
 	overlay = Overlay.new()
 	overlay.host = self
 	add_child(overlay)
+	codex_list = CodexLayer.new()
+	codex_list.host = self
+	overlay.add_child(codex_list)
+	codex_tip = CodexLayer.new()
+	codex_tip.host = self
+	codex_tip.tips = true
+	overlay.add_child(codex_tip)
 	seed(Time.get_ticks_usec())
 	# 直接執行遊戲（Game.tscn 是主場景）才先播序章；測試場景把遊戲掛在 SubViewport 底下，維持封面
 	if get_parent() == get_tree().root and not prologue_seen:
@@ -606,6 +640,11 @@ func _toggle_test() -> void:
 
 func start_run(school_id: String) -> void:
 	school = school_id
+	# 上一局還在飛的小豬全部移除，不會在新局結算、計分或分裂；獅吼換位的滑行殘影也一起清掉
+	if balls != null:
+		balls.clear_all()
+	scramble_fx.clear()
+	slides.clear()
 	# v5.0 微子彈時間：開新局一定把時間縮放歸零，免得慢動作卡住整局
 	Engine.time_scale = 1.0
 	slowmo_on = false
@@ -666,6 +705,7 @@ func _start_level() -> void:
 	if deck != null:
 		deck.reseed(DECK_SEED_BASE + level * DECK_SEED_STEP)
 	board.reset()
+	balls.digs.clear()   # 鼴鼠的臨時洞口只在當關有效（換關、開新局都清空）
 	shot_paths.clear()
 	combo_lv = 0
 	confetti_marks.clear()
@@ -1257,6 +1297,7 @@ func fire() -> void:
 func _launch(power: float) -> void:
 	power = clampf(power, 0.0, 1.0)
 	var btype := cur_ball_type()
+	balls.shot_born = 0
 	var ball = balls.spawn(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2.ZERO,
 		BDB.tint(btype), 0, {}, btype)
 	state = "flying"
@@ -1532,7 +1573,8 @@ func _deck_counts() -> Dictionary:
 			out[String(h["id"])] = int(out.get(String(h["id"]), 0)) + 1
 	if board != null:
 		for p in board.parts:
-			if not bool(p.get("seed", false)):
+			# 收回手牌的夥伴只留下標記，圖紙已經算在手牌／棄牌裡，不能再算一次
+			if not bool(p.get("seed", false)) and board.alive(p):
 				var pid := String(p["id"])
 				out[pid] = int(out.get(pid, 0)) + 1
 	for pid in sell_board_skip:
@@ -2202,6 +2244,7 @@ func _process(delta: float) -> void:
 			if balls.alive_count() == 0:
 				state = "settle"
 				state_t = 0.0
+				balls.end_flight()
 		"settle":
 			_collect_coins()
 			if state_t > 1.2:
@@ -2212,6 +2255,9 @@ func _process(delta: float) -> void:
 	queue_redraw()
 	if overlay != null:
 		overlay.queue_redraw()
+		for layer in [codex_list, codex_tip]:
+			layer.visible = _codex_parts_on()
+			layer.queue_redraw()
 
 
 func _update_special(delta: float) -> void:
@@ -2845,8 +2891,13 @@ func on_air_relay(_ball: RigidBody2D, at: Vector2, n: int) -> void:
 	_add_float(at + Vector2(0, -26), "空中接力 +%d" % n, Color("#7fd4ff"), 16)
 
 
-func on_turtle_grow(_ball: RigidBody2D, at: Vector2, cw: int) -> void:
-	_add_float(at + Vector2(0, -26), "吃鐵變長 %d格" % cw, Color("#8fd6a8"), 16)
+# cells 是加長後的細格數；顯示加長到第幾級／最多幾級（board.BAR_GROW_MAX）
+func on_turtle_grow(_ball: RigidBody2D, at: Vector2, cells: int) -> void:
+	var lv := 0
+	for p in board.parts:
+		if board.alive(p) and p.has("len_mul") and board.center_of(p).distance_to(at) < 1.0:
+			lv = cells - int(DB.def(String(p["id"]))["w"])
+	_add_float(at + Vector2(0, -26), "吃鐵變長 %d/%d" % [lv, BoardScript.BAR_GROW_MAX] if lv > 0 else "吃鐵變長！", Color("#8fd6a8"), 16)
 
 
 # =====================================================================
@@ -3350,8 +3401,9 @@ func on_web_shot(from: Vector2, to: Vector2) -> void:
 	_add_float(from + Vector2(0, -14), "蜘蛛絲！", Color("#c9a6ff"), 14)
 
 
-# 力道不足：球滾回拉把（ball_mgr 已把它移除）→ 回到擺盤階段重拉，不算一顆球
+# 整投只有一隻而且滾回拉把（ball_mgr 已把它移除）→ 回到擺盤階段重拉，不算一顆球
 func on_ball_returned() -> void:
+	balls.end_flight()
 	state = "build"
 	state_t = 0.0
 	pull_drag = false
@@ -3383,7 +3435,7 @@ func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float)
 func on_ball_missed(pos: Vector2, reason: String) -> void:
 	miss_total += 1
 	if _has_relic_eff("scar_pts"):
-		_relic_pulse_eff("scar_pts", "傷疤 +1")
+		_relic_pulse_eff("scar_pts", "傷疤多 1")
 	var at := Vector2(clampf(pos.x, G.FX0 + 60.0, G.FX1 - 60.0), clampf(pos.y, 200.0, G.LAND_Y - 40.0))
 	if reason == balls.SETTLE_SEALED:
 		_add_float(at, "封條！沒進站  0", C_BOSS_RED, 17)
@@ -3499,24 +3551,24 @@ func _unhandled_input(event: InputEvent) -> void:
 					state = codex_back
 					queue_redraw()
 				elif state == "select" or state == "shop":
-					codex_back = state
-					codex_tab = 0
-					state = "codex"
-					queue_redraw()
+					_codex_open()
 				return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
-				_on_press(get_global_mouse_position())
+				_on_press(_event_pos(event))
 			else:
-				_on_release(get_global_mouse_position())
+				_on_release(_event_pos(event))
 		elif event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP
 				or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			if drag_idx >= 0 or move_idx >= 0:
 				# v4.74：滾輪往上＝順時針、往下＝逆時針（跟 Q／E 一致）
 				_rotate_step(1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+			elif _codex_parts_on() and cdx_grab == "":
+				var notch: float = event.factor if event.factor > 0.0 else 1.0
+				_codex_scroll_to(cdx_scroll + (-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0) * CDX_WHEEL * notch)
 	elif event is InputEventMouseMotion:
-		var mpos := get_global_mouse_position()
+		var mpos := _event_pos(event)
 		if pull_drag and state == "aim":
 			# 拉把吸附成 10 格，玩家每拖一格就是一級力道
 			var raw := clampf((mpos.y - G.KNOB_Y) / G.PULL_MAX, 0.0, 1.0)
@@ -3525,8 +3577,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pointer_move(mpos)
 
 
+# 事件的位置。名冊用事件自帶的座標（觸控拖曳與測試都準），其他畫面沿用目前的滑鼠位置
+func _event_pos(event: InputEventMouse) -> Vector2:
+	if state == "codex" or cdx_grab != "":
+		return get_canvas_transform().affine_inverse() * event.position
+	return get_global_mouse_position()
+
+
 # 指標移動（滑鼠 motion；headless 測試直接呼叫）：托盤上按住的夥伴拖動夠遠就開始搬
 func _pointer_move(mpos: Vector2) -> void:
+	if cdx_grab != "" and state == "codex":
+		_codex_drag(mpos)
+		_update_hover(mpos)
+		return
 	# v4.74：手牌按著但已經移動超過門檻 → 這是拖曳，不是「點一下抓起」
 	if drag_tap_ok and mpos.distance_to(drag_press_pos) > TAP_MAX_DIST:
 		drag_tap_ok = false
@@ -3569,7 +3632,12 @@ func _update_hover(pos: Vector2) -> void:
 	var hbtn := _btn_at(pos)
 	var hcx := -1
 	if state == "codex" and codex_tab != 1:
-		hcx = _codex_at(pos)
+		# 夥伴頁按住時先不換卡（可能是要捲動），真的捲起來就收掉說明
+		match cdx_grab:
+			"":
+				hcx = _codex_at(pos)
+			"press":
+				hcx = hover_codex
 	if hcx != hover_codex:
 		hover_codex = hcx
 		if overlay != null:
@@ -3676,6 +3744,10 @@ func _btn_at(pos: Vector2) -> String:
 				if _school_rect(i).has_point(pos):
 					return "school:%d" % i
 		"codex":
+			if cdx_grab != "":
+				return "cdx_bar" if cdx_grab == "bar" else ""
+			if codex_tab == 0 and CDX_BAR_HIT.has_point(pos) and _codex_scroll_max() > 0.0:
+				return "cdx_bar"
 			if CDX_TAB_PARTS.has_point(pos):
 				return "cdx_tab0"
 			if CDX_TAB_BALLS.has_point(pos):
@@ -3701,6 +3773,8 @@ func _btn(ci: CanvasItem, r: Rect2, fill: Color, label: String, size: int, hover
 
 
 func _on_press(pos: Vector2) -> void:
+	if _codex_parts_on():
+		_codex_press(pos)
 	# 觸控輕點不會先送 motion：按下時先更新 hover，說明視窗與按鈕狀態才會對
 	_update_hover(pos)
 	if state == "prologue":
@@ -3726,10 +3800,7 @@ func _on_press(pos: Vector2) -> void:
 		return
 	if state == "select":
 		if CDX_OPEN.has_point(pos):
-			codex_back = "select"
-			codex_tab = 0
-			state = "codex"
-			queue_redraw()
+			_codex_open()
 			return
 		for i in DB.SCHOOLS.size():
 			if _school_rect(i).has_point(pos):
@@ -4000,6 +4071,9 @@ func _move_hold_cancel() -> void:
 
 
 func _on_release(pos: Vector2) -> void:
+	if cdx_grab != "":
+		_codex_release(pos)
+		return
 	pend_move_idx = -1
 	if pull_drag and state == "aim":
 		var p := pull
@@ -4265,6 +4339,11 @@ func _hand_rect(i: int) -> Rect2:
 
 func _school_rect(i: int) -> Rect2:
 	return Rect2(32 + i * 220, 318, 204, 440)
+
+
+# 夥伴說明的第一段：補給站小卡放不下「連動：」，完整內容看說明視窗
+func _desc_main(d: Dictionary) -> String:
+	return String(d["desc"]).split("\n連動：")[0]
 
 
 func _shop_rect(i: int) -> Rect2:
@@ -4866,14 +4945,15 @@ func _part_herd_chip(p: Dictionary, font: Font) -> void:
 	COMIC.ctext(self, font, box.get_center().x, box.position.y + 11.5, s, 10, Color.WHITE, 0.0)
 
 
-# 群居／成長加成：動物右上角一個小黃牌寫「+N」（N＝目前多出來的點數）
+# 群居／成長加成：動物右上角一個小黃牌寫「+N」（N＝目前一撞實際多拿的聲勢）
 func _part_stack_chip(p: Dictionary, font: Font) -> void:
 	_part_herd_chip(p, font)
 	var add := float(p.get("flock_add", 0.0)) + float(p.get("grow_add", 0.0))
 	if add < 0.5:
 		return
 	var r: Rect2 = board.rect_of(p)
-	var s := "+%d" % int(add)
+	var base := float(DB.def(String(p["id"]))["pts"])
+	var s := "+%d" % (_hit_pts(base + add) - _hit_pts(base))
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
 	var box := Rect2(r.end.x - w + 2.0, r.position.y - 6.0, w, 15.0)
 	draw_rect(box, COMIC.YEL, true)
@@ -5087,6 +5167,8 @@ func _draw_badge(p: Dictionary, d: Dictionary, font: Font) -> void:
 
 # 徽章下方的小標：依效果種類產生（不看零件 id）
 func _badge_label(d: Dictionary) -> String:
+	if d.has("relay_mul"):
+		return "×接力 %.2f" % float(d["relay_mul"])
 	match String(d["eff"]):
 		"mult":
 			return "聲勢 ×%.2f" % float(d.get("mult_step", 1.18))
@@ -5098,15 +5180,15 @@ func _badge_label(d: Dictionary) -> String:
 			return "傳送"
 		"leap":
 			return "躍起"
-		"catch":
+		"catch", "croc", "carry":
 			return "接住再丟"
 		"echo":
 			return "模仿"
 		"roar":
-			return "+%d 吼" % int(d["pts"])
+			return "+%d 吼" % _show_pts(d)
 	if int(d.get("combo", 1)) >= 3:
 		return "+%d 接力" % int(d["combo"])
-	return "+%d 分" % int(d["pts"])
+	return "+%d 聲勢" % _show_pts(d)
 
 
 # 多邊形零件（三角板／三角尖…）：輪廓由 PartGeom 依 shape 產生，
@@ -5732,17 +5814,7 @@ func _draw_hand(font: Font) -> void:
 		if drag_idx == i and int(hand[i].get("rot", 0)) != 0:
 			COMIC.text(self, font, Vector2(r.end.x - 30.0, r.position.y + 19.0),
 				"%d°" % int(hand[i].get("rot", 0)), 10, COMIC.INK, 1.5)
-		var sub := "+%d" % int(d["pts"])
-		if String(d["eff"]) == "mult":
-			sub = "×%.2f" % float(d.get("mult_step", 1.18))
-		elif String(d["eff"]) == "boost":
-			sub = "過×%.2f" % float(d.get("mult_step", 1.10))
-		elif String(d["shape"]) == "field":
-			sub = String(d["tag"])
-		elif String(d["eff"]) == "kick":
-			sub = "彈" + String(d["tag"])
-		elif String(d["eff"]) == "catch":
-			sub = "接+%d" % int(d["pts"])
+		var sub := _hand_label(d)
 		# 一行式卡片標籤：零件名＋效果，避免兩行擠在一起
 		var nm := String(d["name"])
 		var fs := 11
@@ -5760,6 +5832,24 @@ func _draw_hand(font: Font) -> void:
 		_draw_dp_badge(self, font, r.position + Vector2(13.0, 18.0), DB.dp(id), afford)
 		if drag_idx == i:
 			draw_rect(r.grow(3), COMIC.YEL, false, 3.5)
+
+
+# 手牌卡片最下面那行短效果字：依效果種類產生（不看零件 id）
+func _hand_label(d: Dictionary) -> String:
+	var eff := String(d["eff"])
+	if d.has("relay_mul"):
+		return ("過" if eff == "boost" else "") + "接力×%.2f" % float(d["relay_mul"])
+	if eff == "mult":
+		return "×%.2f" % float(d.get("mult_step", 1.18))
+	if eff == "boost":
+		return "過×%.2f" % float(d.get("mult_step", 1.10))
+	if String(d["shape"]) == "field":
+		return String(d["tag"])
+	if eff == "kick":
+		return "彈" + String(d["tag"])
+	if eff in ["catch", "croc", "carry"]:
+		return "接+%d" % _show_pts(d)
+	return "+%d" % _show_pts(d)
 
 
 # 派遣點耗費徽章：黃色小圓＋墨框＋數字（不夠點時改成灰色）
@@ -5839,6 +5929,11 @@ func paint_overlay(ci: CanvasItem) -> void:
 		_draw_over(ci, font)
 	elif state == "clear":
 		_draw_allclear(ci, font)
+	if not _codex_parts_on():   # 名冊夥伴頁的卡片在另一層，說明視窗改由 codex_tip 畫在卡片上面
+		_draw_tips(ci, font)
+
+
+func _draw_tips(ci: CanvasItem, font: Font) -> void:
 	_draw_tooltip(ci, font)
 	_draw_relic_tip(ci, font)
 	if debug:
@@ -5872,12 +5967,13 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 	var desc := String(d["desc"])
 	var box_w := 372.0
 	var eff := _effect_summary(d)
-	var lines := _count_lines(font, desc, box_w - 30.0, 17)
-	var elines := _count_lines(font, eff, box_w - 30.0, 16)
 	# 加入理由（零件 agent 的 lore 欄位；沒有就不顯示）
 	var lore := String(d.get("lore", ""))
-	var llines := _count_lines(font, lore, box_w - 30.0, 15) if lore != "" else 0
-	var box_h := 98.0 + float(lines + elines) * 21.0 + (float(llines) * 20.0 + 14.0 if llines > 0 else 0.0)
+	var tl := _tip_layout(font, d, box_w)
+	var lines := int(tl["desc"])
+	var elines := int(tl["eff"])
+	var llines := int(tl["lore"])
+	var box_h := float(tl["h"])
 	var mpos := get_global_mouse_position()
 	if tip_pos.x >= 0.0:
 		mpos = tip_pos
@@ -5886,7 +5982,7 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 		var sr := _shop_rect(hover_shop)
 		mpos = Vector2(sr.get_center().x - 120.0, sr.position.y - 6.0)
 	elif state == "codex" and hover_codex >= 0 and tip_pos.x < 0.0:
-		var cr := _codex_rect(hover_codex, _codex_part_ids().size())
+		var cr := _codex_rect(hover_codex, _codex_part_ids().size()).intersection(CDX_VIEW)
 		mpos = Vector2(cr.get_center().x - 120.0, cr.position.y + 4.0)
 	var x := clampf(mpos.x + 18.0, 8.0, G.VIEW_W - box_w - 8.0)
 	var y := clampf(mpos.y - box_h - 16.0, 8.0, G.VIEW_H - box_h - 8.0)
@@ -5894,7 +5990,7 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 		y = 8.0
 	if state == "codex" and hover_codex >= 0 and tip_pos.x < 0.0 and y + box_h > mpos.y - 4.0:
 		# 上面放不下（前幾列）：改放在卡片下方，尾巴朝上指回卡片
-		var cr2 := _codex_rect(hover_codex, _codex_part_ids().size())
+		var cr2 := _codex_rect(hover_codex, _codex_part_ids().size()).intersection(CDX_VIEW)
 		mpos.y = cr2.end.y - 2.0
 		y = minf(cr2.end.y + 18.0, G.VIEW_H - box_h - 8.0)
 	var r := Rect2(x, y, box_w, box_h)
@@ -5937,14 +6033,41 @@ func _draw_tooltip(ci: CanvasItem, font: Font) -> void:
 			int(float(d["aura_r"]) * 2.0), int(float(d["aura_r"]) * 2.0)]
 	COMIC.text(ci, font, r.position + Vector2(15, 61), sub, 16, COMIC.INK, 0.0)
 	var eff_y := r.position.y + 72.0
-	_wrap_ci(ci, font, eff, Rect2(r.position.x + 15.0, eff_y, r.size.x - 30.0,
+	_wrap_tidy(ci, font, eff, Rect2(r.position.x + 15.0, eff_y, r.size.x - 30.0,
 		float(elines) * 21.0 + 4.0), 16, COMIC.RED)
-	_wrap_ci(ci, font, desc, Rect2(r.position.x + 15.0, eff_y + float(elines) * 21.0 + 12.0,
-		r.size.x - 30.0, float(lines) * 21.0 + 4.0), 17, COMIC.INK)
+	_wrap_tidy(ci, font, desc, Rect2(r.position.x + 15.0, eff_y + float(elines) * 21.0 + 12.0,
+		r.size.x - 30.0, float(lines) * 22.0 + 4.0), 17, COMIC.INK)
 	if llines > 0:
-		var ly := eff_y + float(elines + lines) * 21.0 + 22.0
+		var ly := eff_y + float(elines) * 21.0 + float(lines) * 22.0 + 22.0
 		ci.draw_line(Vector2(r.position.x + 15.0, ly), Vector2(r.end.x - 15.0, ly), Color(0.09, 0.08, 0.17, 0.3), 2.0)
-		_wrap_ci(ci, font, lore, Rect2(r.position.x + 15.0, ly + 2.0, r.size.x - 30.0, float(llines) * 20.0 + 4.0), 15, C_SLATE)
+		_wrap_tidy(ci, font, lore, Rect2(r.position.x + 15.0, ly + 2.0, r.size.x - 30.0, float(llines) * 20.0 + 4.0), 15, C_SLATE)
+
+
+# 說明視窗的行數與高度（用 _tidy_lines 斷行，數字與標點不拆開；行距＝字級＋5，跟 _wrap_tidy 一致；說明裡的 "\n" 換段也算行）
+func _tip_layout(font: Font, d: Dictionary, box_w: float) -> Dictionary:
+	var lore := String(d.get("lore", ""))
+	var n := _tidy_lines(font, String(d["desc"]), box_w - 30.0, 17).size()
+	var e := _tidy_lines(font, _effect_summary(d), box_w - 30.0, 16).size()
+	var l := _tidy_lines(font, lore, box_w - 30.0, 15).size() if lore != "" else 0
+	return {"desc": n, "eff": e, "lore": l,
+		"h": 98.0 + float(n) * 22.0 + float(e) * 21.0 + (float(l) * 20.0 + 14.0 if l > 0 else 0.0)}
+
+
+# 撞擊聲勢的實際值：資料裡的點數要乘 HIT_SCALE（score_mgr.hit、鸚鵡模仿、長頸鹿滑到底都走這個）。
+# 直接加進小豬聲勢的獎勵（青蛙、寄居蟹、碎樁、企鵝、設施）與終點站點數不乘，不要用這個
+func _hit_pts(v: float) -> int:
+	return roundi(v * ScoreScript.HIT_SCALE)
+
+
+# 會累加的加成：換算後不是整數就寫「約」
+func _hit_step(v: float) -> String:
+	var real := v * ScoreScript.HIT_SCALE
+	return (" +%d" if is_equal_approx(real, roundf(real)) else "約 +%d") % roundi(real)
+
+
+# 卡片上的「+N」：終點站動物是進站點數（不乘），其他是撞一下實際拿到的聲勢
+func _show_pts(d: Dictionary) -> int:
+	return int(d["pts"]) if String(d.get("shape", "")) == "zone" else _hit_pts(float(d["pts"]))
 
 
 # 效果摘要：把所有資料驅動的效果欄位翻成一句話，new part 不用寫程式
@@ -5953,7 +6076,7 @@ func _effect_summary(d: Dictionary) -> String:
 		return _hazard_summary(d)
 	var parts: Array = []
 	if float(d.get("pts", 0)) > 0.0:
-		parts.append("+%d 聲勢" % int(d["pts"]))
+		parts.append("+%d 聲勢" % _show_pts(d))
 	if int(d.get("combo", 0)) > 0:
 		parts.append("接力 +%d" % int(d["combo"]))
 	if d.has("herd_min"):
@@ -5962,15 +6085,21 @@ func _effect_summary(d: Dictionary) -> String:
 	var eff := String(d.get("eff", "score"))
 	match eff:
 		"mult":
-			parts.append("聲勢 ×%.2f" % float(d.get("mult_step", 1.18)))
+			if d.has("relay_mul"):
+				parts.append("×接力 %.2f" % float(d["relay_mul"]))
+			else:
+				parts.append("聲勢 ×%.2f" % float(d.get("mult_step", 1.18)))
 		"boost":
-			parts.append("經過：聲勢 ×%.2f" % float(d.get("mult_step", 1.10)))
+			if d.has("relay_mul"):
+				parts.append("經過：×接力 %.2f" % float(d["relay_mul"]))
+			else:
+				parts.append("經過：聲勢 ×%.2f" % float(d.get("mult_step", 1.10)))
 		"split":
 			parts.append("援軍 %d%%" % int(float(d.get("p", 0.6)) * 100.0))
 		"kick":
 			parts.append("彈射 %d" % int(d.get("kick", 0.0)))
 		"portal":
-			parts.append("傳送到另一隻")
+			parts.append("傳送到另一隻（臨時洞口優先）")
 		"leap":
 			parts.append("把小豬往上拋")
 		"catch":
@@ -5985,58 +6114,83 @@ func _effect_summary(d: Dictionary) -> String:
 			else:
 				parts.append("朝面向甩出 %d" % int(d.get("kick", 900.0)))
 		"guide":
-			parts.append("沿身體滑到底 +%d" % int(d.get("guide_pts", 0.0)))
+			parts.append("沿身體滑到底 +%d" % _hit_pts(float(d.get("guide_pts", 0.0))))
 		"slide":
-			parts.append("轉成滑行方向・速度不變")
+			parts.append("轉成滑行方向（太慢會加速）")
+			if bool(d.get("ice", false)):
+				parts.append("每點接力 +5 聲勢")   # ball_mgr._penguin_relay_pts
 		"roar":
 			parts.append("吼叫：場上每隻小豬接力 +%d" % int(d.get("roar", 2)))
-			parts.append("全盤動物嚇到亂跑，結算時回原位")
+			parts.append("其他實體動物嚇到亂跑，有小豬進站或這一投結束時回原位")
 		"flock":
-			parts.append("每多一隻同種 +%d 聲勢（最多 8 隻）" % int(d.get("flock_step", 2.0)))
+			parts.append("每多一隻同種%s 聲勢（最多 8 隻）" % _hit_step(float(d.get("flock_step", 2.0))))
 		"thorn":
-			parts.append("帶刺 %d 次・撞碎鐵樁 +%d" % [int(d.get("thorn_n", 3)), int(d.get("thorn_bonus", 30.0))])
+			parts.append("帶刺 %d 次・撞碎鐵樁或設施 +%d" % [int(d.get("thorn_n", 3)), int(d.get("thorn_bonus", 30.0))])
 		"grow":
-			parts.append("每被撞 +%d 聲勢（最多 ×3）" % int(d.get("grow_step", 2.0)))
+			# 上限用整體實際值算：滿級那一撞 - 沒成長的那一撞
+			var base := float(d["pts"])
+			parts.append("本關每被撞%s 聲勢（最多約 +%d）" % [_hit_step(float(d.get("grow_step", 2.0))), _hit_pts(base * BallScript.GROW_MAX_MUL) - _hit_pts(base)])
 		"swing":
 			parts.append("擺動掃球")
 		"wheel":
 			parts.append("旋轉切線")
+		"rotor":
+			parts.append("旋轉甩出")
 		"accel":
 			parts.append("加速 +往下推")
 		"decel":
-			parts.append("速度 ×0.62")
+			# 減速帶 ×0.62（ball_mgr 的 decel）；會掛黏液的再乘一次 ×0.62（states.add）
+			var keep := 0.62 * (0.62 if String(d.get("gives", "")) == "slime" else 1.0)
+			parts.append("速度約 ×%.2f" % keep)
 		"magnet":
 			parts.append("引力場")
 		"focus":
-			parts.append("重疊動物聲勢 ×%.1f" % float(d.get("p", 1.8)))
+			parts.append("重疊動物聲勢 ×%.1f・效果再發動一次" % float(d.get("p", 1.8)))
 		"pocket":
-			parts.append("進站：聲勢 ×%.1f" % float(d.get("pocket_mult", 1.0)))
+			parts.append("%s聲勢 ×%.1f" % [_pocket_when(d), float(d.get("pocket_mult", 1.0))])
 		"pocket_copy":
-			parts.append("進站複製分身")
+			parts.append("%s生出一隻援軍" % _pocket_when(d))
 		"pocket_chain":
-			parts.append("進站：聲勢 ×1.5・接力 +6")
+			parts.append("%s聲勢 ×%.1f・接力 +6" % [_pocket_when(d), float(d.get("pocket_mult", 1.5))])
 		"croc":
 			parts.append("陸：咬住翻滾甩 %d" % int(d.get("throw", 850.0)))
-			parts.append("海：斜坡 ×%.2f 往上導 %d°" % [float(d.get("ramp_mul", 1.35)), int(absf(float(d.get("ramp_deg", -15.0))))])
+			var deg := float(d.get("ramp_deg", -15.0))
+			parts.append("海：斜坡加速 ×%.2f、%s偏 %d°" % [float(d.get("ramp_mul", 1.35)), "逆時針" if deg < 0.0 else "順時針", int(absf(deg))])
 		"hop":
-			parts.append("被撞朝面向跳 %d 格（每關 %d 次）" % [int(d.get("hop_cells", 2)), int(d.get("hop_max", 3))])
+			parts.append("被撞再 +%d 聲勢・朝面向跳 %d 格（每關 %d 次）" % [int(d.get("hop_pts", 15.0)), int(d.get("hop_cells", 2)), int(d.get("hop_max", 3))])
 		"shell":
-			parts.append("吃掉 %d 格內最近的園方設施" % int(d.get("shell_r", 3.0)))
+			parts.append("每關一次：吃掉 %d 格內最近的園方設施 +%d 聲勢（沒設施 +%d）" % [int(d.get("shell_r", 3.0)), int(d.get("shell_pts", 20.0)), int(d.get("shell_bare", 10.0))])
 		"dive":
-			parts.append("空：俯衝 %d" % int(d.get("dive", 900.0)))
-			parts.append("海：接住後往上彈 %d" % int(d.get("launch", 850.0)))
+			parts.append("空：俯衝 %d、接力再 +%d" % [int(d.get("dive", 900.0)), int(d.get("dive_combo", 2))])
+			parts.append("海：撞到直接往上射 %d" % int(d.get("launch", 850.0)))
 		"coin":
-			parts.append("每次被撞 +%d 代幣（海區 +%d，每關上限 %d）" % [int(d.get("coin_hit", 2)), int(d.get("coin_sea", 3)), int(d.get("coin_cap", 12))])
+			parts.append("+%d 代幣（海區 +%d，每隻小豬對每隻水獺一次，每關上限 %d）" % [int(d.get("coin_hit", 2)), int(d.get("coin_sea", 3)), int(d.get("coin_cap", 12))])
 		"carry":
-			parts.append("載著小豬走 %.1f 秒再放手（空↑／陸↔／海↓）" % float(d.get("hold", 0.9)))
+			parts.append(_catch_summary(d))
 		_:
 			if float(d.get("bounce", 0.0)) > 0.0:
 				# 顯示實際彈回高度（board.bounce_height），不是資料裡的 bounce
 				parts.append("彈回 %d%%" % roundi(BoardScript.bounce_height(float(d["bounce"])) * 100.0))
+	# 啄（peck）：不分效果種類，有這個欄位就會啄（ball_mgr._peck）
+	if int(d.get("peck", 0)) > 0:
+		parts.append("啄鐵樁或設施 %d 點，沒得啄就讓附近動物再發動一次" % int(d["peck"]))
+	# 掛在小豬身上的狀態（gives 可以是一個或一串）
+	if d.has("gives"):
+		var gv: Variant = d["gives"]
+		var kinds := PackedStringArray()
+		for k in (gv if gv is Array else [gv]):
+			kinds.append(String(STATES.NAME.get(String(k), k)))
+		parts.append("狀態：%s" % "、".join(kinds))
 	# 派遣點耗費（v4.53）：卡片的 dp 欄位；場地物件不是卡片，不顯示
 	if not bool(d.get("wild", false)) and d.has("dp"):
 		parts.insert(0, "派遣 %d 點" % int(d["dp"]))
 	return "・".join(parts) if parts.size() > 0 else "無效果"
+
+
+# 終點站動物的效果什麼時候生效：有 reentry 的前幾次進站會吐回去，之後才收下
+func _pocket_when(d: Dictionary) -> String:
+	var n := int(d.get("reentry", 0))
+	return "進站：" if n <= 0 else "第 %d 次進站才收下（之前會吐回）：" % (n + 1)
 
 
 # 園方設施的摘要（v4.59）：減益＋耐久＋拆除獎勵
@@ -6060,7 +6214,7 @@ func _hazard_summary(d: Dictionary) -> String:
 	elif String(d.get("eff", "")) != "seal":
 		parts.append("拆不掉")
 	if String(d.get("eff", "")) != "seal":
-		parts.append("每隻小豬一次")
+		parts.append("每次撞到都觸發" if bool(d.get("every_hit", false)) else "每隻小豬一次")
 	return "・".join(parts)
 
 
@@ -6071,12 +6225,17 @@ func _catch_summary(d: Dictionary) -> String:
 		"up":
 			aim = "往上丟"
 		"side":
-			aim = "往左右丟"
+			aim = "橫丟向最近的終點站動物或河馬"   # ball_mgr.crab_aim；都沒有才隨機左右
+		"nearest":
+			var rg := String(d.get("aim_region", d.get("region", "land")))
+			aim = "丟向最近的%s夥伴" % DB.REGIONS.get(rg, DB.REGIONS["any"])["name"]
+		"auto":
+			aim = "空往上／陸左右／海往下丟"
 		"random":
 			aim = "亂丟"
 		_:
 			aim = "朝面向丟"
-	var s := "接住 %.2f 秒→%s %d" % [float(d.get("hold", 0.25)), aim, int(d.get("throw", 650.0))]
+	var s := "%s %.2f 秒→%s %d" % ["載著" if String(d.get("eff", "")) == "carry" else "接住", float(d.get("hold", 0.25)), aim, int(d.get("throw", 650.0))]
 	if int(d.get("throw_combo", 0)) > 0:
 		s += "・丟出接力 +%d" % int(d["throw_combo"])
 	return s
@@ -6086,6 +6245,10 @@ func _count_lines(font: Font, text: String, width: float, size: int) -> int:
 	var n := 1
 	var line := ""
 	for ch in text:
+		if ch == "\n":   # 明確換段
+			n += 1
+			line = ""
+			continue
 		var probe := line + ch
 		if font.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
 			n += 1
@@ -6810,7 +6973,7 @@ func _draw_select(ci: CanvasItem, font: Font) -> void:
 	COMIC.rrect(ci, Rect2(note.position + Vector2(0, 8), note.size), 18.0, Color(0.03, 0.02, 0.06, 0.55))
 	COMIC.rrect(ci, note, 18.0, C_WHITE)
 	COMIC.rrect_outline(ci, note, 18.0, COMIC.INK, 5.0)
-	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 花派遣點派夥伴 → 其餘進棄牌區 → 發射；牌庫不足 %d 張時把棄牌洗回" % [DRAW_PER_BALL, DRAW_PER_BALL], 11, C_INK, 0.0)
+	COMIC.ctext(ci, font, 360, 880, "流程：抽 %d 張 → 花派遣點派夥伴 → 其餘進棄牌區 → 發射；牌庫抽完才把棄牌洗回" % DRAW_PER_BALL, 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 904, "分數（接力×聲勢）過突破線就解放園區（不用打完 %d 隻），到地下補給站招募夥伴，共 %d 關" % [BALLS_PER_LEVEL, LEVELS], 11, C_INK, 0.0)
 	COMIC.ctext(ci, font, 360, 930, "機台分成 鳥園／草原區／水族館：夥伴只能放在自己的區域，終點站都在水族館", 11, COMIC.RED, 0.0)
 	COMIC.ctext(ci, font, 360, 952, "點手牌／點夥伴抓起再點一次放下（或按住拖曳）　滾輪↑順時針／↓逆時針　Q／E 5°　抓著原地點＝轉 45°　C 名冊", 11, C_SLATE, 0.0)
@@ -6918,7 +7081,7 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		else:
 			var d: Dictionary = DB.def(id)
 			nm = String(d["name"])
-			desc = String(d["desc"])
+			desc = _desc_main(d)
 			rar = String(d.get("rarity", "common"))
 			cat = String(d.get("cat", "夥伴"))
 		ci.draw_rect(Rect2(r0.position + Vector2(6, 7), r0.size), Color(0.04, 0.03, 0.06, 0.45), true)
@@ -6944,7 +7107,7 @@ func _draw_shop(ci: CanvasItem, font: Font) -> void:
 		COMIC.rrect_outline(ci, pr, 13.0, COMIC.INK, 2.5)
 		COMIC.ctext(ci, font, pr.get_center().x, pr.position.y + 19, str(int(it["price"])), 15, COMIC.INK, 0.0)
 		_wrap_ci(ci, font, desc,
-			Rect2(r.position.x + 90, r.position.y + 72, r.size.x - 104, 66), 9, COMIC.INK)
+			Rect2(r.position + SHOP_DESC.position, SHOP_DESC.size), SHOP_DESC_FS, COMIC.INK)
 		if not sold and not afford:
 			# 買不起：整張變暗，價格下方標還差多少
 			ci.draw_colored_polygon(COMIC.rrect_loop(r, 18.0), Color(0.09, 0.07, 0.17, 0.42))
@@ -7078,7 +7241,9 @@ func _draw_relic_hud(ci: CanvasItem, font: Font) -> void:
 		# 相鄰兩件同時觸發（哨子＋皇冠）時上下錯開，字不會疊在一起
 		var stag := 15.0 * float(i % 2)
 		var y := c.y + sz * 0.5 + 18.0 + stag - 10.0 * t
-		COMIC.ctext(ci, font, c.x, y, String(f["text"]), 14, Color(1.0, 0.86, 0.25, a), 3.0 * a)
+		# 發射中道具架貼著左緣，字比徽章寬時往右推，左邊才不會被切掉
+		var half := font.get_string_size(String(f["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x * 0.5
+		COMIC.ctext(ci, font, maxf(c.x, half + 8.0), y, String(f["text"]), 14, Color(1.0, 0.86, 0.25, a), 3.0 * a)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -7573,6 +7738,11 @@ func _wrap_ci(ci: CanvasItem, font: Font, text: String, box: Rect2, size: int, c
 	var line := ""
 	var y := box.position.y + float(size) + 4.0
 	for ch in text:
+		if ch == "\n":   # 明確換段（_count_lines 用同樣的規則算行數）
+			ci.draw_string(font, Vector2(box.position.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+			y += float(size) + 5.0
+			line = ""
+			continue
 		var probe := line + ch
 		if font.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > box.size.x:
 			ci.draw_string(font, Vector2(box.position.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
@@ -7584,18 +7754,23 @@ func _wrap_ci(ci: CanvasItem, font: Font, text: String, box: Rect2, size: int, c
 		ci.draw_string(font, Vector2(box.position.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 
-# 道具說明用的斷行：數字（×1.15、+60）不拆開，標點不落在行首、（「 不留在行尾
+# 道具說明與名冊夥伴卡用的斷行：數字（×1.15、+60）不拆開，標點不落在行首、（「× 不留在行尾；"\n" 明確換段
 func _tidy_lines(font: Font, text: String, width: float, size: int) -> PackedStringArray:
+	if text.contains("\n"):
+		var all := PackedStringArray()
+		for seg in text.split("\n"):
+			all.append_array(_tidy_lines(font, seg, width, size) if seg != "" else PackedStringArray([""]))
+		return all
 	var words := PackedStringArray()
 	var glue := false   # 下一個字要黏在前一塊後面
 	var prev_num := false
 	for ch in text:
 		var num := "0123456789.+-%×".contains(ch)
-		if not words.is_empty() and (glue or (num and prev_num) or "，。、；：！？）」…%".contains(ch)):
+		if not words.is_empty() and (glue or (num and prev_num) or "，。、；：！？）」…%°".contains(ch)):
 			words[words.size() - 1] += ch
 		else:
 			words.append(ch)
-		glue = "（「".contains(ch)
+		glue = "（「×".contains(ch)
 		prev_num = num
 	var out := PackedStringArray()
 	var line := ""
@@ -7733,8 +7908,114 @@ func _codex_relic_ids() -> Array:
 	return out
 
 
-# 名冊卡片位置：夥伴頁 4 欄小卡，球種頁 3 欄大卡；列數變多時卡片自動壓矮，新增動物也排得下
+# 開名冊：一律從夥伴頁頂端開始
+func _codex_open() -> void:
+	codex_back = state
+	codex_tab = 0
+	cdx_scroll = 0.0
+	cdx_grab = ""
+	hover_codex = -1
+	state = "codex"
+	queue_redraw()
+
+
+func _codex_parts_on() -> bool:
+	return state == "codex" and codex_tab == 0
+
+
+func _codex_style() -> Dictionary:
+	return CDX_P_WIDE if cdx_cols == 1 else CDX_P_TALL
+
+
+func _codex_card_w() -> float:
+	return floorf((CDX_P_FULL - CDX_P_GAP.x * float(cdx_cols - 1)) / float(cdx_cols))
+
+
+# 夥伴頁排版：每張卡的說明斷行、所在列的位置與高度（同列對齊最高的那張）
+func _codex_part_layout() -> Dictionary:
+	if not cdx_layout.is_empty():
+		return cdx_layout
+	var font := _get_ui_font()
+	var st := _codex_style()
+	var at: Vector2 = st["desc"]
+	var lines: Array = []
+	for id in _codex_part_ids():
+		lines.append(_tidy_lines(font, String(DB.def(String(id))["desc"]), _codex_card_w() - at.x - CDX_P_PAD, int(st["fs"])))
+	var rows: Array = []   # 每列 Vector2(內容座標 y, 高)
+	var y := CDX_Y - CDX_VIEW.position.y
+	for i in range(0, lines.size(), cdx_cols):
+		var n := 1
+		for ln in lines.slice(i, i + cdx_cols):
+			n = maxi(n, (ln as PackedStringArray).size())
+		var h := maxf(float(st["min_h"]), at.y + float(n) * float(st["line"]) + 12.0)
+		rows.append(Vector2(y, h))
+		y += h + CDX_P_GAP.y
+	cdx_layout = {"lines": lines, "rows": rows, "height": y}
+	return cdx_layout
+
+
+func _codex_scroll_max() -> float:
+	return maxf(0.0, float(_codex_part_layout()["height"]) - CDX_VIEW.size.y)
+
+
+# 捲到指定位置（夾在頭尾之間）；卡片換了位置，原本的說明視窗先收掉
+func _codex_scroll_to(v: float) -> void:
+	cdx_scroll = roundf(clampf(v, 0.0, _codex_scroll_max()))
+	hover_codex = -1
+	queue_redraw()
+
+
+# 卷軸滑塊：長度＝可視比例，最短 70 px 才好抓
+func _codex_thumb() -> Rect2:
+	var mx := _codex_scroll_max()
+	var h := maxf(70.0, CDX_BAR.size.y * CDX_VIEW.size.y / (CDX_VIEW.size.y + mx))
+	var k := cdx_scroll / mx if mx > 0.0 else 0.0
+	return Rect2(CDX_BAR.position + Vector2(0, (CDX_BAR.size.y - h) * k), Vector2(CDX_BAR.size.x, h))
+
+
+func _codex_press(pos: Vector2) -> void:
+	cdx_grab = ""
+	cdx_grab_pos = pos
+	if CDX_VIEW.has_point(pos):
+		cdx_grab = "press"
+		cdx_grab_from = cdx_scroll
+	elif CDX_BAR_HIT.has_point(pos) and _codex_scroll_max() > 0.0:
+		# 按在滑塊上＝從抓的地方拖；按在軌道上＝滑塊中心跳到指標再拖
+		var th := _codex_thumb()
+		cdx_grab = "bar"
+		cdx_grab_from = pos.y - th.position.y if pos.y >= th.position.y and pos.y <= th.end.y else th.size.y * 0.5
+		_codex_drag(pos)
+
+
+func _codex_drag(pos: Vector2) -> void:
+	if cdx_grab == "bar":
+		var run := CDX_BAR.size.y - _codex_thumb().size.y
+		_codex_scroll_to((pos.y - cdx_grab_from - CDX_BAR.position.y) / run * _codex_scroll_max())
+		return
+	if cdx_grab == "press" and pos.distance_to(cdx_grab_pos) > TAP_MAX_DIST:
+		cdx_grab = "drag"
+	if cdx_grab == "drag":
+		_codex_scroll_to(cdx_grab_from + cdx_grab_pos.y - pos.y)
+
+
+# 放開：沒超過位移門檻才算輕點（顯示那張卡的說明）；捲動過的放開不觸發任何東西
+func _codex_release(pos: Vector2) -> void:
+	if state == "codex":
+		_codex_drag(pos)
+	var tap := cdx_grab == "press"
+	cdx_grab = ""
+	if tap:
+		_update_hover(pos)
+	else:
+		hover_btn = _btn_at(pos)
+
+
+# 名冊卡片位置：夥伴頁 cdx_cols 欄、依捲動量位移；球種頁 3 欄大卡、道具頁 4 欄小卡，列數變多時自動壓矮
 func _codex_rect(i: int, n: int) -> Rect2:
+	if codex_tab == 0:
+		var row: Vector2 = _codex_part_layout()["rows"][i / cdx_cols]
+		return Rect2(CDX_P_X + float(i % cdx_cols) * (_codex_card_w() + CDX_P_GAP.x),
+			CDX_VIEW.position.y + row.x - cdx_scroll, _codex_card_w(), row.y)
 	var cols := CDX_COLS
 	var cw := CDX_W
 	var chh := CDX_H
@@ -7752,6 +8033,8 @@ func _codex_rect(i: int, n: int) -> Rect2:
 
 
 func _codex_at(pos: Vector2) -> int:
+	if codex_tab == 0 and not CDX_VIEW.has_point(pos):
+		return -1   # 捲到標題或按鈕底下的部分不算
 	var items := _codex_items()
 	for i in items.size():
 		if _codex_rect(i, items.size()).has_point(pos):
@@ -7783,8 +8066,10 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 		title = "小豬名冊　%d 隻" % n_balls
 		sub = "開局 %d 隻都是%s，其餘 %d 種到地下補給站特訓" % [BALLS_PER_LEVEL, _ball_short(BDB.BASIC), n_balls - 1]
 	COMIC.ctext(ci, font, 360, 126, title, 22, COMIC.RED, 0.0)
-	COMIC.ctext(ci, font, 360, 172, sub, 11, Color(1, 1, 1, 0.82), 1.2)
-	var items: Array = _codex_items()
+	COMIC.ctext(ci, font, 360, 172, sub, 16 if codex_tab == 0 else 11, Color(1, 1, 1, 0.82), 1.2)
+	if codex_tab == 0:
+		_draw_codex_bar(ci)   # 夥伴卡片在會裁切的 codex_list 層畫（_draw_codex_parts）
+	var items: Array = _codex_items() if codex_tab != 0 else []
 	for i in items.size():
 		var r := _codex_rect(i, items.size())
 		var cw := r.size.x
@@ -7801,45 +8086,23 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 			continue
 		COMIC.rrect(ci, r, 14.0, C_WHITE)
 		COMIC.rrect_outline(ci, r, 14.0, COMIC.INK, 3.5)
-		if codex_tab == 0:
-			var d: Dictionary = DB.def(id)
-			nm = String(d["name"])
-			desc = String(d["desc"])
-			sub2 = "%s・%s" % [DB.region_label(String(id)), String(d.get("cat", "夥伴"))]
-			ci.draw_rect(Rect2(r.position + Vector2(9, 8), Vector2(r.size.x - 18, 4)),
-				_rar_color(String(d.get("rarity", "common"))), true)
-		else:
-			var bd: Dictionary = BDB.def(id)
-			nm = _ball_name(id)
-			desc = String(bd["desc"])
-			sub2 = "小豬・%s" % ("帶頭" if id == BDB.BASIC else "特訓")
-			ci.draw_rect(Rect2(r.position + Vector2(9, 8), Vector2(r.size.x - 18, 4)),
-				COMIC.SKY if id == BDB.BASIC else COMIC.RED, true)
-		var ip := Vector2(r.position.x + 30, r.position.y + 42)
-		if codex_tab == 0:
-			_draw_icon(ci, id, ip, 1.0)
-		else:
-			# 小豬的耳朵與道具會超出圓身約 1.4 倍半徑，縮小一點避免壓到名稱
-			ip = Vector2(r.position.x + 36, r.position.y + 60)
-			PIG.draw_pig(ci, ip, 20.0, String(id))
-		var tx := r.position.x + 54.0
-		var tfs := 14
-		if codex_tab == 1:
-			tx = r.position.x + 68.0
-			tfs = 17
-		var nfs := tfs
+		var bd: Dictionary = BDB.def(id)
+		nm = _ball_name(id)
+		desc = String(bd["desc"])
+		sub2 = "小豬・%s" % ("帶頭" if id == BDB.BASIC else "特訓")
+		ci.draw_rect(Rect2(r.position + Vector2(9, 8), Vector2(r.size.x - 18, 4)),
+			COMIC.SKY if id == BDB.BASIC else COMIC.RED, true)
+		# 小豬的耳朵與道具會超出圓身約 1.4 倍半徑，縮小一點避免壓到名稱
+		PIG.draw_pig(ci, r.position + Vector2(36, 60), 20.0, String(id))
+		var tx := r.position.x + 68.0
+		var nfs := 17
 		while nfs > 9 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > cw - 62.0:
 			nfs -= 1
 		ci.draw_string(font, Vector2(tx, r.position.y + 34), nm,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, nfs, COMIC.INK)
 		ci.draw_string(font, Vector2(tx, r.position.y + 49), sub2,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 8, C_SLATE)
-		if codex_tab == 0:
-			_wrap_ci(ci, font, desc, Rect2(r.position.x + 10, r.position.y + 56, cw - 20, chh - 58.0), 8, COMIC.INK)
-			if hover_codex == i:
-				COMIC.rrect_outline(ci, r, 14.0, COMIC.SKY, 3.0)
-		else:
-			_wrap_ci(ci, font, desc, Rect2(r.position.x + 12, r.position.y + 96, cw - 24, chh - 104.0), 11, COMIC.INK)
+		_wrap_ci(ci, font, desc, Rect2(r.position.x + 12, r.position.y + 96, cw - 24, chh - 104.0), 11, COMIC.INK)
 	# 分頁與返回
 	var tabs := [[CDX_TAB_PARTS, "夥伴 %d" % n_parts, 0], [CDX_TAB_BALLS, "小豬 %d" % n_balls, 1],
 		[CDX_TAB_RELICS, "道具 %d" % n_relics, 2]]
@@ -7860,7 +8123,66 @@ func _draw_codex(ci: CanvasItem, font: Font) -> void:
 		foot = "%s：%s" % [String(hd.get("name", "")), String(hd.get("line", ""))]
 		COMIC.ctext(ci, font, 360, CDX_FOOT_Y, foot, 13, COMIC.YEL, 1.6)
 	else:
-		COMIC.ctext(ci, font, 360, CDX_FOOT_Y, foot, 11, Color(1, 1, 1, 0.6), 1.2)
+		COMIC.ctext(ci, font, 360, CDX_FOOT_Y, foot, 16 if codex_tab == 0 else 11, Color(1, 1, 1, 0.6), 1.2)
+
+
+# 夥伴頁的卡片（畫在 codex_list 上，超出 CDX_VIEW 的部分由畫布裁掉）
+func _draw_codex_parts(ci: CanvasItem) -> void:
+	var font := _get_ui_font()
+	var lay := _codex_part_layout()
+	var ids := _codex_part_ids()
+	var st := _codex_style()
+	var fs := int(st["fs"])
+	for i in ids.size():
+		var r := _codex_rect(i, ids.size())
+		if not r.grow(8.0).intersects(CDX_VIEW):
+			continue
+		var id := String(ids[i])
+		var d: Dictionary = DB.def(id)
+		ci.draw_colored_polygon(COMIC.rrect_loop(Rect2(r.position + Vector2(5, 6), r.size), 14.0), Color(0.03, 0.02, 0.05, 0.5))
+		COMIC.rrect(ci, r, 14.0, C_WHITE)
+		COMIC.rrect_outline(ci, r, 14.0, COMIC.INK, 4.0)
+		var rar := _rar_color(String(d.get("rarity", "common")))
+		var sub := "%s・%s" % [DB.region_label(id), String(d.get("cat", "夥伴"))]
+		var nm := String(d["name"])
+		if cdx_cols == 1:
+			# 橫式卡：左緣稀有度條、區域色圖示格；右側第一行是名稱・分類・派遣點，下面是說明
+			ci.draw_rect(Rect2(r.position + Vector2(9, 12), Vector2(6, r.size.y - 24)), rar, true)
+			var tile := Rect2(r.position + Vector2(22, 11), Vector2(56, 56))
+			COMIC.rrect(ci, tile, 10.0, DB.region_color(id))
+			COMIC.rrect_outline(ci, tile, 10.0, COMIC.INK, 3.0)
+			_draw_icon(ci, id, tile.get_center(), 1.3)
+			ci.draw_string(font, r.position + Vector2(90, 30), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, CDX_P_WIDE_NAME, COMIC.INK)
+			var nw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, CDX_P_WIDE_NAME).x
+			ci.draw_string(font, r.position + Vector2(100 + nw, 29), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, CDX_P_WIDE_SUB, C_SLATE)
+			var dp := "派遣 %d 點" % DB.dp(id)
+			var dw := font.get_string_size(dp, HORIZONTAL_ALIGNMENT_LEFT, -1, CDX_P_WIDE_SUB).x
+			ci.draw_string(font, Vector2(r.end.x - 16.0 - dw, r.position.y + 29), dp, HORIZONTAL_ALIGNMENT_LEFT, -1, CDX_P_WIDE_SUB, COMIC.RED)
+		else:
+			ci.draw_rect(Rect2(r.position + Vector2(12, 8), Vector2(r.size.x - 24, 6)), rar, true)
+			_draw_icon(ci, id, r.position + Vector2(38, 44), 1.4)
+			ci.draw_string(font, r.position + Vector2(74, 53), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 25, COMIC.INK)
+			ci.draw_string(font, r.position + Vector2(CDX_P_PAD, 88), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, C_SLATE)
+		var p: Vector2 = r.position + st["desc"] + Vector2(0, fs + 1)
+		for ln in lay["lines"][i]:
+			ci.draw_string(font, p, ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COMIC.INK)
+			p.y += float(st["line"])
+		if hover_codex == i:
+			COMIC.rrect_outline(ci, r, 14.0, COMIC.SKY, 4.0)
+
+
+# 夥伴頁卷軸：深色軌道＋冷光青滑塊，停在上面或拖著時外框加粗
+func _draw_codex_bar(ci: CanvasItem) -> void:
+	if _codex_scroll_max() <= 0.0:
+		return
+	COMIC.rrect(ci, CDX_BAR, 10.0, COMIC.DEEP)
+	COMIC.rrect_outline(ci, CDX_BAR, 10.0, COMIC.INK, 4.0)
+	var th := _codex_thumb()
+	COMIC.rrect(ci, th, 10.0, COMIC.SKY)
+	COMIC.rrect_outline(ci, th, 10.0, COMIC.INK, 5.5 if hover_btn == "cdx_bar" else 4.0)
+	for k in 3:
+		var gy := th.get_center().y + (float(k) - 1.0) * 8.0
+		ci.draw_line(Vector2(th.position.x + 6.0, gy), Vector2(th.end.x - 6.0, gy), COMIC.INK, 2.5)
 
 
 # v4.67 圖鑑道具卡：徽章＋名稱＋稀有度・價格＋效果；持有中的標一個小牌
@@ -7886,6 +8208,23 @@ func _draw_codex_relic(ci: CanvasItem, font: Font, r: Rect2, id: String, hov: bo
 		COMIC.ctext(ci, font, tag.get_center().x, tag.position.y + 11.5, "持有", 9, COMIC.INK, 0.0)
 	if hov:
 		COMIC.rrect_outline(ci, r, 14.0, COMIC.SKY, 3.0)
+
+
+# 名冊夥伴頁的兩層：卡片（裁切）與疊在上面的說明視窗
+class CodexLayer extends Node2D:
+	var host: Node2D = null
+	var tips := false
+
+	func _draw() -> void:
+		if host == null or not host._codex_parts_on():
+			return
+		if tips:
+			host._draw_tips(self, host._get_ui_font())
+		else:
+			# 每次重畫都會清掉裁切設定，所以放在 _draw 裡（Control 的 clip_contents 也是這樣做）
+			RenderingServer.canvas_item_set_custom_rect(get_canvas_item(), true, host.CDX_VIEW)
+			RenderingServer.canvas_item_set_clip(get_canvas_item(), true)
+			host._draw_codex_parts(self)
 
 
 class Overlay extends Node2D:

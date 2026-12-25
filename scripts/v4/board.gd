@@ -639,7 +639,13 @@ func _spawn_body(idx: int) -> void:
 
 
 
-# v5.0 烏龜「吃鐵變長」：把桿狀零件加長（重建碰撞體，視覺用 len_mul 跟著拉長）
+# v5.0 烏龜「吃鐵變長」：把桿狀零件沿桿子方向加長 add_cells 級，每級 +1／資料長邊格數，
+# 跟旋轉角度無關，最多 BAR_GROW_MAX 級。
+# 級數只記在 len_mul：畫面直接讀它，_spawn_body 也讀它，所以搬動、換位後長度都還在。
+# 多出來的長度不佔格：cw／ch 是佔格框（raw_rect_of、cells_of 都看它），不可以改。
+const BAR_GROW_MAX := 2
+
+
 func grow_bar(idx: int, add_cells: int) -> bool:
 	if idx < 0 or idx >= parts.size():
 		return false
@@ -648,17 +654,51 @@ func grow_bar(idx: int, add_cells: int) -> bool:
 	var d: Dictionary = DB.def(pid)
 	if String(d["shape"]) != "bar" and String(d["shape"]) != "rect":
 		return false
-	var base := int(foot(pid, int(p["rot"])).x)
-	if base <= 0:
+	var base := maxi(int(d["w"]), int(d["h"]))
+	var lv := roundi((float(p.get("len_mul", 1.0)) - 1.0) * float(base))
+	if lv >= BAR_GROW_MAX:
 		return false
-	if int(p["cw"]) >= base + 2:
+	p["len_mul"] = float(base + mini(lv + add_cells, BAR_GROW_MAX)) / float(base)
+	# 通常是在碰撞回呼裡叫的，不能當場改碰撞體
+	call_deferred("_refit_bar", idx)
+	return true
+
+
+# 把碰撞體換成目前 len_mul 的長度。延後期間零件可能已被移除、搬走或清盤：
+# 沒有碰撞體就不用做（之後 _spawn_body 會用新長度），搬走的就照現在的角度算
+func _refit_bar(idx: int) -> void:
+	if idx >= parts.size() or not bodies.has(idx) or not is_instance_valid(bodies[idx]):
+		return
+	var p: Dictionary = parts[idx]
+	if not alive(p) or not p.has("len_mul"):
+		return
+	var sh := (bodies[idx].get_child(0) as CollisionShape2D).shape as ConvexPolygonShape2D
+	if sh != null:
+		sh.points = PG.bar_points(DB.def(String(p["id"])), Vector2.ZERO, int(p["rot"]), float(p["len_mul"]))
+
+
+# 半徑 r 的小豬放在 at，會不會插進左右牆或 skip 以外的實體零件（給接住再丟找起手位置）
+func spot_free(at: Vector2, r: float, skip: int) -> bool:
+	if at.x < G.FX0 + r or at.x > G.FX1 - r:
 		return false
-	p["cw"] = int(p["cw"]) + add_cells
-	p["len_mul"] = float(int(p["cw"])) / float(base)
-	if bodies.has(idx) and is_instance_valid(bodies[idx]):
-		bodies[idx].queue_free()
-		bodies.erase(idx)
-	_spawn_body(idx)
+	var ring := PackedVector2Array()
+	for k in 24:
+		ring.append(Vector2.from_angle(TAU * float(k) / 24.0) * r)
+	for p in parts:
+		if not alive(p) or int(p["layer"]) != DB.L_MID or int(p["idx"]) == skip:
+			continue
+		var d: Dictionary = DB.def(String(p["id"]))
+		var off := raw_center_of(p) - at
+		if String(d["shape"]) == "rotor":
+			# 一直在轉：整個掃過的圓都不能放
+			if off.length() < r + PG.rotor_height(d) * 0.5:
+				return false
+			continue
+		var polys := PG.collider_polys(d, int(p["cw"]), int(p["ch"]), int(p["rot"]))
+		if p.has("len_mul"):
+			polys = [PG.bar_points(d, Vector2.ZERO, int(p["rot"]), float(p["len_mul"]))]
+		if PG.overlap_depth([ring], polys, off) > PG.OVERLAP_TOL:
+			return false
 	return true
 
 

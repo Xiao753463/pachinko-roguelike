@@ -156,8 +156,8 @@ Rules for every agent:
 - Run tests with the Godot console build, `D:\Desktop\程式\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe`
   (the first `.exe` is a folder). Run independent tests and the three `sim5` schools in parallel, at most about 4 at a time.
 - Judge a test by its printed `RESULT` / `CHECK` lines, not the exit code (failing tests can exit 0).
-  Known failure at v5.1: `relic_test` `chair_cap` (v5.0 raised `BALL_MULT_CAP` to 99, so the swivel chair's cap bonus does nothing).
-  Anything beyond this is a regression. Update this list when they are fixed.
+  Known flaky at v5.2: `push_test` `nest_sky_0` (fails about half the runs, also before v5.2; rerun to tell).
+  Any other failure is a regression. Update this list when they are fixed.
 - Report back: files changed, behavior before / after, test results with numbers, new CJK characters or font rebuild,
   and anything left for another agent or for the README section.
 
