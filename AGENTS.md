@@ -161,6 +161,18 @@ Rules for every agent:
 - Report back: files changed, behavior before / after, test results with numbers, new CJK characters or font rebuild,
   and anything left for another agent or for the README section.
 
+## Parallel sessions
+
+Several Claude sessions may develop different tasks in this repo at the same time, so uncommitted changes you did not make
+may belong to another session.
+
+- Before editing, check `git status` / `git diff` for changes that are not yours. Never overwrite, revert, stash or commit them.
+- If your work overlaps or conflicts with another session's (same file or function, same spec, same version number),
+  talk to it: find it with `ListAgents`, message it with `SendMessage`, and agree on who edits what and in which order.
+- Say which files and functions you are touching, and tell the other session when you are done so it can re-read them.
+- Re-read a shared file right before editing it, and stage only your own changes when committing.
+- If the other session cannot be reached or you cannot agree, ask the user.
+
 ## Version / commit workflow
 
 Each feature ships as a version bump `v4.NN`. Follow the existing pattern:
