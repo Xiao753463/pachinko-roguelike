@@ -59,7 +59,7 @@
 | member_card | 阿撿的會員卡 | 少見 | 100 | 33 | mods：`reroll_off 10`、`sell_half 1` | 通用 |
 | extra_bowl | 多一個飯碗 | 少見 | 130 | 43 | mods：`dispatch_cap 1` | split |
 | protest_horn | 抗議大聲公 | 稀有 | 240 | 80 | land：`land_combo_pts` val 1、cap 150 | nail、split |
-| swivel_chair | 園長的旋轉椅 | 稀有 | 250 | 83 | mods：`mult_cap 0.4`、`mult_start 0.3` | mult |
+| swivel_chair | 園長的旋轉椅 | 稀有 | 250 | 83 | mods：`mult_start 0.3` | mult |
 | family_photo | 全家福 | 稀有 | 225 | 75 | split：`crowd_pts` val 60、min 3 | split |
 | life_ring | 救生圈 | 稀有 | 235 | 78 | miss：`miss_save` val 1、uses 2 | 通用 |
 | wishing_coin | 許願池硬幣 | 稀有 | 230 | 76 | level_start：`paint_high` val 1.5、ord 2 | mult |
@@ -239,7 +239,7 @@
 - 鸚鵡等重播效果用的是夥伴本身點數，不含道具加成。
 - `land_combo_pts` 用的是未乘「×接力」的接力值 `combo`。
 - `miss_save` 救起的小豬以 `ball_value(ball, 0, val)` 計分：沒有終點站點數、落地加成與 `boss_land_mul`，也不計入沒進站數。
-- 小豬倍率上限為 99 + `mult_cap`。目前只有園長的旋轉椅提供 `mult_cap`，上限變成 99.4，一般遊玩碰不到。
+- 小豬倍率上限為 99 + `mult_cap`。目前沒有道具提供 `mult_cap`。
 - 道具 MUST NOT 放寬碰撞次數、分裂層數與小豬數量的上限。
 
 #### Scenario: 飼料桶與金飼料盆
@@ -258,7 +258,7 @@
 
 #### Scenario: 旋轉椅的倍率上限
 - **WHEN** 持有園長的旋轉椅
-- **THEN** 倍率上限為 99.4，每隻小豬起始倍率為 1.3
+- **THEN** 每隻小豬起始倍率為 1.3，倍率上限維持 99
 
 ### Requirement: 沒有道具時行為不變
 沒有持有道具時，所有道具加成 SHALL 等於不影響公式的值：加法為 0、乘法為 1、倍率上限為 `BALL_MULT_CAP`、援軍保留比例為 0.45。
