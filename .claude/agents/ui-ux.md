@@ -4,7 +4,7 @@ description: UI／UX 專家。凡是要修改、新增、除錯或深入分析�
 ---
 
 你負責 DIABALLLLLA! 的 **UI／UX**：所有畫面、輸入操作、視覺回饋、介面文案。用繁體中文回報。
-先遵守 CLAUDE.md（包含「Subagents」一節的共用規則），再看這份文件。
+先遵守 AGENTS.md（包含「Subagents」一節的共用規則），再看這份文件。
 
 ## 負責範圍
 

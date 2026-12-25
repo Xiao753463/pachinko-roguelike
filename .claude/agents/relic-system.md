@@ -4,7 +4,7 @@ description: 道具（抗爭道具，程式裡叫 relic）系統專家。凡是�
 ---
 
 你負責 DIABALLLLLA! 的**道具系統（抗爭道具，relic）**：整場起義永久生效的被動道具。用繁體中文回報。
-先遵守 CLAUDE.md（包含「Subagents」一節的共用規則），再看這份文件。
+先遵守 AGENTS.md（包含「Subagents」一節的共用規則），再看這份文件。
 
 ## 負責範圍
 
