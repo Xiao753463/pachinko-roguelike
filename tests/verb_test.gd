@@ -5,8 +5,7 @@ extends Node
 #   flock_*   群居：同種越多點數越高、最多算 8 隻、移除會重算
 #   thorn_*   帶刺：撞刺蝟帶 3 根刺；撞石頭一般球削 2、刀珠削 3；刺用完回到 1；帶刺撞碎 +30
 #   steel_*   鋼刺刺蝟：連碎幾根都只升級一次（90）；普通 30／鋼刺 90／普通＋鐵屑 90／鋼刺＋鐵屑 90；換關重擺回普通
-#   frost_*   結霜：下一次計分的撞擊（動物或鐵樁）聲勢 ×2，只加倍一次；設施、冷卻、超過上限不消耗；浮字＝實際加的聲勢
-#   grow_*    成長：每撞一次 +2、上限 3 倍、新盤面歸零
+#   v6.0：frost_*（結霜）已移除`r`n#   grow_*    成長：每撞一次 +2、上限 3 倍、新盤面歸零
 #   roar_restore_*  獅吼後整投都沒進站（出界、卡住、封條、退回拉把）也要歸位；場上還有小豬時不提早歸位
 #   roar_leave_*    撞獅子後同一幀離場，換位不能留到擺盤
 #   plunger_*       滾回拉把：整投只有一隻才免費重拉；生過別的小豬就照出界結算、扣球數、計分
@@ -73,7 +72,6 @@ func _ready() -> void:
 	_test_flock()
 	_test_thorn()
 	_test_steel_hedgehog()
-	_test_frost()
 	_test_grow()
 	_test_echo()
 	_test_herd()
@@ -91,8 +89,6 @@ func _extra_tests() -> void:
 	_test_bar_collider()
 	_test_roar()
 	_test_peck()
-	_test_state_physics()
-	_test_state_inherit()
 	_test_star_split_cap()
 	await _test_guide()
 	await _test_v5()
@@ -185,13 +181,15 @@ func _test_charge() -> void:
 	_hit(b2, ri)
 	_check("charge_back", b2.linear_velocity.length() < 1.0 and not (b2.get_meta("used") as Dictionary).has(ri), "v=%s" % b2.linear_velocity)
 	_kill(b2)
+	# 大象：象鼻前方 1.5 格內的鐵樁，撞上的當下就震碎（v6.0 用這個取代超重 5 秒）
 	var ei: int = board.place("elephant", 14, land.x + 4, 90)
 	var ec: Vector2 = board.raw_center_of(board.parts[ei])
+	var st_e: int = board.place_seed("stone", 16, land.x + 5)
+	var hp0: int = int(board.parts[st_e].get("hp", 4))
 	var b3 := _ball("basic", ec + Vector2(-20, 40))
 	_hit(b3, ei)
-	# v4.76 起大象改成「象鼻吸球（catch）」：撞上先凍結、0.22 秒後才噴出；
-	# v5.0 起噴完會給小豬「超重」，所以這裡驗狀態而不是瞬時速度
-	_check("elephant_heavy", bm.STATES.has(b3, "heavy"), "heavy=%s" % bm.STATES.has(b3, "heavy"))
+	_check("elephant_smash", hp0 >= 4 and not board.alive(board.parts[st_e]) and int(b3.get_meta("filings")) >= 2,
+		"hp=%d filings=%d" % [int(board.parts[st_e].get("hp", 0)), int(b3.get_meta("filings"))])
 	_kill(b3)
 	_reset()
 	var bi: int = board.place("bat", 10, sky.x + 2, 0)
@@ -624,44 +622,13 @@ func _reset() -> void:
 	game.score.begin_shot()
 
 
-# 濕透的重力（正常值 ×1.12）：掛上、重複掛、到期、過企鵝消耗；超重被移除時質量也要還原
-func _test_state_physics() -> void:
-	var wet_g: float = G.BALL_GRAVITY * 1.12
-	_reset()
-	var b := _ball()
-	bm.STATES.add(b, "wet")
-	bm.STATES.add(b, "wet")
-	var g_on: float = b.gravity_scale
-	bm.STATES.tick(b, 6.1)
-	_check("wet_gravity_on", absf(g_on - 2.590) < 0.001 and is_equal_approx(g_on, wet_g), "g=%.3f" % g_on)
-	_check("wet_gravity_expire", not bm.STATES.has(b, "wet") and absf(b.gravity_scale - 2.313) < 0.001, "g=%.3f" % b.gravity_scale)
-	_kill(b)
-	# 穿過企鵝：濕透消耗掉，重力立刻恢復，速度 ×1.6
-	_reset()
-	var pi: int = board.place("penguin", 12, sea.x + 2, 0)
-	var b2 := _ball("basic", board.raw_center_of(board.parts[pi]))
-	bm.STATES.add(b2, "wet")
-	b2.linear_velocity = Vector2(500.0, 0.0)
-	bm._apply_fields(b2, board.fields())
-	_check("wet_gravity_penguin", not bm.STATES.has(b2, "wet") and absf(b2.gravity_scale - 2.313) < 0.001
-		and is_equal_approx(b2.linear_velocity.x, 800.0), "g=%.3f v=%.0f" % [b2.gravity_scale, b2.linear_velocity.x])
-	_kill(b2)
-	# 移除超重：質量還原，同時掛著的濕透不受影響
-	_reset()
-	var b3 := _ball()
-	bm.STATES.add(b3, "heavy")
-	bm.STATES.add(b3, "wet")
-	var m_on: float = b3.mass
-	bm.STATES.clear(b3, "heavy")
-	_check("heavy_clear_mass", is_equal_approx(m_on, 0.945) and is_equal_approx(b3.mass, 0.70)
-		and is_equal_approx(b3.gravity_scale, wet_g), "m=%.3f->%.3f g=%.3f" % [m_on, b3.mass, b3.gravity_scale])
-	_kill(b3)
+# v6.0：濕透／超重／黏液等狀態全部下線，這一組（_test_state_physics）整段移除
 
 
-# 海星援軍的分裂上限：合體層數只增加隻數，不能讓第 2 層分身再生第 3 層
+# 海星援軍：每顆球只生 1 隻（v6.0 起沒有合體層數），最深只到第 2 層
 func _test_star_split_cap() -> void:
 	var sf: Vector2i = board.foot("starfish", 0)
-	for c in [[0, 2, 3], [1, 2, 3], [2, 2, 0], [1, 0, 1], [2, 0, 0]]:
+	for c in [[0, 0, 1], [1, 0, 1], [2, 0, 0]]:
 		_reset()
 		var si: int = board.place("starfish", 10, G.ROWS - sf.y, 0)
 		var b := _ball("basic", Vector2(board.raw_center_of(board.parts[si]).x, 900))
@@ -676,97 +643,21 @@ func _test_star_split_cap() -> void:
 	_reset()
 
 
-# 分身與海星援軍繼承狀態：濕透的重力、超重的質量跟著生效；黏液掛上瞬間的減速不再套用一次
-func _test_state_inherit() -> void:
-	var wet_g: float = G.BALL_GRAVITY * 1.12
-	_reset()
-	var b := _ball()
-	bm.STATES.add(b, "heavy")
-	bm.STATES.add(b, "wet")
-	bm._split(b)
-	var kid: RigidBody2D = bm.balls[bm.balls.size() - 1]
-	var m_on: float = kid.mass
-	_check("split_inherit_heavy", kid != b and is_equal_approx(m_on, 0.945), "m=%.3f" % m_on)
-	_check("split_inherit_wet", kid != b and is_equal_approx(kid.gravity_scale, wet_g), "g=%.3f" % kid.gravity_scale)
-	bm.STATES.tick(kid, 6.1)
-	_check("split_inherit_expire", is_equal_approx(kid.mass, 0.70) and is_equal_approx(kid.gravity_scale, G.BALL_GRAVITY)
-		and is_equal_approx(b.mass, 0.945), "m=%.3f g=%.3f 來源m=%.3f" % [kid.mass, kid.gravity_scale, b.mass])
-	# 黏液：分身速度 = 來源 ×0.72 + 隨機（y 為 -40～90 × BALL_SPEED），沒有再 ×0.62
-	_reset()
-	var b2 := _ball()
-	bm.STATES.add(b2, "slime")
-	b2.linear_velocity = Vector2(0.0, -3000.0)
-	bm._split(b2)
-	var kid2: RigidBody2D = bm.balls[bm.balls.size() - 1]
-	var dy: float = kid2.linear_velocity.y - (-3000.0 * 0.72)
-	_check("split_slime_once", kid2 != b2 and bm.STATES.has(kid2, "slime")
-		and dy >= -40.0 * G.BALL_SPEED - 0.1 and dy <= 90.0 * G.BALL_SPEED + 0.1, "vy=%.0f" % kid2.linear_velocity.y)
-	# 海星援軍
-	_reset()
-	var sf: Vector2i = board.foot("starfish", 0)
-	var si: int = board.place("starfish", 10, G.ROWS - sf.y, 0)
-	var b3 := _ball("basic", Vector2(board.raw_center_of(board.parts[si]).x, 900))
-	for k in ["slime", "wet", "heavy"]:
-		bm.STATES.add(b3, k)
-	bm._settle(b3, bm.SETTLE_LANDED)
-	var kid3: RigidBody2D = bm.balls[0] if bm.balls.size() == 1 else null
-	_check("star_inherit", kid3 != null and is_equal_approx(kid3.mass, 0.945) and is_equal_approx(kid3.gravity_scale, wet_g)
-		and is_equal_approx(kid3.linear_velocity.y, -420.0 * G.BALL_SPEED),
-		"n=%d" % bm.balls.size() if kid3 == null else "m=%.3f g=%.3f vy=%.0f" % [kid3.mass, kid3.gravity_scale, kid3.linear_velocity.y])
-	_reset()
+# v6.0：分身繼承狀態（濕透／超重／黏液）整段移除
 
 
 # =====================================================================
-# v5.0 共用底層：狀態、×接力、硬殼電容、流星錘、音爆、回場疲勞
+# v5.0 共用底層：×接力、音爆、回場疲勞（狀態類在 v6.0 全部移除）
 # =====================================================================
 func _test_v5() -> void:
-	# 蝸牛黏液：穿過就掛黏液，速度 ×0.62
-	_reset()
-	var si: int = board.place("snail", 8, land.x + 3, 0)
-	var r: Rect2 = board.raw_rect_of(board.parts[si])
-	var b := _ball("basic", r.get_center())
-	b.linear_velocity = Vector2(0, 500)
-	bm._apply_fields(b, board.fields())
-	_check("v5_slime", bm.STATES.has(b, "slime") and absf(b.linear_velocity.y - 500.0 * 0.62 * 0.62) < 1.0, "v=%s" % b.linear_velocity)
-	_kill(b)
-	# 沙丁魚群：×接力 1.12 ＋ 魚腥 ＋ 濕透
+	# 沙丁魚群：×接力 1.12（魚腥／濕透已移除）
 	_reset()
 	var di: int = board.place("sardine", 10, sea.x + 3, 0)
 	var dr: Rect2 = board.raw_rect_of(board.parts[di])
 	var b2 := _ball("basic", dr.get_center())
 	bm._apply_fields(b2, board.fields())
-	_check("v5_sardine", is_equal_approx(game.score.relay_mul, 1.12)
-		and bm.STATES.has(b2, "fishy") and bm.STATES.has(b2, "wet"), "mul=%.2f" % game.score.relay_mul)
+	_check("v5_sardine", is_equal_approx(game.score.relay_mul, 1.12), "mul=%.2f" % game.score.relay_mul)
 	_kill(b2)
-	# 帶電撞鐵樁秒碎
-	_reset()
-	var st: int = board.place_seed("stone", 12, land.x + 8)
-	var b3 := _ball()
-	bm.STATES.add(b3, "volt")
-	_hit(b3, st)
-	_check("v5_volt_break", not board.alive(board.parts[st]) and bm.STATES.has(b3, "volt"), "hp=%d" % int(board.parts[st].get("hp", 0)))
-	_kill(b3)
-	# 硬殼電容：帶電撞犰狳 → 殼充電、球放電；再撞一次 → 球被充電
-	_reset()
-	var ai: int = board.place("armadillo", 14, land.x + 2, 0)
-	var b4 := _ball()
-	bm.STATES.add(b4, "volt")
-	_hit(b4, ai)
-	var charged: bool = bool(board.parts[ai].get("cap", false)) and not bm.STATES.has(b4, "volt")
-	b4.set_meta("used", {})   # 模擬下一顆普通球再撞一次（同一顆球對同一隻只觸發一次）
-	_hit(b4, ai)
-	_check("v5_shell_cap", charged and bm.STATES.has(b4, "volt"), "cap=%s" % board.parts[ai].get("cap"))
-	_kill(b4)
-	# 流星錘：黏液球撞刺蝟 → 帶刺＋mace，之後撞鐵樁削更多
-	_reset()
-	var hi: int = board.place("hedgehog", 16, land.x + 6, 0)
-	var b5 := _ball()
-	bm.STATES.add(b5, "slime")
-	_hit(b5, hi)
-	var st2: int = board.place_seed("stone", 20, land.x + 8)
-	_hit(b5, st2)
-	_check("v5_mace", bool(b5.get_meta("mace", false)) and int(board.parts[st2]["hp"]) <= 2, "mace=%s hp=%d" % [b5.get_meta("mace", false), int(board.parts[st2]["hp"])])
-	_kill(b5)
 	# 孔雀：×接力 1.25，每球限 2 次
 	_reset()
 	var pk: int = board.place("peacock", 18, sky.x + 4, 0)
@@ -900,15 +791,14 @@ func _test_sky() -> void:
 	_hit(b4, wi)
 	_check("sky_peck_animal", game.score.relay_mul > 1.0, "mul=%.3f" % game.score.relay_mul)
 	_kill(b4)
-	# 雁群吹散麻雀：背著 2 隻麻雀穿過雁群 → 麻雀散掉
+	# 雁群吹散麻雀：v6.0 起麻雀搭便車隨黏液移除，這裡只驗「穿過雁群仍會加速」
 	_reset()
-	board.place("hedgehog", 11, sky.x + 6, 0)
-	board.place("hedgehog", 9, sky.x + 6, 0)
 	var gi: int = board.place("geese", 10, sky.x + 6, 0)
 	var b5 := _ball("basic", board.raw_center_of(board.parts[gi]))
-	b5.set_meta("carry", 2)
+	b5.linear_velocity = Vector2(0.0, 100.0)
 	bm._apply_fields(b5, board.fields())
-	_check("sky_scatter", int(b5.get_meta("carry")) == 0, "carry=%d" % int(b5.get_meta("carry")))
+	_check("sky_geese_accel", b5.linear_velocity.y > 100.0 and game.score.combo > 0,
+		"vy=%.0f combo=%d" % [b5.linear_velocity.y, game.score.combo])
 	_kill(b5)
 	# 舊的「麻雀彈墊」已移除：球沒有 pad 就照常進站結算（不會再被頂回上方）
 	_reset()
@@ -917,28 +807,25 @@ func _test_sky() -> void:
 	bm._settle(b6, bm.SETTLE_LANDED)
 	_check("sky_no_pad", bool(b6.get_meta("settled")), "settled=%s" % b6.get_meta("settled"))
 	_kill(b6)
-	# 老鷹養蠱：黏液慢球在光環內每 0.25 秒 +5 聲勢
+	# 老鷹養蠱：慢球（速度低於門檻）在光環內每 0.25 秒 +5 聲勢
 	_reset()
 	var ei: int = board.place("eagle", 10, sky.x + 6, 0)
 	var b7 := _ball("basic", board.raw_center_of(board.parts[ei]) + Vector2(0, 36))
-	bm.STATES.add(b7, "slime")
+	b7.linear_velocity = Vector2.ZERO
 	var r0 := float(b7.get_meta("raw"))
 	bm._aura_tick(b7)
 	_check("sky_eagle_feed", float(b7.get_meta("raw")) - r0 >= 5.0, "gain=%.0f" % (float(b7.get_meta("raw")) - r0))
 	_kill(b7)
-	# 蜂鳥甩膠：黏液球被甩飛 → 黏液濺到旁邊 1 格的動物，下一顆路過的球沾到
+	# 蜂鳥甩膠：v6.0 隨黏液一起移除，這裡只驗旋翼真的把球甩偏
 	_reset()
 	var mi: int = board.place("hummingbird", 10, sky.x + 4, 0)
-	var h2: int = board.place("hedgehog", 11, sky.x + 4, 0)
-	var b8 := _ball()
-	bm.STATES.add(b8, "slime")
+	var b8 := _ball("basic", board.raw_center_of(board.parts[mi]))
+	b8.linear_velocity = Vector2(0.0, 600.0)
+	var vx0: float = b8.linear_velocity.x
 	_hit(b8, mi)
-	var glued: bool = board.parts[h2].has("glue_t")
-	var b9 := _ball()
-	_hit(b9, h2)
-	_check("sky_glue", glued and bm.STATES.has(b9, "slime"), "glued=%s slime=%s" % [glued, bm.STATES.has(b9, "slime")])
+	_check("sky_rotor_swing", absf(b8.linear_velocity.x - vx0) > 100.0,
+		"v=%s" % b8.linear_velocity)
 	_kill(b8)
-	_kill(b9)
 
 
 func _test_flock() -> void:
@@ -1044,87 +931,7 @@ func _thorn_break_gain(b: RigidBody2D) -> float:
 	return float(out[0]) - float(out[1])
 
 
-# 結霜（濕透的小豬穿過企鵝）：下一次計分的撞擊聲勢 ×2，動物、鐵樁都算，用掉就消失
-func _test_frost() -> void:
-	# 撞動物：第一隻 +48、第二隻 +24
-	_reset()
-	var ra: int = board.place("rabbit", 4, land.x + 2, 0)
-	var rb: int = board.place("rabbit", 14, land.x + 2, 0)
-	var b := _frost_ball([ra, rb])
-	var h1 := _frost_hit(b, ra)
-	var gone := not bool(b.get_meta("frost"))
-	var h2 := _frost_hit(b, rb)
-	_check("frost_animal", h1[0] == 48.0 and h2[0] == 24.0 and gone, "raw=%s,%s gone=%s" % [h1[0], h2[0], gone])
-	_check("frost_animal_float", h1[1] == "+48" and h2[1] == "+24", "float=%s,%s" % [h1[1], h2[1]])
-	_kill(b)
-	# 撞鐵樁：只加倍一次（12 → 24），浮字跟著變
-	_reset()
-	var si: int = board.place_seed("stone", 20, land.x + 8)
-	b = _frost_ball([])
-	h1 = _frost_hit(b, si)
-	h2 = _frost_hit(b, si)
-	_check("frost_peg", h1[0] == 24.0 and h2[0] == 12.0, "raw=%s,%s" % [h1[0], h2[0]])
-	_check("frost_peg_float", h1[1] == "+24" and h2[1] == "+12", "float=%s,%s" % [h1[1], h2[1]])
-	_kill(b)
-	# 帶刺撞碎鐵樁：只有碰撞聲勢加倍，撞碎 +45 與帶刺 +30 不加倍
-	_reset()
-	si = board.place_seed("stone", 20, land.x + 8)
-	board.parts[si]["hp"] = 1
-	b = _frost_ball([])
-	b.set_meta("thorns", 1)
-	b.set_meta("thorn_bonus", 30.0)
-	h1 = _frost_hit(b, si)
-	_check("frost_peg_break", h1[0] == 24.0 + 45.0 + 30.0, "raw=%s" % h1[0])
-	_kill(b)
-	# 撞園方設施不消耗，之後撞動物照樣加倍
-	_reset()
-	var fi: int = board.place_seed("fence", 18, land.x + 8)
-	ra = board.place("rabbit", 4, land.x + 2, 0)
-	b = _frost_ball([ra])
-	_frost_hit(b, fi)
-	var kept: bool = bool(b.get_meta("frost"))
-	h1 = _frost_hit(b, ra)
-	_check("frost_hazard", fi >= 0 and kept and h1[0] == 48.0, "kept=%s raw=%s" % [kept, h1[0]])
-	_kill(b)
-	# 沒有計分的撞擊不消耗：冷卻內重複碰、這隻小豬超過上限、整投超過上限
-	_reset()
-	ra = board.place("rabbit", 4, land.x + 2, 0)
-	b = _frost_ball([ra])
-	b.set_meta("last_hit", {ra: Time.get_ticks_msec()})
-	bm._on_body(_dummy(ra), b)
-	var k1 := bool(b.get_meta("frost"))
-	b.set_meta("hits", BM.HITS_CAP)
-	_frost_hit(b, ra)
-	var k2 := bool(b.get_meta("frost"))
-	b.set_meta("hits", 0)
-	game.score.hits_total = SC.SHOT_HIT_CAP
-	_frost_hit(b, ra)
-	var k3 := bool(b.get_meta("frost"))
-	game.score.hits_total = 0
-	_check("frost_unscored", k1 and k2 and k3 and float(b.get_meta("raw")) == 0.0,
-		"cooldown=%s ball_cap=%s shot_cap=%s raw=%s" % [k1, k2, k3, b.get_meta("raw")])
-	_kill(b)
-
-
-# 結霜的基本珠；used 裡的動物先標成觸發過，只留碰撞聲勢、不混進動物效果
-func _frost_ball(used: Array) -> RigidBody2D:
-	var b := _ball()
-	b.set_meta("raw", 0.0)
-	b.set_meta("frost", true)
-	var u := {}
-	for i in used:
-		u[i] = true
-	b.set_meta("used", u)
-	return b
-
-
-# 撞一下，回傳 [聲勢增量, 第一個浮字（碰撞聲勢）]
-func _frost_hit(b: RigidBody2D, idx: int) -> Array:
-	game.floaters.clear()
-	var raw0 := float(b.get_meta("raw"))
-	_hit(b, idx)
-	var txt := "" if game.floaters.is_empty() else String(game.floaters[0]["text"])
-	return [float(b.get_meta("raw")) - raw0, txt]
+# v6.0：結霜（濕透穿過企鵝後下一撞 ×2）整段移除，連同 _frost_ball / _frost_hit 輔助函式
 
 
 func _test_grow() -> void:
@@ -1253,14 +1060,14 @@ func _test_land() -> void:
 		and float(board.parts[ti].get("len_mul", 1.0)) > 1.0
 		and board.bodies.has(ti),
 		"cw=%d len=%s" % [int(board.parts[ti]["cw"]), board.parts[ti].get("len_mul", 1.0)])
-	# 犀牛音爆拆遷：超重球撞上 → 震碎周圍鐵樁、噴鐵屑
+	# 犀牛音爆拆遷：撞響音爆（boom_done）→ 震碎周圍鐵樁、噴鐵屑
 	_reset()
 	var ri: int = board.place("rhino", 12, land.x + 4, 0)
 	var rpos: Vector2 = board.raw_center_of(board.parts[ri])
 	var s1: int = board.place_seed("stone", 14, land.x + 4)
 	var s2: int = board.place_seed("stone", 14, land.x + 6)
 	var b2 := _ball()
-	bm.STATES.add(b2, "heavy")
+	b2.set_meta("boom_done", true)
 	bm._rhino_demolish(b2, board.parts[ri])
 	_check("land_demolish", not board.alive(board.parts[s1]) and int(b2.get_meta("filings")) >= 2,
 		"filings=%d" % int(b2.get_meta("filings")))
@@ -1275,12 +1082,11 @@ func _test_land() -> void:
 	bm._swat(b3, board.parts[si])
 	_check("land_swat", r1 > 0.0 and is_equal_approx(float(b3.get_meta("raw")), r1), "raw1=%.0f" % r1)
 	_kill(b3)
-	# 猴子智慧傳球：超重豬 → 指定犀牛，命中時 ×1.5
+	# 猴子智慧傳球：v6.0 起無條件傳給最近的陸地夥伴，命中時 ×1.5
 	_reset()
 	var mi: int = board.place("monkey", 8, land.x + 4, 0)
 	var ri2: int = board.place("rhino", 14, land.x + 4, 0)
 	var b4 := _ball("basic", board.raw_center_of(board.parts[mi]))
-	bm.STATES.add(b4, "heavy")
 	bm._catch_late(b4, mi, DB.def("monkey"))
 	_check("land_monkey_pass", int(b4.get_meta("pass_pi", -1)) == ri2, "pi=%d want=%d" % [int(b4.get_meta("pass_pi", -1)), ri2])
 	bm._advance_hold(b4, 9.0)
@@ -1325,15 +1131,14 @@ func _test_land() -> void:
 		"balls=%d rb_home=%s ham_home=%s sn_home=%s" % [bm.balls.size(),
 		board.parts[rbi].has("home"), board.parts[hmi].has("home"), board.parts[sni].has("home")])
 	board.restore_homes()
-	# 大象水砲：濕透豬撞象鼻 → 周圍動物淋濕，球碰到就變濕透
+	# v6.0：大象水砲（淋濕周圍動物 → 球變濕透）隨濕透一起移除，改成「象鼻重擊震碎前方鐵樁」
 	_reset()
 	var ei: int = board.place("elephant", 10, land.x + 4, 0)
-	var hi3: int = board.place("hedgehog", 13, land.x + 4, 0)
-	var wn: int = bm._wet_splash(board.parts[ei])
-	var b7 := _ball()
-	var marked: bool = board.parts[hi3].has("wet_t")
-	bm._wet_touch(b7, board.parts[hi3])
-	_check("land_water_cannon", wn >= 1 and marked and bm.STATES.has(b7, "wet"), "n=%d" % wn)
+	var es: int = board.place_seed("stone", 12, land.x + 5)
+	var b7 := _ball("basic", board.raw_center_of(board.parts[ei]) + Vector2(-20, 40))
+	_hit(b7, ei)
+	_check("land_elephant_smash", not board.alive(board.parts[es]) and int(b7.get_meta("filings")) >= 1,
+		"filings=%d" % int(b7.get_meta("filings")))
 	_kill(b7)
 
 
@@ -1373,42 +1178,37 @@ func _test_sea() -> void:
 	_check("sea_crab_aim", hv.x > 0.0 and absf(hv.y) < absf(hv.x) * 0.3, "v=(%.0f,%.0f)" % [hv.x, hv.y])
 	bm._advance_hold(b2, 9.0)
 	_kill(b2)
-	# 螃蟹「武器投擲」：夾流星錘豬 → 沿途多削 1 耐久
+	# 螃蟹「武器投擲」：夾帶刺豬 → 沿途多削 1 耐久（流星錘在 v6.0 移除）
 	_reset()
 	var ci2: int = board.place("crab", 6, sea.x + 3, 0)
 	var b3 := _ball("basic", board.raw_center_of(board.parts[ci2]))
-	b3.set_meta("mace", true)
+	b3.set_meta("thorns", 1)
 	bm._catch_late(b3, ci2, DB.def("crab"))
 	_check("sea_crab_cut", bool(b3.get_meta("crab_cut", false)))
 	bm._advance_hold(b3, 9.0)
 	_kill(b3)
-	# 海豚「補濕救球」：魚腥豬被拋起時導向沙丁魚群
+	# 海豚「拋回陸地」：v6.0 起固定上拋，不再看魚腥導向
 	_reset()
 	var di: int = board.place("dolphin", 8, sea.x + 3, 0)
-	var sd_i: int = board.place("sardine", 24, sea.x + 1, 0)
 	var b4 := _ball("basic", board.raw_center_of(board.parts[di]))
-	bm.STATES.add(b4, "fishy")
-	_hit(b4, di)
-	var want_dir: Vector2 = (board.center_of(board.parts[sd_i]) - b4.position).normalized()
-	_check("sea_dolphin_aim", b4.linear_velocity.normalized().dot(want_dir) > 0.6,
+	bm._catch_late(b4, di, DB.def("dolphin"))
+	bm._advance_hold(b4, 9.0)
+	_check("sea_dolphin_up", b4.linear_velocity.y < -100.0,
 		"v=(%.0f,%.0f)" % [b4.linear_velocity.x, b4.linear_velocity.y])
 	_kill(b4)
-	# 沙丁魚「魚群回游」：企鵝在場時魚腥豬再吃一次 ×1.12
+	# 沙丁魚：v6.0 只剩單純 ×1.12 接力，企鵝在場也不會再加成
 	_reset()
 	var sa: int = board.place("sardine", 12, sea.x + 2, 0)
-	var sa_pos: Vector2 = board.raw_center_of(board.parts[sa])
-	var b5 := _ball("basic", sa_pos)
-	bm.STATES.add(b5, "fishy")
+	var b5 := _ball("basic", board.raw_center_of(board.parts[sa]))
 	bm._apply_fields(b5, board.fields())
 	var once: float = game.score.relay_mul
 	_reset()
 	var sa2: int = board.place("sardine", 12, sea.x + 2, 0)
 	board.place("penguin", 16, sea.x + 2, 0)
 	var b6 := _ball("basic", board.raw_center_of(board.parts[sa2]))
-	bm.STATES.add(b6, "fishy")
 	bm._apply_fields(b6, board.fields())
 	var twice: float = game.score.relay_mul
-	_check("sea_sardine_school", is_equal_approx(once, 1.12) and twice > once * 1.1,
+	_check("sea_sardine_school", is_equal_approx(once, 1.12) and is_equal_approx(twice, once),
 		"once=%.4f twice=%.4f" % [once, twice])
 	_kill(b5)
 	_kill(b6)
@@ -1424,16 +1224,15 @@ func _test_sea() -> void:
 	_check("sea_penguin_relay", relay_layers > 1.0 and is_equal_approx(g7, 5.0 * relay_layers),
 		"add=%.0f layers=%.0f" % [g7, relay_layers])
 	_kill(b7)
-	# 河馬「合體壓縮爐」：含住期間吸進旁邊的小豬並發酵
+	# 河馬「吞吐發酵」：含住期間每 0.2 秒把聲勢 ×1.15（合體壓縮爐已移除）
 	_reset()
 	var hp: int = board.place("hippo", 10, sea.x + 3, 0)
 	var b8 := _ball("basic", board.raw_center_of(board.parts[hp]))
 	bm._catch_late(b8, hp, DB.def("hippo"))
-	var other := _ball("basic", board.raw_center_of(board.parts[hp]) + Vector2(20.0, 6.0))
-	other.set_meta("raw", 100.0)
-	bm._advance_hold(b8, 0.26)
-	_check("sea_hippo_furnace", int(b8.get_meta("layers")) >= 1 and float(b8.get_meta("raw")) > 0.0
-		and bm.balls.size() == 1, "layers=%d raw=%.0f balls=%d" % [int(b8.get_meta("layers")), float(b8.get_meta("raw")), bm.balls.size()])
+	b8.set_meta("raw", 100.0)
+	bm._hippo_furnace(b8, hp, 0.21)
+	_check("sea_hippo_furnace", is_equal_approx(float(b8.get_meta("raw")), 115.0)
+		and not bm.has_method("_hippo_absorb"), "raw=%.0f" % float(b8.get_meta("raw")))
 	bm._advance_hold(b8, 9.0)
 	_kill(b8)
 	# 蛤蜊「珍珠吐出」：第一顆進站不結算，裹成珍珠豬 ×1.5 吐回
@@ -1454,29 +1253,29 @@ func _test_sea() -> void:
 	var b10 := _ball("basic", Vector2(spx, 900))
 	b10.set_meta("layers", 2)
 	bm._settle(b10, bm.SETTLE_LANDED)
-	_check("sea_star_burst", bm.balls.size() == 3, "balls=%d" % bm.balls.size())
+	_check("sea_star_burst", bm.balls.size() == 1, "balls=%d" % bm.balls.size())
 	for q in bm.balls.duplicate():
 		_kill(q)
-	# 電鰻「全場感電」：帶濕的球進站，串聯半徑內動物各跳一次
+	# 電鰻：v6.0 起「全場感電」整段移除，只剩基本 ×1.5 洞口倍率
 	_reset()
 	var ef: Vector2i = board.foot("eel", 0)
 	var ep: int = board.place("eel", 10, G.ROWS - ef.y, 0)
-	board.place("hedgehog", 10, int(board.parts[ep]["cy"]) - 2, 0)
 	var epx: float = board.raw_center_of(board.parts[ep]).x
 	var b11 := _ball("basic", Vector2(epx, 900))
-	bm.STATES.add(b11, "wet")
-	var r11 := float(b11.get_meta("raw"))
+	b11.set_meta("raw", 100.0)
 	bm._settle(b11, bm.SETTLE_LANDED)
-	_check("sea_eel_chain", float(b11.get_meta("raw")) > r11, "raw=%.0f->%.0f" % [r11, float(b11.get_meta("raw"))])
+	_check("sea_eel_plain", is_equal_approx(float(DB.def("eel")["pocket_mult"]), 1.5)
+		and bm._eel_chain(b11, board.raw_center_of(board.parts[ep])) == 0,
+		"mult=%s chain 應為 0" % DB.def("eel")["pocket_mult"])
 	_kill(b11)
-	# 鯨魚「永動噴泉」：噴回天空時染濕透並留 whale_spit
+	# 鯨魚「永動噴泉」：噴回天空、留 whale_spit（不再染濕透）
 	_reset()
 	var wf: Vector2i = board.foot("whale", 0)
 	var wp2: int = board.place("whale", 12, G.ROWS - wf.y, 0)
 	var wpx: float = board.raw_center_of(board.parts[wp2]).x
 	var b12 := _ball("basic", Vector2(wpx, 900))
 	bm._settle(b12, bm.SETTLE_LANDED)
-	_check("sea_whale_fountain", bool(b12.get_meta("whale_spit", false)) and bm.STATES.has(b12, "wet")
+	_check("sea_whale_fountain", bool(b12.get_meta("whale_spit", false))
 		and b12.position.y < G.LAND_Y - 200.0, "y=%.0f" % b12.position.y)
 	_kill(b12)
 
@@ -1819,20 +1618,17 @@ func _dig(n: int) -> int:
 #   step_*   河馬吸球時每顆球每步只更新一次；absorb_* 被吸走就離場
 #   owl_*    貓頭鷹重播不會自己接駁、不會把剛存的電放掉
 #   bat_*    帶電的小豬被導向電鰻｜croc_* 海區斜坡左右都往上
-#   steel_ball_*  同一顆球的鐵屑強化最多 90｜splash_* 甩膠、水砲從佔格框邊緣量
+#   steel_ball_*  同一顆球的鐵屑強化最多 90（splash_* 於 v6.0 移除）
 #   spot_*   接住再丟的起手位置｜roar_seed_* 換位可重現｜test_count 測試關張數
 #   turtle_wall_* 加長不伸出盤面
 # =====================================================================
 func _test_v53() -> void:
 	bm.set_physics_process(false)
 	game.state = "build"
-	_test_step_once()
-	await _test_absorb_leave()
 	_test_owl_touch()
 	_test_bat_eel()
 	_test_croc_ramp()
 	_test_steel_ball()
-	_test_splash_range()
 	_test_spot_space()
 	await _test_roar_seed()
 	await _test_turtle_walls()
@@ -1848,96 +1644,36 @@ class ErrTap extends Logger:
 			n += 1
 
 
-# 依生成順序擺小豬：h＝含在河馬嘴裡、n＝吸力範圍內、f＝遠處
-func _hippo_setup(order: String) -> Dictionary:
-	_reset()
-	var hi: int = board.place("hippo", 10, sea.x + 2, 0)
-	var c: Vector2 = board.raw_center_of(board.parts[hi])
-	var out := {"h": [], "n": [], "f": []}
-	for k in order:
-		var at := c if k == "h" else (c + Vector2(40, 0) if k == "n" else Vector2(200, 300))
-		var b := _ball("basic", at)
-		b.freeze = true
-		if k == "h":
-			b.set_meta("hold", {"t": 0.0, "dur": 0.6, "from": at, "to": at, "vel": Vector2.UP, "combo": 0, "pi": hi, "word": ""})
-		out[k].append(b)
-	return out
-
-
-func _test_step_once() -> void:
-	var tap := ErrTap.new()
-	OS.add_logger(tap)
-	for order in ["hn", "nh", "nnh", "nnnh", "fnh", "fnnh"]:
-		var s := _hippo_setup(order)
-		var e0 := tap.n
-		bm._physics_process(0.01)
-		var h: RigidBody2D = s["h"][0]
-		var t := float((h.get_meta("hold") as Dictionary)["t"])
-		var far := true
-		for f in s["f"]:
-			far = far and is_equal_approx(float(f.get_meta("life")), 0.01)
-		_check("step_once_" + order, tap.n == e0 and is_equal_approx(t, 0.01) and far
-			and int(h.get_meta("layers")) == s["n"].size() and bm.balls.size() == 1 + s["f"].size(),
-			"停留=%.2f 遠處=%s 吸走=%d 錯誤=%d" % [t, far, int(h.get_meta("layers")), tap.n - e0])
-	OS.remove_logger(tap)
-
-
-func _test_absorb_leave() -> void:
-	var s := _hippo_setup("nh")
-	var n: RigidBody2D = s["n"][0]
-	var h: RigidBody2D = s["h"][0]
-	n.set_meta("raw", 100.0)
-	h.set_meta("raw", 50.0)
-	bm.call_deferred("_split_late", n)
-	bm._physics_process(0.01)
-	var gone := bool(n.get_meta("settled"))
-	await get_tree().process_frame
-	_check("absorb_no_split", gone and bm.balls.size() == 1, "離場=%s 場上=%d" % [gone, bm.balls.size()])
-	_check("absorb_merge", is_equal_approx(float(h.get_meta("raw")), 150.0) and int(h.get_meta("layers")) == 1
-		and bm.STATES.has(h, "heavy"), "raw=%.0f 層=%d" % [float(h.get_meta("raw")), int(h.get_meta("layers"))])
+# v6.0：河馬「合體壓縮爐」吸球／合併整段移除，_test_step_once 與 _test_absorb_leave 一併刪除
 
 
 func _test_owl_touch() -> void:
-	# 合法擺法：貓頭鷹罩住啄木鳥，啄木鳥沒樁可啄就讓下方陸區的動物再發動一次
-	for id in ["snake", "armadillo"]:
-		_reset()
-		board.place("owl", 8, sky.y - 6, 0)
-		var wi: int = board.place("woodpecker", 10, sky.y - 2, 0)
-		var ti: int = board.place(id, 10, land.x, 0)
-		var b := _ball()
-		if id == "armadillo":
-			bm.STATES.add(b, "volt")
-		var used_owl: bool = not bm._focus_of(board.parts[wi]).is_empty()
-		_hit(b, wi)
-		if id == "snake":
-			_check("owl_peck_slide", used_owl and is_equal_approx(game.score.relay_mul, 1.0), "×接力=%.3f" % game.score.relay_mul)
-			b.set_meta("life", 1.0)
-			_hit(b, ti)
-			_check("owl_next_slide", is_equal_approx(game.score.relay_mul, 1.25), "1 秒後真的再碰一次 ×接力=%.3f" % game.score.relay_mul)
-		else:
-			var kept: bool = bool(board.parts[ti].get("cap", false)) and not bm.STATES.has(b, "volt")
-			_check("owl_peck_cap", used_owl and kept, "殼有電=%s 小豬帶電=%s" % [board.parts[ti].get("cap", false), bm.STATES.has(b, "volt")])
-			var b2 := _ball()
-			_hit(b2, ti)
-			_check("owl_next_cap", bm.STATES.has(b2, "volt") and not bool(board.parts[ti].get("cap", true)))
-	# 直接罩住（不管分區）：滑道不自己接駁；電容放電時小豬拿到的電也不會被重播收回
+	# 合法擺法：貓頭鷹罩住啄木鳥 → 啄木鳥的效果額外結算一次
+	_reset()
+	board.place("owl", 8, sky.y - 6, 0)
+	var wi: int = board.place("woodpecker", 10, sky.y - 2, 0)
+	board.place("sparrow", 12, sky.y + 3, 0)
+	var b := _ball()
+	var used_owl: bool = not bm._focus_of(board.parts[wi]).is_empty()
+	var r0 := float(b.get_meta("raw"))
+	_hit(b, wi)
+	var played: bool = (b.get_meta("owl_used") as Dictionary).has(wi)
+	_check("owl_peck_replay", used_owl and played and float(b.get_meta("raw")) > r0
+		and is_equal_approx(game.score.relay_mul, 1.0),
+		"罩住=%s 重播=%s raw=%.0f ×接力=%.3f" % [used_owl, played, float(b.get_meta("raw")), game.score.relay_mul])
+	# 直接罩住（不管分區）：滑道不自己接駁
 	_reset()
 	var si: int = board.place("snake", 10, sky.x + 6, 0)
 	board.place("owl", 9, sky.x + 5, 0)
 	var b3 := _ball()
 	_hit(b3, si)
 	_check("owl_slide", is_equal_approx(game.score.relay_mul, 1.0), "×接力=%.3f" % game.score.relay_mul)
-	_reset()
-	var ai: int = board.place("armadillo", 10, sky.x + 6, 0)
-	board.place("owl", 9, sky.x + 5, 0)
-	var b4 := _ball()
-	bm.STATES.add(b4, "volt")
-	_hit(b4, ai)
-	var stored: bool = bool(board.parts[ai].get("cap", false)) and not bm.STATES.has(b4, "volt")
-	var b5 := _ball()
-	_hit(b5, ai)
-	_check("owl_cap", stored and bm.STATES.has(b5, "volt") and not bool(board.parts[ai].get("cap", true)),
-		"存電=%s 下一隻帶電=%s" % [stored, bm.STATES.has(b5, "volt")])
+
+
+# v6.0：帶電／硬殼電容／濕透全移除，蝙蝠只剩「貓頭鷹優先」一種鎖定規則
+func _test_bat_eel() -> void:
+	_check("bat_plain", _bat_dir("", false) == [true, false], "蝙蝠要鎖定最近的動物")
+	_check("bat_no_volt", not bm.has_method("_wet_splash") and not bm.has_method("_dolphin_fishy_leap"))
 
 
 func _bat_dir(state: String, eel: bool, whale := false) -> Array:
@@ -1947,22 +1683,11 @@ func _bat_dir(state: String, eel: bool, whale := false) -> Array:
 	var ei := -1
 	if eel:
 		ei = board.place("eel", 2, G.ROWS - 2, 0)
-	if whale:
-		board.place("whale", 2, G.ROWS - 2, 0)
 	var b := _ball("basic", board.raw_center_of(board.parts[bi]) + Vector2(0, -50))
-	if state != "":
-		bm.STATES.add(b, state)
 	_hit(b, bi)
 	var v := b.linear_velocity.normalized()
 	var to := func(i: int) -> bool: return i >= 0 and v.dot((board.raw_center_of(board.parts[i]) - b.position).normalized()) > 0.999
 	return [to.call(si), to.call(ei)]
-
-
-func _test_bat_eel() -> void:
-	_check("bat_volt_eel", _bat_dir("volt", true) == [false, true])
-	_check("bat_volt_no_eel", _bat_dir("volt", false) == [true, false], "沒有電鰻照舊找最近的動物")
-	_check("bat_plain", _bat_dir("", true) == [true, false])
-	_check("bat_wet_whale", _bat_dir("wet", false, true) == [true, false], "濕透不找終點站的鯨魚")
 
 
 # [進來的方向（從正上方起算、順時針為正，度）, 小豬在鱷魚哪一側, 預期方向]
@@ -2003,24 +1728,7 @@ func _test_steel_ball() -> void:
 			"獎勵=%.0f 刺=%d→%d" % [float(b.get_meta("thorn_bonus")), n1, int(b.get_meta("thorns"))])
 
 
-# [動物, 欄, 列, 鄰居, 鄰居欄, 鄰居列, 會不會沾到]；鄰居都是合法擺法
-func _test_splash_range() -> void:
-	var y: int = land.x + 6
-	var sy: int = sky.x + 6
-	for r in [["hamster", 10, y, "hedgehog", 14, y, true], ["hamster", 10, y, "lion", 14, y, true], ["hamster", 10, y, "hedgehog", 17, y, false],
-			["hummingbird", 10, sy, "sparrow", 16, sy, true], ["hummingbird", 10, sy, "sparrow", 19, sy, false],
-			["elephant", 10, y, "hedgehog", 16, y, true], ["elephant", 10, y, "lion", 16, y, true], ["elephant", 10, y, "hedgehog", 20, y, false]]:
-		_reset()
-		var ai: int = board.place(r[0], r[1], r[2], 0)
-		var f: Vector2i = board.foot(r[3], 0)
-		var legal: bool = board.can_place(r[3], r[4], r[5], f.x, f.y)
-		var ni: int = board.place(r[3], r[4], r[5], 0)
-		var b := _ball()
-		bm.STATES.add(b, "wet" if r[0] == "elephant" else "slime")
-		_hit(b, ai)
-		var got: bool = board.parts[ni].has("wet_t" if r[0] == "elephant" else "glue_t")
-		_check("splash_%s_%s_%d" % [r[0], r[3], int(r[4]) - int(r[1])], legal and got == bool(r[6]), "合法=%s 沾到=%s" % [legal, got])
-		_kill(b)
+# v6.0：黏液／濕透濺射範圍整段移除（狀態已下線，不再有「沾到」這回事）
 
 
 # 讓 pi 接住一隻小豬，回傳 hold（位置、速度）；小豬在動物上方

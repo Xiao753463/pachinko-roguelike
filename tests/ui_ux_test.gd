@@ -576,7 +576,7 @@ func _desc_checks() -> void:
 	var king: String = game._effect_summary(DB.def("kingfisher"))
 	var ott: String = game._effect_summary(DB.def("otter"))
 	print("  snail: %s\n  kingfisher: %s\n  otter: %s" % [snail, king, ott])
-	_check("desc_snail", snail.contains("×0.38"))
+	_check("desc_snail", snail.contains("×0.62") and not snail.contains("狀態"))
 	_check("desc_kingfisher", king.contains("直接往上射 850") and not king.contains("接住"))
 	_check("desc_otter", ott.contains("每隻小豬對每隻水獺一次") and not ott.contains("每次被撞"))
 
@@ -716,7 +716,13 @@ func _codex_scroll_checks() -> void:
 
 	# 輕點（含手指微抖）：放開後顯示那張卡；沒有中間 motion 的快速滑動也算拖曳
 	game._codex_scroll_to(300.0)
+	var items_n: int = game._codex_items().size()
 	var tap := Vector2(120, 700)
+	for i in items_n:
+		var cr: Rect2 = game._codex_rect(i, items_n)
+		if game.CDX_VIEW.encloses(cr.grow(-6.0)):
+			tap = cr.get_center()
+			break
 	_mouse(tap, L)
 	_mouse(tap + Vector2(3, 4), L, false)
 	ok = game.hover_codex >= 0 and game.hover_codex == game._codex_at(tap) and game.cdx_scroll == 300.0
@@ -809,6 +815,8 @@ func _shop_card_desc() -> bool:
 		var txt: String = game._desc_main(d)
 		linked += int(full.contains("\n連動："))
 		ok = ok and txt != "" and full.begins_with(txt) and not txt.contains("連動：") and not txt.contains("\n")
+		if not (txt != "" and full.begins_with(txt) and not txt.contains("連動：") and not txt.contains("\n")):
+			print("  shop card bad %s txt=%s" % [id, txt.substr(0, 60)])
 		var n: int = game._count_lines(font, txt, game.SHOP_DESC.size.x, fs)
 		most = maxi(most, n)
 		var room := int((game.SHOP_CARD_H - 4.0 - font.get_descent(fs) - game.SHOP_DESC.position.y - float(fs) - 4.0) / float(fs + 5)) + 1
@@ -825,20 +833,20 @@ const SUM_WANT := {
 	"penguin": [["轉成滑行方向（太慢會加速）", "每點接力 +5 聲勢"], ["速度不變"]],
 	"owl": [["聲勢 ×1.8", "效果再發動一次"], []],
 	"clam": [["第 2 次進站才收下（之前會吐回）"], []],
-	"whale": [["第 3 次進站才收下（之前會吐回）：聲勢 ×2.5", "狀態：濕透"], []],
-	"eel": [["第 2 次進站才收下（之前會吐回）：聲勢 ×1.5・接力 +6", "狀態：帶電"], []],
+	"whale": [["第 3 次進站才收下（之前會吐回）：聲勢 ×2.5"], ["狀態"]],
+	"eel": [["第 2 次進站才收下（之前會吐回）：聲勢 ×1.5・接力 +6"], ["狀態"]],
 	"turtle": [["本關每被撞約 +5 聲勢（最多約 +19）"], ["×3"]],
 	"lion": [["其他實體動物", "有小豬進站或這一投結束時回原位"], ["全盤"]],
 	"croc": [["斜坡加速 ×1.35、往上偏 15°"], ["時針"]],
 	"hummingbird": [["旋轉甩出"], ["彈回"]],
 	"woodpecker": [["啄鐵樁或設施 1 點", "再發動一次"], []],
-	"kingfisher": [["空：俯衝 900、接力再 +2", "狀態：濕透"], []],
+	"kingfisher": [["空：俯衝 900、接力再 +2"], ["狀態"]],
 	"starfish": [["進站：生出一隻援軍"], ["分身", "吐回"]],
 	"hedgehog": [["撞碎鐵樁或設施 +30"], []],
 	"frog": [["被撞再 +15 聲勢"], []],
 	"hermit": [["+20 聲勢（沒設施 +10）"], []],
 	"duck": [["空往上／陸左右／海往下", "丟出接力 +2"], ["朝面向"]],
-	"snail": [["狀態：黏液"], []],
+	"snail": [["速度約 ×0.62"], ["黏液", "狀態"]],
 	"crab": [["橫丟向最近的終點站動物或河馬"], ["往左右丟"]],
 	"monkey": [["丟向最近的陸地夥伴"], ["朝面向"]],
 }

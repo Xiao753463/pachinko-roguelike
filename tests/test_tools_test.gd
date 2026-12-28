@@ -273,17 +273,15 @@ func _test_drop() -> void:
 
 func _test_repeat() -> void:
 	t.ball_type = "blade"
-	t.give = ["wet"]
 	game.fire()
 	game._launch(0.6)
 	var v1: Vector2 = _ball().get_meta("gvel")
 	t.act("recall")
 	t.ball_type = ""
-	t.give = []
 	_key(KEY_F)
 	var b := _ball()
-	_check("repeat_rail", b != null and String(b.get_meta("btype")) == "blade" and STATES.has(b, "wet")
-		and (b.get_meta("gvel") as Vector2).is_equal_approx(v1) and t.ball_type == "" and t.give.is_empty(), "")
+	_check("repeat_rail", b != null and String(b.get_meta("btype")) == "blade"
+		and (b.get_meta("gvel") as Vector2).is_equal_approx(v1) and t.ball_type == "", "")
 	t.act("recall")
 	t.drop(Vector2(200, 400), Vector2(0, 300))
 	t.act("recall")

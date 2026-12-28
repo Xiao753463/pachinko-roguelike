@@ -2771,6 +2771,13 @@ func on_relay_mul(ball: RigidBody2D, mul: float, at: Vector2) -> void:
 	_add_shake(SHAKE_BIG * 0.6)
 
 
+# v6.0 搬運連段：被動物搬第 n 次，整顆球聲勢 ×mul（畫面上直接跳 ×1.20 → ×1.44 …）
+func on_carry_chain(ball: RigidBody2D, n: int, mul: float) -> void:
+	var col := Color("#63e6ff") if n < 3 else Color("#ffd166")
+	_add_float(ball.position + Vector2(0, -30), "搬運 %d ×%.2f" % [n, mul], col, 16 + mini(6, n * 2))
+	_add_fx(ball.position, Vector2.ZERO, 0.32, col, 20.0 + float(n) * 6.0, "ring")
+
+
 func on_sonic(ball: RigidBody2D, at: Vector2, sp: float) -> void:
 	_add_float(at + Vector2(0, -30), "音爆！", Color("#fff3b0"), 22)
 	_add_fx(at, Vector2.ZERO, 0.5, Color("#fff3b0"), 46.0, "ring")
@@ -6211,9 +6218,8 @@ func _effect_summary(d: Dictionary) -> String:
 		"accel":
 			parts.append("加速 +往下推")
 		"decel":
-			# 減速帶 ×0.62（ball_mgr 的 decel）；會掛黏液的再乘一次 ×0.62（states.add）
-			var keep := STATES.SLIME_SLOW * (STATES.SLIME_SLOW if String(d.get("gives", "")) == "slime" else 1.0)
-			parts.append("速度約 ×%.2f" % keep)
+			# 減速帶：速度 ×0.62（ball_mgr 的 decel）
+			parts.append("速度約 ×%.2f" % STATES.SLIME_SLOW)
 		"magnet":
 			parts.append("引力場")
 		"focus":
@@ -6245,13 +6251,7 @@ func _effect_summary(d: Dictionary) -> String:
 	# 啄（peck）：不分效果種類，有這個欄位就會啄（ball_mgr._peck）
 	if int(d.get("peck", 0)) > 0:
 		parts.append("啄鐵樁或設施 %d 點，沒得啄就讓附近動物再發動一次" % int(d["peck"]))
-	# 掛在小豬身上的狀態（gives 可以是一個或一串）
-	if d.has("gives"):
-		var gv: Variant = d["gives"]
-		var kinds := PackedStringArray()
-		for k in (gv if gv is Array else [gv]):
-			kinds.append(String(STATES.NAME.get(String(k), k)))
-		parts.append("狀態：%s" % "、".join(kinds))
+	# v6.0：動物不再給小豬掛狀態，卡片上不顯示「狀態：…」那一行
 	# 派遣點耗費（v4.53）：卡片的 dp 欄位；場地物件不是卡片，不顯示
 	if not bool(d.get("wild", false)) and d.has("dp"):
 		parts.insert(0, "派遣 %d 點" % int(d["dp"]))
