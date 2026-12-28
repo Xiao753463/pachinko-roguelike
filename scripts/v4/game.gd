@@ -1091,7 +1091,8 @@ func _seed_coins() -> void:
 	while placed.size() < want and tries < 900:
 		tries += 1
 		var cx := rng.randi_range(0, G.COLS - 1)
-		var cy := rng.randi_range(3 * G.GS, G.REGION_SEA_START * G.GS - 1)
+		# v5.5：撒幣放到全盤（含海洋區）。最底下 3 列貼著落球線，球一落地就白撿，所以不撒。
+		var cy := rng.randi_range(3 * G.GS, G.ROWS - 4)
 		if board.blocked_cell(cx, cy):
 			continue
 		if _ban_blocked(cx, cy, 1, 1):
