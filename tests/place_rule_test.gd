@@ -175,16 +175,17 @@ func _test_solid() -> void:
 func _test_level5() -> void:
 	# 犰狳佔格從 2×2 放大成 4×4（使用者決定：圓心留在格線交點，不跟左牆夾出窄縫）後的對應：
 	#   舊 (0,17) 圓心 (1,18)、舊 (0,18) 圓心 (1,19)：圓心 x 最小變成 2，這兩個位置沒有了
-	#   最接近的 (0,16) 圓心 (2,18)：右下角那格碰到柵欄佔的 (3,19)，擋下（畫面上還有約 10 px，是放大佔格的代價）
-	#   柵欄旁最近的可放位置：(5,17) 在右上、(0,22) 在左下
-	for at in [Vector2i(5, 17), Vector2i(0, 22)]:
+	#   最接近的 (0,20) 圓心 (2,22)：右下角那格碰到柵欄佔的 (3,23)，擋下（畫面上還有約 10 px，是放大佔格的代價）
+	#   柵欄旁最近的可放位置：(5,17) 在右上、(8,22) 在右下
+	# v5.4：三區改成各 14 列（陸地 14–27），柵欄整組往上跳 4 列（19 → 23），左下角已無 4×4 空間
+	for at in [Vector2i(5, 17), Vector2i(8, 22)]:
 		game.level = 5
 		game._start_level()
 		var fence := {}
 		for p in board.parts:
 			if String(p["id"]) == "fence":
 				fence = p
-		_check("l5_fence", not fence.is_empty() and int(fence["cx"]) == 1 and int(fence["cy"]) == 19 and int(fence["rot"]) == 150)
+		_check("l5_fence", not fence.is_empty() and int(fence["cx"]) == 1 and int(fence["cy"]) == 23 and int(fence["rot"]) == 150)
 		# 走玩家的流程：抓著手牌裡的犰狳 → 移到那一格 → 放下
 		game.hand[0] = {"id": "armadillo", "placed": false, "part": -1, "rot": 0, "spent": 0}
 		game.place_left = 5
@@ -199,8 +200,8 @@ func _test_level5() -> void:
 		game.drag_idx = -1
 	game.level = 5
 	game._start_level()
-	var near: Dictionary = _why("armadillo", 0, 16)
-	_check("l5_armadillo_0_16_blocked", String(near["reason"]) == "hazard" and near["cells"] == [Vector2i(3, 19)], str(near))
+	var near: Dictionary = _why("armadillo", 0, 20)
+	_check("l5_armadillo_0_20_blocked", String(near["reason"]) == "hazard" and near["cells"] == [Vector2i(3, 23)], str(near))
 	# 2×2 的刺蝟：玩家當初回報的兩個位置，座標不變
 	for y in [17, 18]:
 		_check("l5_hedgehog_0_%d" % y, bool(_why("hedgehog", 0, y)["ok"]))
@@ -250,7 +251,7 @@ func _test_armadillo() -> void:
 	var land: Vector2i = DB.region_rows_of("land")
 	_check("armadillo_region", bool(_why("armadillo", 2, land.x)["ok"]) and bool(_why("armadillo", 2, land.y - 4)["ok"])
 		and String(_why("armadillo", 2, land.x - 1)["reason"]) == "region" and String(_why("armadillo", 2, land.y - 3)["reason"]) == "region")
-	_check("armadillo_move", board.move_to(a, 15, 25, 45) and _occ_clean() and board.cells_of(pa).size() == 16
+	_check("armadillo_move", board.move_to(a, 15, 23, 45) and _occ_clean() and board.cells_of(pa).size() == 16
 		and board.raw_center_of(pa).is_equal_approx(board.raw_rect_of(pa).get_center()))
 	var others := true
 	for id in DB.PARTS.keys():
@@ -322,8 +323,8 @@ func _test_reasons() -> void:
 	_check("reason_peg", r["reason"] == "peg" and r["idx"] == s and r["cells"] == [Vector2i(16, 20)], str(r))
 	r = _why("hedgehog", 23, 23)
 	_check("reason_animal", r["reason"] == "animal" and r["idx"] == a and r["cells"] == [Vector2i(23, 23)], str(r))
-	r = _why("hedgehog", 4, 15)
-	_check("reason_region", r["reason"] == "region" and r["idx"] == -1 and r["cells"] == [Vector2i(4, 15), Vector2i(5, 15)], str(r))
+	r = _why("hedgehog", 4, 13)
+	_check("reason_region", r["reason"] == "region" and r["idx"] == -1 and r["cells"] == [Vector2i(4, 13), Vector2i(5, 13)], str(r))
 	r = _why("hedgehog", -1, 20)
 	_check("reason_bounds", r["reason"] == "bounds" and r["cells"] == [Vector2i(-1, 20), Vector2i(-1, 21)], str(r))
 	r = _why("hedgehog", 3, 26, 0, [Rect2(4, 27, 8, 4)])
@@ -414,7 +415,8 @@ func _occ_clean() -> bool:
 
 func _test_occ() -> void:
 	for id in ["turtle", "kangaroo", "giraffe", "crab", "croc", "otter"]:
-		var y := 36 if id == "crab" else 22
+		var rr: Vector2i = DB.region_rows_of(DB.region_of(id))
+		var y := rr.y - 6
 		var ok := true
 		for rot in range(0, 360, 15):
 			board.reset()
@@ -422,7 +424,7 @@ func _test_occ() -> void:
 			ok = ok and _occ_clean() and not board.cells_of(board.parts[i]).is_empty()
 			var nr: int = (rot + 45) % 360
 			var fp: Vector2i = board.foot(id, nr)
-			ok = ok and board.move_to(i, 10, mini(G.ROWS if id == "crab" else 34, y + fp.y) - fp.y, nr) and _occ_clean()
+			ok = ok and board.move_to(i, 10, mini(rr.y, y + fp.y) - fp.y, nr) and _occ_clean()
 			# 拖曳中先放開格子，再放回去
 			board.place_unoccupy(i)
 			ok = ok and board.occ[DB.L_MID].is_empty()
@@ -455,13 +457,14 @@ func _test_ban_cells() -> void:
 	board.reset()
 	var ban := Rect2i(0, 24, G.COLS, 4)
 	var bans: Array = [Rect2(ban)]
+	var lr: Vector2i = DB.region_rows_of("land")
 	var bad := 0
 	var corner := 0   # 邊界框碰到、但佔用的格子沒碰到 → 要可以放
 	var hit := 0
 	for id in ["turtle", "kangaroo", "giraffe", "elephant", "rhino", "armadillo", "snake", "hamster"]:
 		for rot in range(0, 180, 15):
 			var fp: Vector2i = board.foot(id, rot)
-			for cy in range(16, 34 - fp.y + 1):
+			for cy in range(lr.x, lr.y - fp.y + 1):
 				var cells: Array = board.cells_at(10, cy, fp.x, fp.y, PG.cell_mask(DB.def(id), rot))
 				var want := cells.filter(func(c): return ban.has_point(c))
 				var r: Dictionary = _why(id, 10, cy, rot, bans)

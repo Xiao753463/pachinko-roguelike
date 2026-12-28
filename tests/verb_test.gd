@@ -463,8 +463,13 @@ func _draw_len(idx: int) -> float:
 	return 2.0 * (PG.bar_half(d) * float(board.parts[idx].get("len_mul", 1.0)) + PG.bar_radius(d))
 
 
+# v5.4：三區三等分後格寬從 610/30 縮成 610/30×41/42，佔格數不變的零件像素長度跟著等比縮
+const CELL_K := 41.0 / 42.0
+
+
 func _len_ok(idx: int, want: float) -> bool:
-	return absf(_bar_len(idx) - want) < 0.5 and absf(_draw_len(idx) - want) < 0.5
+	var w := want * CELL_K
+	return absf(_bar_len(idx) - w) < 0.5 and absf(_draw_len(idx) - w) < 0.5
 
 
 func _occ_synced(idx: int) -> bool:
@@ -487,7 +492,7 @@ func _test_turtle_grow() -> void:
 		for k in 3:
 			steps.append(board.grow_bar(ti, 1))
 			await get_tree().process_frame
-		_check("turtle_len_%d" % rot, steps == [true, true, false] and absf(l0 - 122.0) < 0.5
+		_check("turtle_len_%d" % rot, steps == [true, true, false] and absf(l0 - 122.0 * CELL_K) < 0.5
 			and _len_ok(ti, 154.0) and _occ_synced(ti), "%.0f->%.0f 畫面 %.0f 佔格同步=%s %s" % [l0, _bar_len(ti), _draw_len(ti), _occ_synced(ti), steps])
 	# 搬動、旋轉後保留，再吃只會變長
 	for path in [[0, 90], [90, 0], [45, 45]]:
@@ -503,7 +508,7 @@ func _test_turtle_grow() -> void:
 		var l3 := _bar_len(ti)
 		var more: bool = board.grow_bar(ti, 1)
 		await get_tree().process_frame
-		_check("turtle_keep_%d_%d" % path, moved and absf(l1 - 138.0) < 0.5 and absf(l2 - l1) < 0.5 and l3 > l2 + 8.0
+		_check("turtle_keep_%d_%d" % path, moved and absf(l1 - 138.0 * CELL_K) < 0.5 and absf(l2 - l1) < 0.5 and l3 > l2 + 8.0 * CELL_K
 			and not more and _len_ok(ti, 154.0) and _occ_synced(ti), "%.0f 搬後 %.0f 再吃 %.0f 滿級再吃 %.0f" % [l1, l2, l3, _bar_len(ti)])
 	# 獅吼換位再歸位
 	for rot in [0, 90]:
@@ -1454,9 +1459,9 @@ func _test_sea() -> void:
 		_kill(q)
 	# 電鰻「全場感電」：帶濕的球進站，串聯半徑內動物各跳一次
 	_reset()
-	board.place("hedgehog", 10, sea.x + 4, 0)
 	var ef: Vector2i = board.foot("eel", 0)
 	var ep: int = board.place("eel", 10, G.ROWS - ef.y, 0)
+	board.place("hedgehog", 10, int(board.parts[ep]["cy"]) - 2, 0)
 	var epx: float = board.raw_center_of(board.parts[ep]).x
 	var b11 := _ball("basic", Vector2(epx, 900))
 	bm.STATES.add(b11, "wet")

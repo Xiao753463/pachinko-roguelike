@@ -1091,7 +1091,7 @@ func _seed_coins() -> void:
 	while placed.size() < want and tries < 900:
 		tries += 1
 		var cx := rng.randi_range(0, G.COLS - 1)
-		var cy := rng.randi_range(3 * G.GS, 15 * G.GS)
+		var cy := rng.randi_range(3 * G.GS, G.REGION_SEA_START * G.GS - 1)
 		if board.blocked_cell(cx, cy):
 			continue
 		if _ban_blocked(cx, cy, 1, 1):

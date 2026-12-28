@@ -885,8 +885,9 @@ func _build_frame() -> void:
 		Vector2(G.RAIL_CH_X + 20.0, G.HEAD_CEIL), 4.0, 0.30)                        # 天花板（v4.72e 拉到 12）
 	_wall(Vector2(G.FX0 - 2.0, (G.HEAD_CEIL + G.LAND_Y) * 0.5),
 		Vector2(G.FX0 - 2.0, G.LAND_Y), 4.0, SIDE_WALL_BOUNCE)                      # 左牆（補到天花板）
-	_wall(Vector2(G.FX1 + 2.0, (G.HEAD_CEIL + G.LAND_Y) * 0.5),
-		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, SIDE_WALL_BOUNCE)                      # 右牆（補到天花板）
+	var top_r := G.FY0        # v5.4：右牆只守盤面高度；盤面上方的軌道頭部不能擋住發射口
+	_wall(Vector2(G.FX1 + 2.0, (top_r + G.LAND_Y) * 0.5),
+		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, SIDE_WALL_BOUNCE)                      # 右牆（補到盤面頂端）
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + G.RAIL_BOT) * 0.5),
 		Vector2(G.ARC_CX + G.RAIL_R_IN, G.RAIL_BOT), 3.5, 0.28)                     # 通道內牆
 	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + G.RAIL_BOT) * 0.5),

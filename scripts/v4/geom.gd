@@ -1,7 +1,7 @@
 extends RefCounted
 
 # 機台幾何：所有模組共用一份，畫圖與物理才不會各算各的。
-# 盤面 28×38 細格、格寬 610/30；發射器在機台最右側的獨立軌道，不佔建造區。
+# 盤面 28×42 細格、格寬 610/30×41/42；發射器在機台最右側的獨立軌道，不佔建造區。
 # v4.72：盤面往下移 150 px，機台上方多出「軌道頭部」，圓弧整個搬到盤面之上，
 #        盤面 28×38 全部格子都能擺零件（右上角不再有任何禁放區）。
 
@@ -12,10 +12,10 @@ const FX0 := 55.0
 const FY0 := 239.0           # v4.73：鳥園往上加 3 格（盤面頂端上移，陸/海與底部不動）
 const GS := 2                            # 網格密度：每個設計格切成幾格（零件 w,h 會 ×GS）
 const COLS := 28
-const ROWS := 41           # v4.73：38 → 41（鳥園 +3 列）
-const CELL := 610.0 / 30.0
-const FX1 := FX0 + COLS * CELL          # 624.3
-const FIELD_BOTTOM := FY0 + ROWS * CELL # 1072.7
+const ROWS := 42           # v5.4：41 → 42，讓空/陸/海剛好各 14 列（三等分）
+const CELL := 610.0 / 30.0 * 41.0 / 42.0   # v5.4：42 列壓進原本 41 列的高度（盤底維持 1072.7）
+const FX1 := FX0 + COLS * CELL          # 610.8
+const FIELD_BOTTOM := FY0 + ROWS * CELL # 1072.66（跟 v5.3 一樣，站台與手牌不用動）
 
 const LAND_Y := 1086.0
 const LAND_H := 38.0
@@ -51,9 +51,11 @@ const RAIL_BOT := 1050.0        # 軌道槽底（彈簧與通道牆的下端）
 const ARC_BLOCK_COLS := 0
 const ARC_BLOCK_ROWS := 0
 
-# 空／陸／海三區的分界（設計列，乘 GS 後是實際列）：空 0..9、陸 10..27、海 28..37
-const REGION_SKY_END := 8
-const REGION_SEA_START := 17
+# 空／陸／海三區的分界（單位＝設計列，程式裡要 ×GS 才是實際格列）
+# v5.4 三等分：天空 < 7*GS（格列 0–13）、陸地 7*GS..14*GS-1（14–27）、海洋 ≥ 14*GS（28–41），各 14 列＝33.3%
+# 原本是 8／17：天空 16 列、陸地 18 列、海洋 7 列（39.0／43.9／17.1）
+const REGION_SKY_END := 7
+const REGION_SEA_START := 14
 
 
 static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:

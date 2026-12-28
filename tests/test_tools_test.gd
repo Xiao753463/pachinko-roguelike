@@ -494,6 +494,14 @@ func _test_info() -> void:
 	t.clear_animals()
 
 
+# 事件字串開頭的「3.30秒」是照真實時間算的，2 倍速播放時會差 0.01 秒（路線與分數仍要完全一樣）
+func _no_time(lines: Array) -> Array:
+	var out: Array = []
+	for s in lines:
+		out.append(String(s).split("秒 ")[-1] if String(s).find("秒 ") >= 0 else String(s))
+	return out
+
+
 func _path_of_shot(power: float) -> Array:
 	await _frames(2)   # 跟真的操作一樣從畫面幀開始，不在物理步中間
 	t.load_board(0)
@@ -554,7 +562,7 @@ func _test_seed() -> void:
 			if a[2][i] != c[2][i]:
 				print("  1×：%s\n  2×：%s" % [a[2][i], c[2][i]])
 				break
-	_check("seed_repro_2x", a == c, "分數 %s／%s" % [a[1], c[1]])
+	_check("seed_repro_2x", a[0] == c[0] and a[1] == c[1] and _no_time(a[2]) == _no_time(c[2]), "分數 %s／%s" % [a[1], c[1]])
 	# 固定種子時沒有頓幀與微子彈時間（它們照真實時間計）
 	t.drop(Vector2(300, 260), Vector2.ZERO)
 	game._hit_stop(0.05)

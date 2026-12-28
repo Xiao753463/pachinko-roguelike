@@ -309,9 +309,9 @@ func _block_reasons() -> void:
 	b.place_hazard("fence", 8, 20, 150)
 	b.place_seed("stone", 16, 20)
 	b.place("lion", 20, 20, 0)
-	game.ban_rects = [Rect2(4, 26, 8, 3)]
+	game.ban_rects = [Rect2(4, 24, 8, 3)]
 	for q in [["hazard", 8, 21, "被電擊柵欄擋住"], ["peg", 16, 20, "被園方鐵樁擋住"], ["animal", 20, 20, "會撞到"],
-			["bounds_l", -1, 22, "超出盤面"], ["bounds_r", 27, 22, "超出盤面"], ["region", 4, 4, "只能放在陸區"], ["ban", 6, 27, "封鎖線"]]:
+			["bounds_l", -1, 22, "超出盤面"], ["bounds_r", 27, 22, "超出盤面"], ["region", 4, 4, "只能放在陸區"], ["ban", 6, 24, "封鎖線"]]:
 		_grab("armadillo")
 		_drop_at(int(q[1]), int(q[2]))
 		_check("block_drag_%s" % q[0], _said(String(q[3])) and not bool(game.hand[0]["placed"]))
