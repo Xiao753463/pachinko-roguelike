@@ -309,6 +309,28 @@ func _rail_gate(b: RigidBody2D) -> bool:
 	return true
 
 
+# 屋頂圓弧＝真的牆（v6.4）：自由落體的球撞到外框內壁會沿著弧滑，不會穿出去
+#   球心可達的最大半徑＝RAIL_R_PATH（＝外框內緣半徑 321 − 球半徑 25）
+#   反彈係數 0：只把「朝外」的徑向速度吃掉，切線分量原封不動 → 貼著牆滑，不會彈開
+#   只管 y < ARC_CY 這半（屋頂只有上半圓）；y 更大的部分交給左右直立牆
+func _roof_clamp(b: RigidBody2D, delta: float) -> void:
+	if b.position.y > G.ARC_CY:
+		return
+	var c := Vector2(G.ARC_CX, G.ARC_CY)
+	var d := b.position - c
+	var r := d.length()
+	var rin := G.RAIL_R_PATH
+	if r <= rin or r < 0.001:
+		return
+	var n := d / r
+	var vr := b.linear_velocity.dot(n)
+	# 依「這一幀最多會往外走多遠」先往內收一點，避免高速正面撞牆時整顆球壓進外框
+	var inset := clampf(vr * delta, 0.0, 16.0)
+	b.position = c + n * (rin - inset)
+	if vr > 0.0:
+		b.linear_velocity -= n * vr
+
+
 # 軌道導引：球沿著預先算好的折線以固定速度前進，走完才解除凍結交給物理
 func _advance_guide(b, delta: float) -> void:
 	var pth: Array = b.get_meta("gpath")
@@ -376,6 +398,7 @@ func _physics_process(delta: float) -> void:
 			queue_redraw()
 			continue
 		_rail_gate(b)
+		_roof_clamp(b, delta)
 		_apply_fields(b, fields)
 		_apply_auras(b)
 		if b.get_contact_count() > 0:
