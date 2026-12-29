@@ -23,3 +23,5 @@ shot.log
 shot.err
 *.log
 *.err
+
+tmp_*.txt
