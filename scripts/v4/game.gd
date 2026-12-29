@@ -120,16 +120,17 @@ const HELD_SZ := 40.0
 const HELD_STEP := 46.0
 const SHELF_BTN := Rect2(446, 858, 234, 44)
 const LOOT_SKIP := Rect2(190, 1010, 340, 60)
-const HUD_RELIC_SZ := 32.0       # HUD 道具架徽章
+const HUD_RELIC_SZ := 30.0       # HUD 道具架徽章（v6.3：改成左側直排）
 const HUD_RELIC_STEP := 38.0
-const HUD_RELIC_AT := Vector2(158, 99)        # 第 1 格左上角（「代幣」膠囊右邊）
-# 頂部介面由上往下三列：資訊列 → 代幣＋道具架 → 魔王橫幅，再下面才是訊息膠囊。
-# 右緣一律不超過 HUD_RIGHT：發射軌道的出口（含青色警示嘴與軌道上的小豬）最左到 x≈592，要留給它
+const HUD_RELIC_AT := Vector2(14, 92)         # 第 1 格左上角（屋頂圓弧左側的死角）
+# v6.3：屋頂圓弧橫跨整個上方，所以頂部介面改成「整條壓在圓弧之上＋道具架走左側直排」。
+# 圓弧最高點 y≈56，所以資訊列收在 y≤52；圓弧左肩到 y≈284 都還在 x≥56，道具直排貼在 x 18..48。
 const HUD_RIGHT := 584.0
 const HUD_LEFT := 26.0
-const HUD_BAR := Rect2(24, 14, 396, 76)       # v4.73：左側窄卡，右上留給球飛
-const HUD_COIN := Rect2(26, 100, 122, 30)
-const BOSS_BAR := Rect2(26, 138, 558, 74)     # 魔王橫幅（園方反撲＋突破線＋園方手段）
+const HUD_MSG_LEFT := 56.0                    # 訊息膠囊不進道具直排那一條
+const HUD_BAR := Rect2(18, 4, 396, 48)        # v6.3：壓扁，整條在屋頂之上
+const HUD_COIN := Rect2(22, 56, 116, 28)
+const BOSS_BAR := Rect2(62, 138, 522, 74)     # 魔王橫幅（讓開左側道具直排）
 const BOSS_CHIP_X := 208.0                    # 橫幅內「園方手段」欄的起點
 # 失敗／全破畫面的按鈕（v4.40）
 const PRO_SKIP := Rect2(90, 1060, 240, 60)
@@ -5734,47 +5735,45 @@ func _draw_rail(font: Font) -> void:
 
 
 func _draw_hud(font: Font) -> void:
-	# 頂部資訊列：霧白圓角板（提案的白色 HUD）＋單層硬陰影
+	# 頂部資訊列（v6.3）：壓扁成一條，整個框都在屋頂圓弧最高點（y≈56）之上，球繞頭頂時不會被擋
 	var bar := HUD_BAR
-	COMIC.rrect(self, Rect2(bar.position + Vector2(0, 8), bar.size), 20.0, Color(0.03, 0.02, 0.06, 0.60))
-	COMIC.rrect(self, bar, 20.0, C_WHITE)
-	COMIC.rrect_outline(self, bar, 20.0, C_BOSS_RED if boss else C_INK, 5.0)
+	COMIC.rrect(self, Rect2(bar.position + Vector2(0, 6), bar.size), 16.0, Color(0.03, 0.02, 0.06, 0.60))
+	COMIC.rrect(self, bar, 16.0, C_WHITE)
+	COMIC.rrect_outline(self, bar, 16.0, C_BOSS_RED if boss else C_INK, 4.5)
 	# 左側：關卡
-	COMIC.text(self, font, Vector2(46, 44), "關卡", 12, C_SLATE, 0.0)
-	COMIC.text(self, font, Vector2(46, 74), str(level), 26, C_BOSS_RED if boss else C_INK, 0.0)
+	COMIC.text(self, font, Vector2(40, 21), "關卡", 10, C_SLATE, 0.0)
+	COMIC.text(self, font, Vector2(40, 44), str(level), 21, C_BOSS_RED if boss else C_INK, 0.0)
 	# 累計進度
 	var frac := clampf(level_score / maxf(1.0, target), 0.0, 1.0)
-	COMIC.text(self, font, Vector2(120, 44), "本關分數", 11, C_SLATE, 0.0)
-	# 標籤右側：還差幾分／已達標（v4.40）
+	COMIC.text(self, font, Vector2(106, 21), "本關分數", 10, C_SLATE, 0.0)
+	# 標籤右側：還差幾分／已達標
 	var need := ceili(target - level_score)
 	var need_s := "已突破" if need <= 0 else "離突破線 %d" % need
-	var nw := font.get_string_size(need_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	COMIC.text(self, font, Vector2(292 - nw, 44), need_s, 11, COMIC.RED if need <= 0 else C_INK, 0.0)
-	var track := Rect2(120, 54, 176, 10)
-	COMIC.rrect(self, track, 5.0, Color("#dcd8ea"))
-	COMIC.rrect(self, Rect2(track.position, Vector2(maxf(6.0, track.size.x * frac), track.size.y)), 5.0, COMIC.RED)
+	var nw := font.get_string_size(need_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	COMIC.text(self, font, Vector2(272 - nw, 21), need_s, 10, COMIC.RED if need <= 0 else C_INK, 0.0)
+	var track := Rect2(106, 26, 166, 8)
+	COMIC.rrect(self, track, 4.0, Color("#dcd8ea"))
+	COMIC.rrect(self, Rect2(track.position, Vector2(maxf(5.0, track.size.x * frac), track.size.y)), 4.0, COMIC.RED)
 	# 分數：大字在右、目標小字在上
 	var s := "%d" % int(level_score)
 	# 位數很多時縮字，不壓到左邊的進度條
-	var sfs := 30
-	while sfs > 14 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x > 100.0:
+	var sfs := 25
+	while sfs > 13 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x > 96.0:
 		sfs -= 1
 	var sw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
-	COMIC.text(self, font, Vector2(404 - sw, 72), s, sfs, C_INK, 0.0)
-	var tw := font.get_string_size("/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	COMIC.text(self, font, Vector2(404 - tw, 42), "/ %d" % int(target), 12, C_BOSS_RED if boss else C_SLATE, 0.0)
+	COMIC.text(self, font, Vector2(404 - sw, 44), s, sfs, C_INK, 0.0)
+	var tw := font.get_string_size("/ %d" % int(target), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	COMIC.text(self, font, Vector2(404 - tw, 21), "/ %d" % int(target), 11, C_BOSS_RED if boss else C_SLATE, 0.0)
 	# 得分稅提示（魔王關）
 	if score_tax < 0.999:
-		COMIC.text(self, font, Vector2(120, 84), "管理費・分數 ×%.2f" % score_tax, 12, COMIC.RED, 0.0)
-	# 彈珠進度文字（球種圖示改畫在發射處左側，見 _draw_ball_row）
-	# v4.73：右上留給球飛，小豬進度改看下方待命托盤的圓點
-	# 金幣存量：HUD 下方的小金幣膠囊
-	COMIC.rrect(self, HUD_COIN, 15.0, Color("#ffe066"))
-	COMIC.rrect_outline(self, HUD_COIN, 15.0, C_INK, 3.0)
-	COMIC.disc(self, HUD_COIN.position + Vector2(18, 15), 8.5, COMIC.YEL, 2.0)
-	COMIC.text(self, font, HUD_COIN.position + Vector2(32, 21), "代幣 %d" % coin_total, 13, C_INK, 0.0)
-	if test_mode and relics.is_empty():   # 有道具時這一列是道具架
-		COMIC.text(self, font, Vector2(246, 118), "★隱藏測試關（F2 關閉）・發射 ∞・派遣點 ∞", 12, COMIC.RED, 0.0)
+		COMIC.text(self, font, Vector2(106, 45), "管理費 ×%.2f" % score_tax, 10, COMIC.RED, 0.0)
+	# 金幣存量：資訊列下方的小金幣膠囊（左側，圓弧還沒掃到這裡）
+	COMIC.rrect(self, HUD_COIN, 14.0, Color("#ffe066"))
+	COMIC.rrect_outline(self, HUD_COIN, 14.0, C_INK, 3.0)
+	COMIC.disc(self, HUD_COIN.position + Vector2(16, 14), 7.5, COMIC.YEL, 2.0)
+	COMIC.text(self, font, HUD_COIN.position + Vector2(30, 19), "代幣 %d" % coin_total, 12, C_INK, 0.0)
+	if test_mode and relics.is_empty():   # 有道具時左側那一排是道具架
+		COMIC.text(self, font, Vector2(150, 74), "★隱藏測試關（F2 關閉）・發射 ∞・派遣點 ∞", 11, COMIC.RED, 0.0)
 	if hover_ball >= 0:
 		_draw_ball_tip(font)
 
@@ -7039,7 +7038,7 @@ func _draw_message(ci: CanvasItem, font: Font) -> void:
 # 訊息膠囊（沒縮放鏡頭時）：在代幣列／魔王橫幅下面，原則上置中，太長就往左讓開發射軌道
 func _message_rect(font: Font, s: String, fs: int) -> Rect2:
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 32.0
-	var x := maxf(HUD_LEFT, minf(G.VIEW_W * 0.5 - w * 0.5, HUD_RIGHT - w))
+	var x := maxf(HUD_MSG_LEFT, minf(G.VIEW_W * 0.5 - w * 0.5, HUD_RIGHT - w))
 	return Rect2(x, 218.0 if boss else 160.0, w, 28.0)
 
 
@@ -7358,7 +7357,8 @@ func _loot_rect(i: int) -> Rect2:
 # HUD 道具架第 i 件的徽章方框（螢幕座標，沒縮放鏡頭時）：繪圖、hover／點擊、說明視窗都用這一份。
 # 一般關、魔王關同一個位置（魔王橫幅讓到下一列，道具架不再搬到手牌那邊）
 func _hud_relic_rect(i: int) -> Rect2:
-	return Rect2(HUD_RELIC_AT + Vector2(float(i) * _relic_step(HUD_RELIC_STEP, HUD_RIGHT - HUD_RELIC_AT.x - HUD_RELIC_SZ), 0), Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ))
+	var st := _relic_step(HUD_RELIC_STEP, 332.0 - HUD_RELIC_AT.y - HUD_RELIC_SZ)
+	return Rect2(HUD_RELIC_AT + Vector2(0, float(i) * st), Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ))
 
 
 # 道具很多時（只有測試工具做得到）縮小間距，整排不超過 room
