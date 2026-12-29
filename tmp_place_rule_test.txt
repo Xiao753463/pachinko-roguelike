@@ -1,0 +1,124 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+CHECK box_sparrow OK out=0.00px gap=0.04格
+CHECK box_parrot OK out=0.30px gap=0.00格
+CHECK box_woodpecker OK out=0.00px gap=0.04格
+CHECK box_hummingbird OK out=0.00px gap=0.73格
+CHECK box_peacock OK out=0.30px gap=0.00格
+CHECK box_bat OK out=0.00px gap=0.67格
+CHECK box_hedgehog OK out=0.00px gap=0.04格
+CHECK box_armadillo OK out=0.00px gap=0.80格
+CHECK box_turtle OK out=-0.00px gap=0.35格
+CHECK box_rhino OK out=0.00px gap=0.41格
+CHECK box_snake OK out=-0.00px gap=0.66格
+CHECK box_kangaroo OK out=0.33px gap=0.40格
+CHECK box_monkey OK out=0.00px gap=0.19格
+CHECK box_hamster OK out=0.00px gap=0.49格
+CHECK box_lion OK out=0.00px gap=0.09格
+CHECK box_elephant OK out=0.29px gap=0.84格
+CHECK box_giraffe OK out=0.90px gap=0.40格
+CHECK box_rabbit OK out=0.30px gap=0.00格
+CHECK box_mole OK out=0.00px gap=0.19格
+CHECK box_urchin OK out=0.00px gap=0.04格
+CHECK box_crab OK out=-0.00px gap=0.34格
+CHECK box_dolphin OK out=0.00px gap=0.29格
+CHECK box_hippo OK out=0.66px gap=0.92格
+CHECK box_croc OK out=-0.00px gap=0.29格
+CHECK box_frog OK out=0.00px gap=0.29格
+CHECK box_hermit OK out=0.00px gap=0.29格
+CHECK box_kingfisher OK out=0.00px gap=0.39格
+CHECK box_otter OK out=0.33px gap=0.40格
+CHECK box_duck OK out=0.00px gap=0.29格
+CHECK box_stone OK out=0.00px gap=0.04格
+CHECK box_fence OK out=0.89px gap=0.50格
+CHECK box_pad OK out=-0.00px gap=0.45格
+CHECK box_camera OK out=0.00px gap=0.24格
+CHECK rhino_foot OK (6, 3)
+CHECK rhino_edge_ok OK 
+CHECK rhino_over OK { "ok": false, "reason": "region", "idx": -1, "blockers": [], "cells": [(9, 13), (10, 13), (11, 13), (12, 13), (13, 13), (14, 13)] }
+CHECK rhino_drag OK (9, 14)
+CHECK rhino_place OK 
+CHECK spin_rhino OK rot=0 far=0.00格 end=0.00
+CHECK spin_bat OK rot=0 far=0.00格 end=0.00
+CHECK spin_snake OK rot=0 far=0.00格 end=0.00
+CHECK spin_turtle OK rot=0 far=0.50格 end=0.00
+CHECK spin_giraffe OK rot=0 far=0.00格 end=0.00
+CHECK spin_elephant OK rot=0 far=0.00格 end=0.00
+CHECK spin_hippo OK rot=0 far=0.00格 end=0.00
+CHECK spin_hamster OK rot=0 far=0.00格 end=0.00
+CHECK spin_crab OK rot=0 far=0.00格 end=0.00
+CHECK spin_armadillo OK rot=0 far=0.00格 end=0.00
+CHECK solid OK allowed=100174 worst=1.0px snake135+elephant150
+CHECK armadillo_foot OK 
+CHECK armadillo_occ OK 
+CHECK armadillo_radius OK r=23.85
+CHECK armadillo_pair OK 碰撞縫=31.7px 畫面圓縫=25.4px
+CHECK armadillo_region OK 
+CHECK armadillo_move OK 
+CHECK round_same OK 
+CHECK l5_fence OK 
+CHECK l5_armadillo_5_17 OK 
+CHECK l5_fence OK 
+CHECK l5_armadillo_8_22 OK 
+CHECK l5_armadillo_0_20_blocked OK { "ok": false, "reason": "hazard", "idx": 5, "blockers": [5], "cells": [(3, 23)] }
+CHECK l5_hedgehog_0_17 OK 
+CHECK l5_hedgehog_0_18 OK 
+CHECK l5_blocked_near OK 最遠的擋下位置碰撞縫=22.2px
+CHECK adjacent_stone OK bad=0/1174
+CHECK adjacent_fence OK bad=0/1138
+CHECK adjacent_pad OK bad=0/1138
+CHECK adjacent_owl_boost OK lit=0
+CHECK overlap_fence OK 32/32
+CHECK overlap_stone OK 
+CHECK overlap_stone_top_layer_ok OK 
+CHECK reason_hazard OK { "ok": false, "reason": "hazard", "idx": 0, "blockers": [0], "cells": [(8, 21), (9, 21), (8, 22), (9, 22)] }
+CHECK reason_peg OK { "ok": false, "reason": "peg", "idx": 1, "blockers": [1], "cells": [(16, 20)] }
+CHECK reason_animal OK { "ok": false, "reason": "animal", "idx": 2, "blockers": [2], "cells": [(23, 23)] }
+CHECK reason_region OK { "ok": false, "reason": "region", "idx": -1, "blockers": [], "cells": [(4, 13), (5, 13)] }
+CHECK reason_bounds OK { "ok": false, "reason": "bounds", "idx": -1, "blockers": [], "cells": [(-1, 20), (-1, 21)] }
+CHECK reason_ban OK { "ok": false, "reason": "ban", "idx": -1, "blockers": [], "cells": [(4, 27)] }
+CHECK reason_ok OK { "ok": true, "reason": "", "idx": -1, "blockers": [], "cells": [] }
+CHECK reason_multi OK { "ok": false, "reason": "animal", "idx": 1, "blockers": [1, 0], "cells": [(11, 20), (11, 21), (10, 20), (10, 21)] }
+CHECK agree OK bad=0/46200
+CHECK pierce_turtle OK allowed=2996 worst_area=0.2 px2
+CHECK pierce_kangaroo OK allowed=2348 worst_area=2.6 px2
+CHECK pierce_giraffe OK allowed=3266 worst_area=5.7 px2
+CHECK pierce_crab OK allowed=2418 worst_area=24.2 px2
+CHECK pierce_croc OK allowed=2842 worst_area=0.9 px2
+CHECK pierce_otter OK allowed=2348 worst_area=2.6 px2
+CHECK pierce_fence OK allowed=2228 worst_area=5.9 px2
+CHECK pierce_pad OK allowed=2356 worst_area=0.0 px2
+CHECK occ_turtle OK 
+CHECK occ_kangaroo OK 
+CHECK occ_giraffe OK 
+CHECK occ_crab OK 
+CHECK occ_croc OK 
+CHECK occ_otter OK 
+CHECK occ_return_to_hand OK 
+CHECK pick_exact OK wrong=0
+CHECK ban_cells OK bad=0 corner_ok=9 blocked=375
+CHECK ban_tap_free OK 
+CHECK ban_tap OK rot=0 at=(10,24) msg=這裡轉不過去：封鎖線內禁放夥伴
+CHECK ban_drop_back OK rot=0 at=(10,24)
+CHECK pocket_hand_clam OK parts=0 left=5
+CHECK pocket_place_clam_1066 OK 
+CHECK pocket_place_clam_1120 OK 
+CHECK pocket_refund_clam OK 
+CHECK pocket_old_clam OK cx=4
+CHECK pocket_hand_starfish OK parts=0 left=5
+CHECK pocket_place_starfish_1066 OK 
+CHECK pocket_place_starfish_1120 OK 
+CHECK pocket_refund_starfish OK 
+CHECK pocket_old_starfish OK cx=4
+CHECK pocket_hand_eel OK parts=0 left=5
+CHECK pocket_place_eel_1066 OK 
+CHECK pocket_place_eel_1120 OK 
+CHECK pocket_refund_eel OK 
+CHECK pocket_old_eel OK cx=4
+CHECK pocket_hand_whale OK parts=0 left=5
+CHECK pocket_place_whale_1066 OK 
+CHECK pocket_place_whale_1120 OK 
+CHECK pocket_refund_whale OK 
+CHECK pocket_old_whale OK cx=4
+RESULT OK (120/120)

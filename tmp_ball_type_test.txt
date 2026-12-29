@@ -1,0 +1,82 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+CHECK physics_uniform OK 
+CHECK physics_ignore_data OK m=0.70
+CHECK blade_peg OK hp=2
+CHECK basic_peg OK hp=1
+CHECK beat_combo OK combo=2
+CHECK beat_no_push OK (0.0, 0.0)
+CHECK basic_combo OK combo=1
+CHECK basic_no_push OK (0.0, 0.0)
+CHECK mult_gain OK raw=7.00 want=7.00
+CHECK mult_step OK mult=1.0600
+CHECK mult_cap OK mult=2.2790
+CHECK lucky_pts_value OK 
+CHECK lucky_mult_value OK 
+CHECK lucky_rate OK rate=0.093 pts=77 combo=60 mult=49
+CHECK lucky_split OK 
+CHECK hive_child_type OK 
+CHECK hive_child_type OK 
+CHECK hive_rate OK rate=0.487
+CHECK hive_depth_cap OK deep=0
+CHECK confetti_drop OK n=1
+CHECK confetti_gap OK n=1
+CHECK confetti_immune OK 
+CHECK confetti_used OK 
+CHECK confetti_pts OK raw=30.00
+CHECK confetti_combo OK combo=0
+CHECK confetti_speed OK (100.0, 0.0)
+CHECK confetti_once OK 
+CHECK ember_drop OK n=1
+CHECK ember_gap OK n=1
+CHECK ember_immune OK 
+CHECK ember_used OK 
+CHECK ember_pts OK raw=0.00
+CHECK ember_combo OK combo=2
+CHECK ember_speed OK (100.0, 0.0)
+CHECK ember_once OK 
+CHECK fuse_wait OK (50.0, 50.0)
+CHECK fuse_burst OK (-268.1744, -1152.339)
+CHECK fuse_once OK (10.0, 10.0)
+CHECK spider_pull OK (0.0, -1189.0)
+CHECK spider_once OK 
+CHECK spider_basic_no OK 
+CHECK coin_pickup_x2 OK got=6
+CHECK basic_pickup_x1 OK got=3
+CHECK coin_settle_x2 OK total=140.000
+CHECK split1_settle OK total=85.950
+CHECK split2_settle OK total=14.175
+CHECK slot_mul_x5 OK total=350.000
+CHECK miss_zero_出界 OK total=0.000
+CHECK miss_zero_停止 OK total=0.000
+CHECK live_preview OK live=468.000
+CHECK live_eq_settle OK settle=468.000
+CHECK live_eq_settle_coin OK live=119.340 settle=119.340
+CHECK live_eq_settle_hive OK live=59.670 settle=59.670
+CHECK bag_hole OK total=510.000
+CHECK bag_gold OK total=2550.000
+CHECK bag_no_pocket OK total=70.000
+CHECK unknown_id_basic OK 
+CHECK param_default OK 
+CHECK param_value OK 
+CHECK custom_beat_combo OK combo=4
+CHECK unknown_eff_inert OK (0.0, 0.0)
+CHECK custom_chip_peg_default OK hp=3
+CHECK copy_pocket_spawn OK 
+CHECK copy_pocket_type OK btype=coin splits=1
+CHECK relay_floor OK relay=1
+CHECK relay_mid OK relay=7
+CHECK relay_nocap_32 OK relay=32
+CHECK relay_nocap_41 OK relay=41
+CHECK relay_nocap_90 OK relay=90
+CHECK relay_nocap_250 OK relay=250
+CHECK hud_nocap OK { "combo": 250, "relay": 250, "banked": 0.0, "hype": 0.0, "total": 0.0 }
+CHECK hit_no_relay OK [10.0, 10.0]
+CHECK hud_live OK { "combo": 2, "relay": 2, "banked": 0.0, "hype": 716.5, "total": 1433.0 }
+CHECK hud_partial OK { "combo": 10, "relay": 10, "banked": 70.0, "hype": 146.5, "total": 1465.0 }
+CHECK pool_shared OK pool=146.50
+CHECK hud_eq_final_1.00 OK fly=3738.0 landed=3738.0 got=3738.0
+CHECK hud_eq_final_0.85 OK fly=3177.0 landed=3177.0 got=3177.0
+CHECK eel_self OK combo=10 pool=315.0
+RESULT OK (0 fail)

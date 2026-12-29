@@ -224,7 +224,9 @@ func _shelf_drag_quiet() -> bool:
 # 某個方框離軌道（v6.2 橢圓拱門＋發射道帶狀外殼＋沿軌道跑的小豬）最近多遠；< 0 就是重疊
 func _rail_gap(r: Rect2) -> float:
 	var nr = preload("res://scripts/v4/launch_rail.gd").new()
-	var pts: Array = nr.arc_points(50)
+	var pts: Array = []
+	for i in 51:
+		pts.append(nr.pos_at(-PI * float(i) / 50.0))
 	pts.append(Vector2(G.RAIL_CH_X, G.RAIL_BOT))
 	pts.append(Vector2(G.RAIL_CH_X, G.LAUNCH_Y))
 	var gap := INF

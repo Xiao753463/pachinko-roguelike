@@ -1,0 +1,32 @@
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _real_pts (res://tests/ui_ux_test.gd:937)
+       [3] _summary_checks (res://tests/ui_ux_test.gd:890)
+       [4] _ready (res://tests/ui_ux_test.gd:66)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _real_pts (res://tests/ui_ux_test.gd:937)
+       [3] _summary_checks (res://tests/ui_ux_test.gd:890)
+       [4] _ready (res://tests/ui_ux_test.gd:66)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _real_pts (res://tests/ui_ux_test.gd:937)
+       [3] _summary_checks (res://tests/ui_ux_test.gd:890)
+       [4] _ready (res://tests/ui_ux_test.gd:66)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _real_pts (res://tests/ui_ux_test.gd:937)
+       [3] _summary_checks (res://tests/ui_ux_test.gd:890)
+       [4] _ready (res://tests/ui_ux_test.gd:66)

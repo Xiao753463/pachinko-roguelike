@@ -1,0 +1,840 @@
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] place (res://scripts/v4/board.gd:325)
+       [2] _move_case (res://tests/move_test.gd:145)
+       [3] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)
+WARNING: Concave polygon is assigned to ConvexPolygonShape2D.
+   at: _update_shape (scene/resources/2d/convex_polygon_shape_2d.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_body (res://scripts/v4/board.gd:627)
+       [1] move_to (res://scripts/v4/board.gd:439)
+       [2] _on_release (res://scripts/v4/game.gd:4196)
+       [3] _move_case (res://tests/move_test.gd:157)
+       [4] _ready (res://tests/move_test.gd:47)

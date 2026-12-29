@@ -15,8 +15,8 @@ func _ready() -> void:
 	await get_tree().process_frame
 	game.start_run("nail")
 	await get_tree().process_frame
-	# v6.2：出口＝拱門左端（球在這裡垂直落下），不再是弧線 105° 那一點
-	var ex := G.ARC_CX - G.RAIL_A
+	# v6.3：出口＝屋頂圓弧左端（theta=-π，球在這裡沿外牆垂直落下）
+	var ex := G.ARC_CX - G.RAIL_R_PATH
 	var ey := G.ARC_CY
 	print("EXIT_POINT x=%.1f y=%.1f col=%.1f row=%.1f (COLS=%d ROWS=%d)" % [
 		ex, ey, (ex - G.FX0) / G.CELL, (ey - G.FY0) / G.CELL, G.COLS, G.ROWS])

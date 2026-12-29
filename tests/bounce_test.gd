@@ -94,10 +94,10 @@ func _ready() -> void:
 		_check("wall_%s" % ("left" if sx < 0.0 else "right"), w.linear_velocity.x * sx < 0.0 and absf(keep - 0.70) <= 0.02, "keep=%.3f" % keep)
 		game.balls.balls.erase(w)
 		w.free()
-	# 空盤真發射：每種力道都要進得了盤面；路線不該隨 BALL_SPEED 改變，時間才會
+	# 空盤真發射：v6.3 力道 0.4 以上才爬得過屋頂／掉進盤面；路線不該隨 BALL_SPEED 改變，時間才會
 	game.balls.set_physics_process(true)
 	var land_x: Array = []
-	for pw in [0.1, 0.3, 0.5, 0.7, 0.85, 1.0, 1.0]:
+	for pw in [0.4, 0.5, 0.7, 0.85, 1.0, 1.0]:
 		game.board.reset()
 		await get_tree().physics_frame
 		game._launch(pw)
@@ -124,8 +124,26 @@ func _ready() -> void:
 		game.balls.clear_all()
 		await get_tree().process_frame
 	# 同一個力道連發兩次，路線要一模一樣（首球決定性）
-	var same: bool = land_x.size() == 7 and (land_x[5] as Vector2).distance_to(land_x[6]) < 0.01
-	_check("launch_repeat", same, str(land_x.slice(5)))
+	var same: bool = land_x.size() == 6 and (land_x[4] as Vector2).distance_to(land_x[5]) < 0.01
+	_check("launch_repeat", same, str(land_x.slice(4)))
+	# v6.3 低力道：爬不到屋頂就滑回拉把（免費重拉、不消耗一顆球）
+	game.board.reset()
+	await get_tree().physics_frame
+	game._launch(0.1)
+	var lb: RigidBody2D = game.balls.balls[-1]
+	var returned := false
+	var entered := false
+	for f in 360:
+		await get_tree().physics_frame
+		if not is_instance_valid(lb):
+			returned = true
+			break
+		if not lb.has_meta("lrail") and lb.position.y > G.FY0 + 300.0:
+			entered = true
+			break
+	_check("low_power_back_to_plunger", returned and not entered, "entered=%s" % str(entered))
+	game.balls.clear_all()
+	await get_tree().process_frame
 	# 高速不能穿過薄的碰撞體：以實際量到的最高球速再快三成，正面撞最細的動物、側牆
 	game.balls.set_physics_process(false)
 	for id in ["otter", "hedgehog", "stone", "wall"]:

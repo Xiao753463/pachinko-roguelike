@@ -1,20 +1,21 @@
 extends Node2D
 
-# v6.1 發射軌跡驗收：連續截圖，確認球是「往左上先升後降」
-#   godot --path . res://tests/launch_shot.tscn   → shots/launch_seq/*.png
+# v6.3 驗收截圖：① 待發射畫面（含 100% / 58% 兩條預測虛線）
+#   ② 力道 100% 貼軌全程  ③ 力道 58% 中段脫軌
+#   跑法：godot --path . res://tests/launch_shot.tscn
 
-const OUT := "res://shots/launch_seq/"
 const SHOT_W := 720
-const SHOT_H := 1430         # 整張 720x1430，事後再裁上方軌跡區
+const SHOT_H := 1430
 
 var vp: SubViewport
 var game: Node2D
 
 
 func _ready() -> void:
-	DirAccess.make_dir_recursive_absolute(OUT)
-	for f in DirAccess.get_files_at(OUT):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(OUT + f))
+	for d in ["res://shots/v63_seq_a/", "res://shots/v63_seq_b/"]:
+		DirAccess.make_dir_recursive_absolute(d)
+		for f in DirAccess.get_files_at(d):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(d + f))
 	vp = SubViewport.new()
 	vp.size = Vector2i(SHOT_W, SHOT_H)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -28,19 +29,28 @@ func _ready() -> void:
 	game.coins.clear()
 	if "intro_t" in game:
 		game.intro_t = 0.0
-	game.state = "build"
-	game.score.begin_shot()
-	# 讓鏡頭往下移到軌道頭部
 	if game.cam:
 		game.cam.position = Vector2(360, 715)
-	game._launch(1.0)
-	var n := 0
-	for i in 240:
-		await get_tree().physics_frame
-		if i % 2 == 0 and n < 120:
-			await RenderingServer.frame_post_draw
-			var img := vp.get_texture().get_image()
-			img.save_png(OUT + "f%03d.png" % n)
-			n += 1
-	print("SHOT DONE n=", n)
+	# ① 待發射：預測虛線
+	game.state = "aim"
+	game.pull = 1.0
+	for i in 3:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	vp.get_texture().get_image().save_png("res://shots/v63_preview.png")
+	# ② / ③ 兩段飛行
+	for cfg in [[1.0, "res://shots/v63_seq_a/", "a"], [0.58, "res://shots/v63_seq_b/", "b"]]:
+		game.balls.clear_all()
+		game.state = "build"
+		game.score.begin_shot()
+		game._launch(float(cfg[0]))
+		var n := 0
+		for i in 240:
+			await get_tree().physics_frame
+			if i % 2 == 0 and n < 90:
+				await RenderingServer.frame_post_draw
+				vp.get_texture().get_image().save_png("%sf%03d.png" % [cfg[1], n])
+				n += 1
+		print("%s 段完成 %d 張" % [cfg[2], n])
+	print("SHOT DONE")
 	get_tree().quit()

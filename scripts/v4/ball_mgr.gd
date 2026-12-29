@@ -223,40 +223,62 @@ func rail_path():
 func _advance_lrail(b, delta: float) -> void:
 	var nr = rail_path()
 	var st: Dictionary = b.get_meta("lrail")
-	var s := float(st["s"])
 	var v := float(st["v"])
 	var gpx := float(nr.grav)
-	var f: Dictionary = nr.frame_at(s)
-	var tan: Vector2 = f["tan"]
-	# 只有切線上的重力分量（tan.y 為負＝往上爬，會減速）；沒有摩擦、沒有反彈
-	v += gpx * tan.y * delta
-	var rho := float(f["rho"])
-	var nh := float(f["nh"])
-	if rho > 1.0 and nh > 0.02 and v * v / rho < gpx * nh:
-		# 速度撐不住貼壁（v²/ρ < g·n̂）→ 離開軌道，切回自由落體，速度＝切線方向
-		_detach_rail(b, tan * v)
+	if String(st["st"]) == "lane":
+		# 狀態 A：純垂直上升，只受重力減速
+		v -= gpx * delta
+		var s := float(st["s"]) + v * delta
+		if s >= nr.lane_len:
+			st["st"] = "arc"
+			st["th"] = 0.0
+			st["v"] = v
+			st["s"] = nr.lane_len
+			b.set_meta("lrail", st)
+			b.position = Vector2(G.RAIL_CH_X, G.ARC_CY)
+			return
+		if s <= 0.0:
+			# 爬不到圓弧就滑回拉把 → 單隻免費重拉
+			b.remove_meta("lrail")
+			b.freeze = false
+			b.linear_velocity = Vector2.ZERO
+			_return_to_plunger(b)
+			return
+		st["s"] = s
+		st["v"] = v
+		b.set_meta("lrail", st)
+		b.position = Vector2(G.RAIL_CH_X, G.LAUNCH_Y - s)
 		return
-	var s2 := s + v * delta
-	if s2 >= nr.total:
-		# 走到左端出口（切線垂直向下），直接掉進天空區最左側
-		var fe: Dictionary = nr.frame_at(nr.total)
-		_detach_rail(b, (fe["tan"] as Vector2) * v)
+	# 狀態 B：貼合屋頂圓弧（極座標 theta，往左遞減）
+	var th := float(st["th"])
+	v += -gpx * cos(th) * delta
+	th -= (v / nr.r) * delta
+	if v * v / nr.r < -gpx * sin(th):
+		if th > -0.35:
+			# 幾乎還卡在屋頂入口就撐不住 → 這顆滑回拉把，免費重拉（不算一顆球）
+			b.remove_meta("lrail")
+			b.freeze = false
+			b.linear_velocity = Vector2.ZERO
+			_return_to_plunger(b)
+			return
+		# 重力朝圓心的分量已經大於離心力 → 脫軌，切線速度交給自由落體
+		_detach_rail(b, Vector2(v * sin(th), -v * cos(th)))
 		return
-	if s2 <= 0.0:
-		# 力道不足，滑回拉把 → 單隻免費重拉
-		b.remove_meta("lrail")
-		b.freeze = false
-		b.linear_velocity = Vector2.ZERO
-		_return_to_plunger(b)
+	if th <= -PI:
+		# 一路滑到左側出口：沿外牆垂直往下加速掉進遊戲區
+		# 先往內縮 8px 再放手，否則球一出軌就貼死左牆、甚至被穿牆推到機台外
+		b.position = Vector2(G.ARC_CX - G.RAIL_R_PATH + 8.0, G.ARC_CY)
+		_detach_rail(b, Vector2(0.0, v))
 		return
-	st["s"] = s2
+	st["th"] = th
 	st["v"] = v
 	b.set_meta("lrail", st)
-	b.position = nr.pos_at(s2)
+	b.position = nr.pos_at(th)
 
 
 func _detach_rail(b, vel: Vector2) -> void:
 	b.remove_meta("lrail")
+	b.set_meta("lrail_done", true)   # 單向擋片：出過軌的球不許再掉回發射道
 	b.freeze = false
 	var out := vel
 	if out.length() < 8.0:
@@ -264,6 +286,27 @@ func _detach_rail(b, vel: Vector2) -> void:
 	b.linear_velocity = out
 	if host.has_method("on_rail_detach"):
 		host.on_rail_detach(b, out)
+
+
+# 單向擋片（邏輯鎖）：球已經離開軌道、又跑到發射道正上方往下掉時，把它推回遊戲區
+func _rail_gate(b: RigidBody2D) -> bool:
+	if not b.has_meta("lrail_done"):
+		return false
+	# v6.3：左側是機台外牆。球從屋頂左端高速垂直落下時若被穿透，夾回牆內（免得飛出機台）
+	var lx := G.ARC_CX - G.RAIL_R_PATH
+	if b.position.x < lx and b.position.y < G.LAND_Y:
+		b.position.x = lx
+		b.linear_velocity.x = maxf(absf(b.linear_velocity.x), 80.0)
+		return true
+	if b.linear_velocity.y <= 0.0:
+		return false
+	if absf(b.position.x - G.RAIL_CH_X) >= G.RAIL_W:
+		return false
+	if b.position.y >= G.LAUNCH_Y:
+		return false
+	b.position.x = G.RAIL_CH_X - G.RAIL_W - 3.0
+	b.linear_velocity = Vector2(-maxf(absf(b.linear_velocity.x), 150.0), -absf(b.linear_velocity.y) * 0.45)
+	return true
 
 
 # 軌道導引：球沿著預先算好的折線以固定速度前進，走完才解除凍結交給物理
@@ -332,6 +375,7 @@ func _physics_process(delta: float) -> void:
 			_advance_guide(b, delta)
 			queue_redraw()
 			continue
+		_rail_gate(b)
 		_apply_fields(b, fields)
 		_apply_auras(b)
 		if b.get_contact_count() > 0:

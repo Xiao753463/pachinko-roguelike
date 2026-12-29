@@ -8,6 +8,7 @@ extends Node2D
 const DB = preload("res://scripts/v4/part_db.gd")
 const G = preload("res://scripts/v4/geom.gd")
 const PG = preload("res://scripts/v4/part_geom.gd")
+const LR = preload("res://scripts/v4/launch_rail.gd")   # v6.3 屋頂圓弧貼軌
 const BoardScript = preload("res://scripts/v4/board.gd")
 const BallScript = preload("res://scripts/v4/ball_mgr.gd")
 const ScoreScript = preload("res://scripts/v4/score_mgr.gd")
@@ -435,6 +436,7 @@ var pend_move_pos := Vector2.ZERO
 
 var aim_t := 0.0
 var pull := 0.0          # 拉把拉伸量 0..1（力道）
+var _rail_cache = null   # v6.3 貼軌幾何快取（畫外框／預測軌跡共用）
 var pull_auto := true    # true = 程式自動拉到底（鍵盤／按鈕／測試）
 var pull_drag := false   # true = 玩家正在拖曳拉把
 var hover_idx := -1
@@ -1368,7 +1370,7 @@ func _launch(power: float) -> void:
 		# 力道不足（連 1 格都不到）：只給 1 成的力，球爬不到拱門就滑回拉把（不算一顆球）
 		spd = 700.0
 		ball.set_meta("gret", true)
-	ball.set_meta("lrail", {"s": 0.0, "v": spd})
+	ball.set_meta("lrail", {"st": "lane", "s": 0.0, "v": spd})
 
 
 # 魔王關的管理費：整投分數最後才打折
@@ -4508,6 +4510,8 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, G.VIEW_W, G.VIEW_H), C_BG, true)
 	_draw_cabinet(font)
 	_draw_field()
+	if state != "select" and deck != null:
+		_draw_rail_band()      # v6.3：屋頂圓弧外框是機台本體，畫在零件下面
 	if state != "select":
 		_draw_ban_zones(font)
 	_draw_prev_paths(font)
@@ -5601,38 +5605,102 @@ func _band_poly(pts: Array, w: float) -> PackedVector2Array:
 	return out
 
 
-func _draw_rail(font: Font) -> void:
-	# v6.2 夜市彈珠台拱門：右側發射道往上接一個 180° 橢圓拱門，左端直接落進天空區最左側
-	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
-	var A := G.RAIL_A
-	var B := G.RAIL_B
-	var w := G.RAIL_W
-	var seg := 64                      # 180° 用 64 段（每 90° 32 段），完全看不出折角
-	# 球心線：拉把 → 發射道（直）→ 拱門右端 → 拱頂 → 拱門左端（出口）
-	var line_pts: Array = [Vector2(G.RAIL_CH_X, G.LAUNCH_Y)]
+# v6.3：屋頂圓弧外框＝機台的外框本體（不是一條懸空的軌道）
+# 外框中心線半徑 = 球心半徑 + 球半徑 + 半個框厚 → 球剛好貼著框的內緣跑
+func _rail_frame_r() -> float:
+	return G.RAIL_R_PATH + G.BALL_R + 7.0
+
+
+func _rail_frame_pts(seg := 64) -> Array:
+	var rf := _rail_frame_r()
+	var c := Vector2(G.ARC_CX, G.ARC_CY)
+	var pts: Array = [Vector2(c.x + rf, G.RAIL_BOT)]
 	for i in seg + 1:
-		var t := PI * float(i) / float(seg)
-		line_pts.append(ctr + Vector2(A * cos(t), -B * sin(t)))
-	var shell := _band_poly(line_pts, w)
-	var groove := _band_poly(line_pts, w * 0.58)
+		var th := -PI * float(i) / float(seg)
+		pts.append(c + Vector2(cos(th), sin(th)) * rf)
+	pts.append(Vector2(c.x - rf, G.FIELD_BOTTOM))
+	return pts
+
+
+func _rail():
+	if _rail_cache == null:
+		_rail_cache = LR.new()
+	return _rail_cache
+
+
+func _draw_rail_band() -> void:
+	var fw := 15.0
+	var pts := _rail_frame_pts(72)
+	var shell := _band_poly(pts, fw)
+	var inner := _band_poly(pts, fw - 6.0)
 	# 落影
-	draw_set_transform(Vector2(7, 7))
-	draw_colored_polygon(shell, Color(0.03, 0.02, 0.05, 0.55))
+	draw_set_transform(Vector2(6, 7))
+	draw_colored_polygon(shell, Color(0.02, 0.02, 0.04, 0.5))
 	draw_set_transform(Vector2.ZERO)
-	# 金屬外殼
-	draw_colored_polygon(shell, Color("#463b73"))
-	# 內槽：球實際貼著跑的溝
-	draw_colored_polygon(groove, C_CAB_IN)
-	# 墨紫黑粗邊（外緣／內緣）
-	var sd := _band_sides(line_pts, w - 2.0)
-	draw_polyline(sd[0] as PackedVector2Array, C_INK, 5.0, true)
-	draw_polyline(sd[1] as PackedVector2Array, C_INK, 5.0, true)
-	# 白色球心線：整條軌道的「軌」
-	draw_polyline(PackedVector2Array(line_pts), Color(1, 1, 1, 0.92), 4.0, true)
-	# 出口嘴：左端垂直向下的冷光青弧（球從這裡脫軌掉進天空區）
-	var le := Vector2(G.ARC_CX - A, G.ARC_CY)
-	draw_arc(le, w + 3.0, deg_to_rad(96.0), deg_to_rad(150.0), 14, COMIC.SKY, 5.0)
-	draw_arc(le, w + 3.0, deg_to_rad(30.0), deg_to_rad(84.0), 14, COMIC.SKY, 5.0)
+	# 金屬框：外殼 → 內凹亮面（雙線金屬感）
+	draw_colored_polygon(shell, Color("#3b2f66"))
+	draw_colored_polygon(inner, Color("#4a3d7c"))
+	var sd := _band_sides(pts, fw - 1.0)
+	draw_polyline(sd[0] as PackedVector2Array, C_INK, 4.5, true)
+	draw_polyline(sd[1] as PackedVector2Array, C_INK, 4.5, true)
+	var sd2 := _band_sides(pts, fw - 7.0)
+	draw_polyline(sd2[0] as PackedVector2Array, Color(0.78, 0.8, 1.0, 0.35), 2.0, true)
+	draw_polyline(sd2[1] as PackedVector2Array, Color(0.78, 0.8, 1.0, 0.35), 2.0, true)
+	# 發射道內牆（球沿它爬上去，到屋頂入口就結束）
+	var iw: Array = [Vector2(G.RAIL_CH_X - G.RAIL_W, G.RAIL_BOT), Vector2(G.RAIL_CH_X - G.RAIL_W, G.ARC_CY + 26.0)]
+	var iw_poly := _band_poly(iw, 13.0)
+	draw_colored_polygon(iw_poly, Color("#3b2f66"))
+	var iws := _band_sides(iw, 12.0)
+	draw_polyline(iws[0] as PackedVector2Array, C_INK, 4.0, true)
+	draw_polyline(iws[1] as PackedVector2Array, C_INK, 4.0, true)
+	# 屋頂入口的冷光青箭頭：提示球是從這裡被甩上去的
+	draw_arc(Vector2(G.RAIL_CH_X, G.ARC_CY), G.RAIL_W + 3.0, deg_to_rad(200.0), deg_to_rad(255.0), 12, COMIC.SKY, 4.5)
+
+
+# 虛線折線（驗收用：100% 與 58% 的預測軌跡）
+func _dash_path(pts: PackedVector2Array, col: Color, width: float, dash := 10.0, gap := 8.0) -> void:
+	var acc := 0.0
+	var on := true
+	for i in range(1, pts.size()):
+		var a := pts[i - 1]
+		var b := pts[i]
+		var seg_len := a.distance_to(b)
+		var t := 0.0
+		while t < seg_len:
+			var step := minf((dash if on else gap) - acc, seg_len - t)
+			var a2 := a.lerp(b, (t + step) / seg_len)
+			var b2 := a.lerp(b, t / seg_len)
+			if on:
+				draw_line(b2, a2, col, width)
+			t += step
+			acc += step
+			if acc >= (dash if on else gap) - 0.001:
+				acc = 0.0
+				on = not on
+
+
+# 畫面預測軌跡（力道 100% / 58%）：只在拉把待命與測試關畫，免得擋住盤面
+func _draw_rail_preview(font: Font) -> void:
+	if not (state == "aim" or test_mode):
+		return
+	var nr = _rail()
+	for q in [[1.0, COMIC.YEL, "滿力：貼過頭頂，左側落下"], [0.58, COMIC.SKY, "58%：頭頂前中段脫軌"]]:
+		var v0 := lerpf(G.LAUNCH_V_MIN, G.LAUNCH_V_MAX, float(q[0]))
+		var sim = nr.simulate(v0)
+		var rail_pts: PackedVector2Array = sim["pts"]
+		var fl: PackedVector2Array = sim["flight"]
+		_dash_path(rail_pts, (q[1] as Color).lerp(Color(1, 1, 1, 1), 0.25), 3.0, 12.0, 9.0)
+		_dash_path(fl, (q[1] as Color), 2.5, 7.0, 8.0)
+		# 脫軌點打一個小圈，旁邊寫 theta
+		if rail_pts.size() > 0 and fl.size() > 0:
+			var o: Vector2 = fl[0]
+			draw_circle(o, 7.0, Color(1, 1, 1, 0.9))
+			draw_circle(o, 4.0, q[1])
+			COMIC.ctext(self, font, o.x + 44.0, o.y - 4.0, "θ=%d°" % int(rad_to_deg(float(sim["th"]))), 11, q[1], 2.4)
+
+
+func _draw_rail(font: Font) -> void:
+	_draw_rail_preview(font)
 	# 彈簧：白色折角（跟著拉把壓縮）
 	var ky := G.KNOB_Y + (pull * G.PULL_MAX if state == "aim" else 0.0)
 	var y := ky + 18.0

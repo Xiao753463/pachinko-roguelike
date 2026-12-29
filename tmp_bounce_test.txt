@@ -1,0 +1,27 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[godot_ai game_helper] registered mcp capture (debugger active=false, logger=true)
+CHECK height_otter OK bounce=0.55 h=0.816 want=0.80
+CHECK height_hedgehog OK bounce=0.72 h=0.805 want=0.80
+CHECK height_armadillo OK bounce=0.80 h=0.813 want=0.80
+CHECK height_frog OK bounce=0.88 h=0.959 want=0.95
+CHECK same_for_all_balls OK 0.805..0.805
+CHECK tip_armadillo OK 派遣 2 點・+14 聲勢・接力 +1・陸地夥伴滿 4 隻：接力 +2・彈回 80%
+CHECK tip_stone OK +12 聲勢・接力 +1・彈回 80%
+CHECK tip_snake OK 派遣 2 點・+19 聲勢・接力 +2・彈回 95%
+CHECK tip_pad OK 撞到：速度 ×0.45・幾乎不彈・耐久 4・拆掉 +30 聲勢 +6 代幣・每隻小豬一次
+CHECK wall_left OK keep=0.700
+CHECK wall_right OK keep=0.700
+CHECK launch_0.10 FAIL 沒進盤面
+CHECK launch_0.30 FAIL 沒進盤面
+CHECK launch_0.50 OK x=360 apex=171 t=0.86s v=1484
+CHECK launch_0.70 OK x=84 apex=122 t=0.87s v=1617
+CHECK launch_0.85 OK x=305 apex=99 t=0.78s v=1737
+CHECK launch_1.00 OK x=90 apex=405 t=0.14s v=1868
+CHECK launch_1.00 OK x=90 apex=405 t=0.14s v=1868
+CHECK launch_repeat FAIL []
+CHECK no_tunnel_otter OK through=0/8
+CHECK no_tunnel_hedgehog OK through=0/8
+CHECK no_tunnel_stone OK through=0/8
+CHECK no_tunnel_wall OK through=0/8
+RESULT FAIL (3 fail)
