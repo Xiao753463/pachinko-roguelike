@@ -113,6 +113,12 @@ func place_check(id: String, cx: int, cy: int, w: int, h: int, ignore: int = -1,
 		res["reason"] = "bounds"
 		res["cells"] = cells_at(cx, cy, w, h).filter(func(c): return blocked_cell(c.x, c.y))
 		return res
+	# v6.4：屋頂弧線吃掉的角落格子（弧內壁以外）不能擺——球被弧擋住，根本碰不到
+	var roofed := cells.filter(func(c): return blocked_cell(c.x, c.y))
+	if not roofed.is_empty():
+		res["reason"] = "roof"
+		res["cells"] = roofed
+		return res
 	if not in_region:
 		res["reason"] = "region"
 		res["cells"] = _out_of_region(id, cells_at(cx, cy, w, h))

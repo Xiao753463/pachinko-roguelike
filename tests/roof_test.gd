@@ -111,5 +111,18 @@ func _ready() -> void:
 	if is_instance_valid(sp):
 		sp.free()
 
+	# ⑦ 格子貼合：弧內壁以外的角落算「盤面外」，弧裡面照常放
+	var bad: Array = []
+	for cx in G.COLS:
+		for cy in 12:
+			if game.board.blocked_cell(cx, cy):
+				bad.append(Vector2i(cx, cy))
+	print("ROOF blocked_cells=%d %s" % [bad.size(), str(bad)])
+	_check("roof_cell_count", bad.size() >= 4 and bad.size() <= 10, "n=%d" % bad.size())
+	var chk_bad: Dictionary = game.board.place_check("sparrow", 0, 0, 1, 1, -1, 0, [], true)
+	_check("roof_reject", String(chk_bad.get("reason", "")) == "roof", str(chk_bad.get("reason")))
+	var chk_ok: Dictionary = game.board.place_check("sparrow", 4, 0, 1, 1, -1, 0, [], true)
+	_check("roof_allow_inside", bool(chk_ok.get("ok", false)), str(chk_ok.get("reason")))
+
 	print("ROOF RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])
 	get_tree().quit()

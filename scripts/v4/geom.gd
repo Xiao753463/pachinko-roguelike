@@ -75,12 +75,32 @@ static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:
 		float(w) * CELL, float(h) * CELL)
 
 
+# v6.4：屋頂是圓弧也是會撞的牆，所以「盤面」只到弧的內壁為止 —— 最上面幾列的左右角落會被弧吃掉
+const ROOF_WALL_R := RAIL_R_PATH + BALL_R   # 321.5：外框內壁半徑（球心 296.5 ＋ 球半徑 25）
+
+# 這個 x 上「盤面天花板」的高度（屋頂內壁）；x 不在弧的範圍內就回一個很負的值（＝不影響）
+# r 可以傳比內壁更小的半徑，畫虛線框時往盤面內縮幾 px 才不會被外框蓋住
+static func roof_y_at(x: float, r := ROOF_WALL_R) -> float:
+	var dx := absf(x - ARC_CX)
+	if dx > r:
+		return -1.0e9
+	return ARC_CY - sqrt(maxf(0.0, r * r - dx * dx))
+
+
+# 這一點在不在屋頂弧的內側空間（＝球跑得到、零件擺得下的地方）
+static func in_roof_room(p: Vector2) -> bool:
+	if p.y >= ARC_CY:
+		return true
+	return p.distance_to(Vector2(ARC_CX, ARC_CY)) <= ROOF_WALL_R - 1.0
+
+
 static func cell_center(cx: float, cy: float, w: float, h: float) -> Vector2:
 	return Vector2(FX0 + (cx + w * 0.5) * CELL, FY0 + (cy + h * 0.5) * CELL)
 
 
 # v4.72：整個盤面都能擺（保留函式，週邊程式與畫圖共用同一個判斷）
+# v6.4：屋頂弧線吃掉的角落格子算「盤面外」——擺了球也碰不到
 static func blocked_cell(cx: int, cy: int) -> bool:
 	if cx < 0 or cy < 0 or cx >= COLS or cy >= ROWS:
 		return true
-	return false
+	return not in_roof_room(cell_center(cx, cy, 1, 1))

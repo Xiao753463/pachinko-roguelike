@@ -4314,6 +4314,8 @@ func _block_text(id: String, chk: Dictionary) -> String:
 	match String(chk.get("reason", "")):
 		"bounds":
 			return "超出盤面"
+		"roof":
+			return "屋頂弧線外，球碰不到"
 		"region":
 			return "%s只能放在%s區" % [String(DB.def(id)["name"]), DB.region_label(id)]
 		"ban":
@@ -4709,14 +4711,23 @@ func _draw_field() -> void:
 	if bz:
 		COMIC.ctext(self, _get_ui_font(), fr.get_center().x, fr.get_center().y + 30.0,
 			"園方反撲", 84, Color(1.0, 0.24, 0.30, 0.11 + 0.03 * pulse), 0.0)
-	# 細格線（很淡，只當對位用）
+	# 細格線（很淡，只當對位用）。v6.4：貼著屋頂弧裁剪，弧外的角不畫線
 	var gc := C_BOSS_GRID if bz else C_GRID
 	for cx in range(G.COLS + 1):
 		var x := G.FX0 + float(cx) * G.CELL
-		draw_line(Vector2(x, G.FY0), Vector2(x, G.FIELD_BOTTOM), gc, 1.0)
+		var y0 := maxf(G.FY0, G.roof_y_at(x) + 1.0)
+		if y0 < G.FIELD_BOTTOM:
+			draw_line(Vector2(x, y0), Vector2(x, G.FIELD_BOTTOM), gc, 1.0)
 	for cy in range(G.ROWS + 1):
 		var y := G.FY0 + float(cy) * G.CELL
-		draw_line(Vector2(G.FX0, y), Vector2(G.FX1, y), gc, 1.0)
+		var xa := G.FX0
+		var xb := G.FX1
+		if y < G.ARC_CY:
+			var hw := sqrt(maxf(0.0, G.ROOF_WALL_R * G.ROOF_WALL_R - (G.ARC_CY - y) * (G.ARC_CY - y)))
+			xa = maxf(G.FX0, G.ARC_CX - hw)
+			xb = minf(G.FX1, G.ARC_CX + hw)
+		if xb - xa > 1.0:
+			draw_line(Vector2(xa, y), Vector2(xb, y), gc, 1.0)
 	# 空／陸／海三區：區域色的淡平塗（不做漸層），魔王關壓得更淡
 	for rg in DB.REGION_ORDER:
 		var rr: Vector2i = DB.region_rows_of(String(rg))
@@ -4740,26 +4751,29 @@ func _draw_field() -> void:
 		while x2 < G.FX1 - 6.0:
 			draw_line(Vector2(x2, yy), Vector2(minf(x2 + 9.0, G.FX1 - 6.0), yy), sep_col, 2.0)
 			x2 += 19.0
-	# 佈署區虛線框（提案裡的綠色虛線改成冷光青）
-	var zone := Rect2(G.FX0 + 12.0, G.FY0 + 10.0, (G.FX1 - G.FX0) - 24.0, (G.FIELD_BOTTOM - G.FY0) - 56.0)
-	var zx := zone.position.x
-	while zx < zone.end.x:
-		draw_line(Vector2(zx, zone.position.y), Vector2(minf(zx + 10.0, zone.end.x), zone.position.y),
-			Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55), 2.0)
-		draw_line(Vector2(zx, zone.end.y), Vector2(minf(zx + 10.0, zone.end.x), zone.end.y),
-			Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55), 2.0)
-		zx += 20.0
-	var zy := zone.position.y
-	while zy < zone.end.y:
-		draw_line(Vector2(zone.position.x, zy), Vector2(zone.position.x, minf(zy + 10.0, zone.end.y)),
-			Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55), 2.0)
-		draw_line(Vector2(zone.end.x, zy), Vector2(zone.end.x, minf(zy + 10.0, zone.end.y)),
-			Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55), 2.0)
-		zy += 20.0
+	# 佈署區虛線框（提案裡的綠色虛線改成冷光青）。v6.4：上緣貼著屋頂弧走，弧外的角不收進框內
+	var zr := G.ROOF_WALL_R - 14.0
+	var zl := maxf(G.FX0 + 12.0, G.ARC_CX - zr)
+	var zrt := minf(G.FX1 - 12.0, G.ARC_CX + zr)
+	var zone := Rect2(zl, G.FY0 + 10.0, zrt - zl, (G.FIELD_BOTTOM - G.FY0) - 56.0)
+	var zcol := Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55)
+	var top_pts := PackedVector2Array()
+	var zx2 := zone.position.x
+	while zx2 < zone.end.x:
+		top_pts.append(Vector2(zx2, maxf(zone.position.y, G.roof_y_at(zx2, zr) + 1.0)))
+		zx2 += 6.0
+	top_pts.append(Vector2(zone.end.x, maxf(zone.position.y, G.roof_y_at(zone.end.x, zr) + 1.0)))
+	_dash_path(top_pts, zcol, 2.0, 10.0, 10.0)
+	_dash_path(PackedVector2Array([Vector2(zone.position.x, top_pts[0].y), Vector2(zone.position.x, zone.end.y)]),
+		zcol, 2.0, 10.0, 10.0)
+	_dash_path(PackedVector2Array([Vector2(zone.end.x, top_pts[top_pts.size() - 1].y), Vector2(zone.end.x, zone.end.y)]),
+		zcol, 2.0, 10.0, 10.0)
+	_dash_path(PackedVector2Array([Vector2(zone.position.x, zone.end.y), Vector2(zone.end.x, zone.end.y)]),
+		zcol, 2.0, 10.0, 10.0)
 	# v4.72：整個盤面（28×38）都能擺零件，不再有禁放網底
 	# 軌道頭部的小提示：球是從上方軌道掉進鳥園的
 	var mf := _get_ui_font()
-	draw_string(mf, Vector2(G.FX0 + 14.0, G.FY0 - 12.0), "發射軌道在上方・小豬從鳥園上空落下",
+	draw_string(mf, Vector2(_roof_left_x(G.FY0 - 12.0) + 20.0, G.FY0 - 12.0), "發射軌道在上方・小豬從鳥園上空落下",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.42))
 	# 盤面外框
 	COMIC.rrect_outline(self, fr, 20.0, C_INK, 5.0)
@@ -4767,27 +4781,39 @@ func _draw_field() -> void:
 	if bz:
 		COMIC.rrect_outline(self, fr.grow(-6.0), 16.0, Color(0.95, 0.16, 0.22, 0.35 + 0.35 * pulse), 3.0)
 		_hazard_corners(fr, pulse)
-	# 左側白色導軌（提案機台左邊那條細白線）
-	draw_line(Vector2(G.FX0 + 7.0, G.FY0 + 14.0), Vector2(G.FX0 + 7.0, G.FIELD_BOTTOM - 12.0),
-		Color(1, 1, 1, 0.85), 3.0)
+	# 左側白色導軌（提案機台左邊那條細白線）。v6.4：上半段被屋頂弧擋住，從圓心高度往下畫
+	draw_line(Vector2(G.FX0 + 7.0, maxf(G.FY0 + 14.0, G.ARC_CY)),
+		Vector2(G.FX0 + 7.0, G.FIELD_BOTTOM - 12.0), Color(1, 1, 1, 0.85), 3.0)
 	# 落點分隔線（白色短豎線）
 	var li := 0
 	while li <= G.LAND_CELLS:
 		var lx := G.FX0 + float(li) * (G.FX1 - G.FX0) / float(G.LAND_CELLS)
 		draw_line(Vector2(lx, G.LAND_Y - 26.0), Vector2(lx, G.LAND_Y + 2.0), Color(1, 1, 1, 0.55), 2.0)
 		li += 1
-	# 層標籤：淡白小字，不搶畫面
+	# 層標籤：淡白小字，不搶畫面。鳥園那排要讓開屋頂弧（弧外的角不放字）
 	var font := _get_ui_font()
 	if not bz:
-		_layer_tag(font, G.FY0 + 12.0, "空・鳥園", DB.REGIONS["sky"]["color"])
+		_layer_tag(font, G.FY0 + 12.0, "空・鳥園", DB.REGIONS["sky"]["color"],
+			_roof_left_x(G.FY0 + 12.0) + 4.0)
 	_layer_tag(font, y_top + 10.0, "陸・草原區", DB.REGIONS["land"]["color"])
 	_layer_tag(font, y_mid + 10.0, "海・水族館", DB.REGIONS["sea"]["color"])
 
 
-func _layer_tag(font: Font, y: float, s: String, accent: Color) -> void:
-	draw_circle(Vector2(G.FX0 + 11.0, y), 3.0, accent)
-	COMIC.text(self, font, Vector2(G.FX0 + 18.0, y + 4.0), s, 9, C_INK, 1.4)
-	draw_string(font, Vector2(G.FX0 + 18.0, y + 4.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9,
+# 屋頂弧在這個高度上，盤面可用空間的左界（弧外的角落不算；inset 往盤面內縮）
+func _roof_left_x(y: float, inset := 8.0) -> float:
+	if y >= G.ARC_CY:
+		return G.FX0
+	var rr := G.ROOF_WALL_R - inset
+	var dy := G.ARC_CY - y
+	if dy >= rr:
+		return G.ARC_CX
+	return maxf(G.FX0, G.ARC_CX - sqrt(rr * rr - dy * dy))
+
+
+func _layer_tag(font: Font, y: float, s: String, accent: Color, x0 := G.FX0 + 11.0) -> void:
+	draw_circle(Vector2(x0, y), 3.0, accent)
+	COMIC.text(self, font, Vector2(x0 + 7.0, y + 4.0), s, 9, C_INK, 1.4)
+	draw_string(font, Vector2(x0 + 7.0, y + 4.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9,
 		Color(1, 1, 1, 0.72))
 
 
