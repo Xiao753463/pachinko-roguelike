@@ -1346,8 +1346,9 @@ func _spawn_shot(pos: Vector2, vel: Vector2, power := 1.0) -> RigidBody2D:
 
 
 # 依拉把力道發射：power 0（最輕）～1（拉到底）
-# 球在軌道上是被「導引」著跑的（不靠通道裡的物理碰撞），到弧線出口才交給物理，
-# 這樣力道只影響進場速度，不會出現球在通道裡亂彈卡住。
+# v6.2 貼軌物理：球從拉把出發時是「純垂直向上」（vx=0、vy<0），一路被約束在軌道球心線上，
+# 重力只透過切線分量減速；撐不住拱門內壁（v²/ρ < g·n̂）就脫軌變自由落體。
+# 力道只決定初速 → 力道小在拱頂前就掉下來、力道大繞過左肩掉進最左側。
 func _launch(power: float) -> void:
 	power = clampf(power, 0.0, 1.0)
 	var btype := cur_ball_type()
@@ -1360,31 +1361,14 @@ func _launch(power: float) -> void:
 		message = "%s：飛行中點一下盤面，甩繩拉一次" % _ball_name(btype)
 		message_t = 2.6
 	ball.freeze = true
-	var pth: Array = [Vector2(G.RAIL_CH_X, G.LAUNCH_Y)]
+	ball.set_meta("gpath", [])
+	ball.set_meta("gret", false)
+	var spd: float = lerpf(G.LAUNCH_V_MIN, G.LAUNCH_V_MAX, power)
 	if power < 0.06:
-		# 力道不足（連 1 格都不到）：推到一半就滑回來，球滾回拉把重拉（不算一顆球）
-		pth.append(Vector2(G.RAIL_CH_X, G.LAUNCH_Y - 470.0 * (power / 0.06)))
+		# 力道不足（連 1 格都不到）：只給 1 成的力，球爬不到拱門就滑回拉把（不算一顆球）
+		spd = 700.0
 		ball.set_meta("gret", true)
-		ball.set_meta("gvel", Vector2(0, 160))
-	else:
-		pth.append(Vector2(G.RAIL_CH_X, G.ARC_CY + 6.0))
-		var rr := G.RAIL_CH_X - G.ARC_CX
-		var steps := 16
-		for i in range(1, steps + 1):
-			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
-			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
-		ball.set_meta("gret", false)
-		# v6.1：離軌一定要「往左上拋」——vx、vy 都取負值（不可整組乘 -1、也不可直接用 sin(135°)），
-		# 重力是 Godot 預設正值往下，所以球會先升到最高點再掉進天空區。
-		var ang := deg_to_rad(G.LAUNCH_DEG)
-		var spd := lerpf(G.LAUNCH_SPD_MIN, G.LAUNCH_SPD_MAX, power) * G.BALL_SPEED
-		var vx: float = -absf(spd * cos(ang))
-		var vy: float = -absf(spd * sin(ang))
-		ball.set_meta("gvel", Vector2(vx, vy))
-	ball.set_meta("gpath", pth)
-	ball.set_meta("gi", 0)
-	# 軌道滑行不乘 BALL_SPEED：每格位移再大，出口交給物理時會卡到軌道內壁彈回來
-	ball.set_meta("gspeed", 3200.0)
+	ball.set_meta("lrail", {"s": 0.0, "v": spd})
 
 
 # 魔王關的管理費：整投分數最後才打折
@@ -5585,43 +5569,70 @@ func _arc_band(ctr: Vector2, r0: float, r1: float, a0: float, seg: int) -> Packe
 	return pts
 
 
+# v6.2：把一條「球心線」加粗成帶狀（左右各偏 w），發射道與拱門接縫才不會裂開
+func _band_sides(pts: Array, w: float) -> Array:
+	var a := PackedVector2Array()
+	var b := PackedVector2Array()
+	var n := pts.size()
+	for i in n:
+		var p: Vector2 = pts[i]
+		var d: Vector2
+		if i == 0:
+			d = (pts[1] as Vector2) - p
+		elif i == n - 1:
+			d = p - (pts[n - 2] as Vector2)
+		else:
+			d = (pts[i + 1] as Vector2) - (pts[i - 1] as Vector2)
+		d = d.normalized()
+		var nn := Vector2(-d.y, d.x)
+		a.append(p + nn * w)
+		b.append(p - nn * w)
+	return [a, b]
+
+
+func _band_poly(pts: Array, w: float) -> PackedVector2Array:
+	var sd := _band_sides(pts, w)
+	var out := PackedVector2Array()
+	for q in (sd[0] as PackedVector2Array):
+		out.append(q)
+	var back: PackedVector2Array = sd[1]
+	for i in range(back.size() - 1, -1, -1):
+		out.append(back[i])
+	return out
+
+
 func _draw_rail(font: Font) -> void:
-	# 側邊發射通道：墨紫黑深槽＋細白導軌（提案機台右側那條）
-	var mid := (G.RAIL_R_IN + G.RAIL_R_OUT) * 0.5
-	var band := G.RAIL_R_OUT - G.RAIL_R_IN
+	# v6.2 夜市彈珠台拱門：右側發射道往上接一個 180° 橢圓拱門，左端直接落進天空區最左側
 	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
-	# v4.72：整條圓弧搬到盤面上方（球不再佔盤面格子），
-	# 外殼用比深槽亮的金屬色，深槽只留球實際滾的溝，才不會和盤面糊成一片
-	var a0 := -deg_to_rad(G.ARC_DEG)
-	var seg := 26
-	var shell := _arc_band(ctr, G.RAIL_R_IN + 2.0, G.RAIL_R_OUT - 2.0, a0, seg)
-	var groove := _arc_band(ctr, 22.0, 68.0, a0, seg)
+	var A := G.RAIL_A
+	var B := G.RAIL_B
+	var w := G.RAIL_W
+	var seg := 64                      # 180° 用 64 段（每 90° 32 段），完全看不出折角
+	# 球心線：拉把 → 發射道（直）→ 拱門右端 → 拱頂 → 拱門左端（出口）
+	var line_pts: Array = [Vector2(G.RAIL_CH_X, G.LAUNCH_Y)]
+	for i in seg + 1:
+		var t := PI * float(i) / float(seg)
+		line_pts.append(ctr + Vector2(A * cos(t), -B * sin(t)))
+	var shell := _band_poly(line_pts, w)
+	var groove := _band_poly(line_pts, w * 0.58)
+	# 落影
 	draw_set_transform(Vector2(7, 7))
 	draw_colored_polygon(shell, Color(0.03, 0.02, 0.05, 0.55))
-	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, G.RAIL_BOT - G.ARC_CY),
-		Color(0.03, 0.02, 0.05, 0.55), true)
 	draw_set_transform(Vector2.ZERO)
 	# 金屬外殼
 	draw_colored_polygon(shell, Color("#463b73"))
-	draw_rect(Rect2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY - 2.0, band - 4.0, G.RAIL_BOT - G.ARC_CY),
-		Color("#463b73"), true)
-	# 內槽：球實際滾的溝
+	# 內槽：球實際貼著跑的溝
 	draw_colored_polygon(groove, C_CAB_IN)
-	draw_rect(Rect2(ctr.x + 22.0, G.ARC_CY - 2.0, 46.0, G.RAIL_BOT - G.ARC_CY), C_CAB_IN, true)
-	# 白色導軌線：沿著弧線轉下來
-	var lane := PackedVector2Array()
-	for i in seg + 1:
-		var a3 := a0 + (0.0 - a0) * float(i) / float(seg)
-		lane.append(ctr + Vector2(cos(a3), sin(a3)) * mid)
-	lane.append(Vector2(ctr.x + mid, G.RAIL_BOT - 6.0))
-	draw_polyline(lane, Color(1, 1, 1, 0.92), 4.0, true)
-	# 槽緣：墨紫黑粗線
-	draw_arc(ctr, G.RAIL_R_IN + 2.0, a0, 0.0, 32, C_INK, 5.0)
-	draw_line(Vector2(ctr.x + G.RAIL_R_IN + 2.0, G.RAIL_BOT), Vector2(ctr.x + G.RAIL_R_IN + 2.0, G.ARC_CY), C_INK, 5.0)
-	draw_line(Vector2(ctr.x + G.RAIL_R_OUT - 2.0, G.RAIL_BOT), Vector2(ctr.x + G.RAIL_R_OUT - 2.0, G.ARC_CY), C_INK, 5.0)
-	# 出口的冷光青警示嘴
-	var ang := -deg_to_rad(G.ARC_DEG)
-	draw_arc(Vector2(G.ARC_CX, G.ARC_CY), G.RAIL_R_OUT - 3.0, ang - 0.18, ang + 0.05, 10, COMIC.SKY, 5.0)
+	# 墨紫黑粗邊（外緣／內緣）
+	var sd := _band_sides(line_pts, w - 2.0)
+	draw_polyline(sd[0] as PackedVector2Array, C_INK, 5.0, true)
+	draw_polyline(sd[1] as PackedVector2Array, C_INK, 5.0, true)
+	# 白色球心線：整條軌道的「軌」
+	draw_polyline(PackedVector2Array(line_pts), Color(1, 1, 1, 0.92), 4.0, true)
+	# 出口嘴：左端垂直向下的冷光青弧（球從這裡脫軌掉進天空區）
+	var le := Vector2(G.ARC_CX - A, G.ARC_CY)
+	draw_arc(le, w + 3.0, deg_to_rad(96.0), deg_to_rad(150.0), 14, COMIC.SKY, 5.0)
+	draw_arc(le, w + 3.0, deg_to_rad(30.0), deg_to_rad(84.0), 14, COMIC.SKY, 5.0)
 	# 彈簧：白色折角（跟著拉把壓縮）
 	var ky := G.KNOB_Y + (pull * G.PULL_MAX if state == "aim" else 0.0)
 	var y := ky + 18.0

@@ -14,6 +14,7 @@ const SC = preload("res://scripts/v4/score_mgr.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
 const PG = preload("res://scripts/v4/part_geom.gd")
 const STATES = preload("res://scripts/v4/states.gd")   # v5.0 小豬狀態（黏液／濕透／魚腥／帶電／超重）
+const LR = preload("res://scripts/v4/launch_rail.gd")  # v6.2 貼軌發射軌道
 
 const MAX_BALLS := 6
 const MAX_R := 17.0
@@ -207,6 +208,64 @@ func alive_count() -> int:
 # =====================================================================
 # 每物理幀：磁力、場效果、卡球救援、落地判定
 # =====================================================================
+# =====================================================================
+# 貼軌發射（v6.2）：球被約束在球心線上跑，重力只作用在切線分量
+# =====================================================================
+var rail = null
+
+
+func rail_path():
+	if rail == null:
+		rail = LR.new()
+	return rail
+
+
+func _advance_lrail(b, delta: float) -> void:
+	var nr = rail_path()
+	var st: Dictionary = b.get_meta("lrail")
+	var s := float(st["s"])
+	var v := float(st["v"])
+	var gpx := float(nr.grav)
+	var f: Dictionary = nr.frame_at(s)
+	var tan: Vector2 = f["tan"]
+	# 只有切線上的重力分量（tan.y 為負＝往上爬，會減速）；沒有摩擦、沒有反彈
+	v += gpx * tan.y * delta
+	var rho := float(f["rho"])
+	var nh := float(f["nh"])
+	if rho > 1.0 and nh > 0.02 and v * v / rho < gpx * nh:
+		# 速度撐不住貼壁（v²/ρ < g·n̂）→ 離開軌道，切回自由落體，速度＝切線方向
+		_detach_rail(b, tan * v)
+		return
+	var s2 := s + v * delta
+	if s2 >= nr.total:
+		# 走到左端出口（切線垂直向下），直接掉進天空區最左側
+		var fe: Dictionary = nr.frame_at(nr.total)
+		_detach_rail(b, (fe["tan"] as Vector2) * v)
+		return
+	if s2 <= 0.0:
+		# 力道不足，滑回拉把 → 單隻免費重拉
+		b.remove_meta("lrail")
+		b.freeze = false
+		b.linear_velocity = Vector2.ZERO
+		_return_to_plunger(b)
+		return
+	st["s"] = s2
+	st["v"] = v
+	b.set_meta("lrail", st)
+	b.position = nr.pos_at(s2)
+
+
+func _detach_rail(b, vel: Vector2) -> void:
+	b.remove_meta("lrail")
+	b.freeze = false
+	var out := vel
+	if out.length() < 8.0:
+		out = Vector2(0.0, 120.0)
+	b.linear_velocity = out
+	if host.has_method("on_rail_detach"):
+		host.on_rail_detach(b, out)
+
+
 # 軌道導引：球沿著預先算好的折線以固定速度前進，走完才解除凍結交給物理
 func _advance_guide(b, delta: float) -> void:
 	var pth: Array = b.get_meta("gpath")
@@ -256,6 +315,12 @@ func _physics_process(delta: float) -> void:
 	step.reverse()
 	for b in step:
 		if not is_instance_valid(b) or bool(b.get_meta("settled")):
+			continue
+		if b.has_meta("lrail"):
+			# 貼軌發射中：位置由軌道決定，不跑磁場、卡球與落地判定
+			b.set_meta("life", float(b.get_meta("life")) + delta)
+			_advance_lrail(b, delta)
+			queue_redraw()
 			continue
 		if b.has_meta("hold"):
 			# 被動物接住：壽命暫停、不做卡球救援與落地判定，時間到再丟出去
@@ -2419,6 +2484,8 @@ func live_spider() -> RigidBody2D:
 			continue
 		# 還在軌道導引階段（球是凍住的）不算，避免白白浪費一次射絲
 		if b.has_meta("gpath") and (b.get_meta("gpath") as Array).size() > 0:
+			continue
+		if b.has_meta("lrail"):
 			continue
 		if b.has_meta("hold"):
 			continue

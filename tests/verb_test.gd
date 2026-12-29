@@ -1459,6 +1459,8 @@ func _launch_ball(clean := true) -> RigidBody2D:
 	game._launch(1.0)
 	var b: RigidBody2D = bm.balls[0]
 	b.set_meta("gpath", [])
+	if b.has_meta("lrail"):
+		b.remove_meta("lrail")   # v6.2：貼軌發射也要解除，球才會交給物理
 	b.freeze = false
 	b.position = Vector2(300, 400)
 	return b

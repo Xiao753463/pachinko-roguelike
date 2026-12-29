@@ -888,21 +888,12 @@ func _build_frame() -> void:
 	var top_r := G.FY0        # v5.4：右牆只守盤面高度；盤面上方的軌道頭部不能擋住發射口
 	_wall(Vector2(G.FX1 + 2.0, (top_r + G.LAND_Y) * 0.5),
 		Vector2(G.FX1 + 2.0, G.LAND_Y), 4.0, SIDE_WALL_BOUNCE)                      # 右牆（補到盤面頂端）
-	_wall(Vector2(G.ARC_CX + G.RAIL_R_IN, (G.ARC_CY + G.RAIL_BOT) * 0.5),
-		Vector2(G.ARC_CX + G.RAIL_R_IN, G.RAIL_BOT), 3.5, 0.28)                     # 通道內牆
-	_wall(Vector2(G.ARC_CX + G.RAIL_R_OUT, (G.ARC_CY + G.RAIL_BOT) * 0.5),
-		Vector2(G.ARC_CX + G.RAIL_R_OUT, G.RAIL_BOT), 3.5, 0.28)                    # 通道外牆
-	var steps := 24
-	for ring_r in [G.RAIL_R_IN, G.RAIL_R_OUT]:
-		# v6.1：外圈牆停在 ARC_MOUTH_DEG，讓球離軌後能往左上飛出去（不受外圈反彈）
-		var span: float = float(G.ARC_DEG if is_equal_approx(ring_r, G.RAIL_R_IN) else G.ARC_MOUTH_DEG)
-		var n := maxi(1, int(round(float(steps) * span / float(G.ARC_DEG))))
-		for i in n:
-			var a0 := deg_to_rad(span) * float(i) / float(n)
-			var a1 := deg_to_rad(span) * float(i + 1) / float(n)
-			var p0 := Vector2(G.ARC_CX + ring_r * cos(a0), G.ARC_CY - ring_r * sin(a0))
-			var p1 := Vector2(G.ARC_CX + ring_r * cos(a1), G.ARC_CY - ring_r * sin(a1))
-			_wall((p0 + p1) * 0.5, p1, 3.5, 0.62)
+	_wall(Vector2(G.RAIL_CH_X - G.RAIL_W, (G.ARC_CY + G.RAIL_BOT) * 0.5),
+		Vector2(G.RAIL_CH_X - G.RAIL_W, G.RAIL_BOT), 3.5, 0.0)                     # 通道內牆（v6.2：反彈 0）
+	_wall(Vector2(G.RAIL_CH_X + G.RAIL_W, (G.ARC_CY + G.RAIL_BOT) * 0.5),
+		Vector2(G.RAIL_CH_X + G.RAIL_W, G.RAIL_BOT), 3.5, 0.0)                     # 通道外牆（v6.2：反彈 0）
+	# v6.2：拱門不再用「兩圈圓弧牆」拼（那正是球一離軌就被彈飛的原因）。
+	# 球在拱門上是被貼軌狀態機約束在球心線（ball_mgr._advance_lrail），上方只需要一道保險天花板。
 	_wall(Vector2((G.FX0 + G.RAIL_CH_X + 24.0) * 0.5, G.LAND_Y + G.LAND_H + 6.0),
 		Vector2(G.RAIL_CH_X + 24.0, G.LAND_Y + G.LAND_H + 6.0), 4.0, 0.30)          # 底盤
 

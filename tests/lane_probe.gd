@@ -15,10 +15,9 @@ func _ready() -> void:
 	await get_tree().process_frame
 	game.start_run("nail")
 	await get_tree().process_frame
-	var rr := G.RAIL_CH_X - G.ARC_CX
-	var a := deg_to_rad(G.ARC_DEG)
-	var ex := G.ARC_CX + rr * cos(a)
-	var ey := G.ARC_CY - rr * sin(a)
+	# v6.2：出口＝拱門左端（球在這裡垂直落下），不再是弧線 105° 那一點
+	var ex := G.ARC_CX - G.RAIL_A
+	var ey := G.ARC_CY
 	print("EXIT_POINT x=%.1f y=%.1f col=%.1f row=%.1f (COLS=%d ROWS=%d)" % [
 		ex, ey, (ex - G.FX0) / G.CELL, (ey - G.FY0) / G.CELL, G.COLS, G.ROWS])
 	# 洞口周圍 2x2 動物還能不能擺

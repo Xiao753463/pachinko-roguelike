@@ -221,20 +221,30 @@ func _shelf_drag_quiet() -> bool:
 	return ok and game.hover_relic == "hud:0"
 
 
-# 某個方框離軌道（弧形外殼＋直軌＋青色警示嘴＋沿軌道跑的小豬）最近多遠；< 0 就是重疊
+# 某個方框離軌道（v6.2 橢圓拱門＋發射道帶狀外殼＋沿軌道跑的小豬）最近多遠；< 0 就是重疊
 func _rail_gap(r: Rect2) -> float:
-	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
+	var nr = preload("res://scripts/v4/launch_rail.gd").new()
+	var pts: Array = nr.arc_points(50)
+	pts.append(Vector2(G.RAIL_CH_X, G.RAIL_BOT))
+	pts.append(Vector2(G.RAIL_CH_X, G.LAUNCH_Y))
 	var gap := INF
-	var rr := G.RAIL_CH_X - G.ARC_CX
-	for i in 61:
-		var a := deg_to_rad((G.ARC_DEG + 11.0) * float(i) / 60.0)
-		var dir := Vector2(cos(a), -sin(a))
-		# 外緣線（含描邊 2.5）；內側整段弧帶用中線±半寬涵蓋
-		for q in [[ctr + dir * (G.RAIL_R_OUT - 3.0), 2.5], [ctr + dir * rr, G.BALL_R if rad_to_deg(a) <= G.ARC_DEG else 0.0]]:
-			var p: Vector2 = q[0]
-			gap = minf(gap, p.distance_to(p.clamp(r.position, r.end)) - float(q[1]))
-	var side := Rect2(G.ARC_CX + G.RAIL_R_IN, G.ARC_CY, G.RAIL_R_OUT - G.RAIL_R_IN, G.RAIL_BOT - G.ARC_CY)
-	return -1.0 if r.intersects(side) else gap
+	for q in pts:
+		var p: Vector2 = q
+		gap = minf(gap, p.distance_to(p.clamp(r.position, r.end)) - (G.RAIL_W + 2.0))
+	return gap
+
+
+# 只量右側發射道（球貼軌上升那一段）。
+# v6.2 之後拱門橫跨整個盤面上方（寬度 425＝發射道的兩倍），HUD 一定壓在拱門上，
+# 所以這裡只保證「HUD 不蓋到發射道與拉把」——球從拉把一路爬上去的整段都看得見。
+func _lane_gap(r: Rect2) -> float:
+	var gap := INF
+	var y := G.ARC_CY
+	while y <= G.LAUNCH_Y:
+		var p := Vector2(G.RAIL_CH_X, y)
+		gap = minf(gap, p.distance_to(p.clamp(r.position, r.end)) - (G.RAIL_W + 2.0))
+		y += 24.0
+	return gap
 
 
 func _top_no_overlap() -> bool:
@@ -245,14 +255,15 @@ func _top_no_overlap() -> bool:
 		game.level = lv
 		game._start_level()
 		var msg: Rect2 = game._message_rect(font, game.message, 12)
-		var rects: Array = [game.HUD_BAR.grow(2.5), game.HUD_COIN.grow(1.5), msg.grow(2.0)]
+		var rects: Array = [game.HUD_BAR.grow(2.5), game.HUD_COIN.grow(1.5)]
 		for i in game.relics.size():
 			rects.append(game._hud_relic_rect(i).grow(3.0))
 		if game.boss:
 			rects.append(game.BOSS_BAR.grow(2.25))
+		rects.append(msg.grow(2.0))
 		var gap := INF
 		for i in rects.size():
-			gap = minf(gap, _rail_gap(rects[i]))
+			gap = minf(gap, _lane_gap(rects[i]))
 			for j in range(i + 1, rects.size()):
 				# 相鄰徽章的點擊範圍剛好貼齊，縮一點點再比
 				if (rects[i] as Rect2).grow(-0.05).intersects((rects[j] as Rect2).grow(-0.05)):
