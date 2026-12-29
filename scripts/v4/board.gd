@@ -894,9 +894,12 @@ func _build_frame() -> void:
 		Vector2(G.ARC_CX + G.RAIL_R_OUT, G.RAIL_BOT), 3.5, 0.28)                    # 通道外牆
 	var steps := 24
 	for ring_r in [G.RAIL_R_IN, G.RAIL_R_OUT]:
-		for i in steps:
-			var a0 := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
-			var a1 := deg_to_rad(G.ARC_DEG) * float(i + 1) / float(steps)
+		# v6.1：外圈牆停在 ARC_MOUTH_DEG，讓球離軌後能往左上飛出去（不受外圈反彈）
+		var span: float = float(G.ARC_DEG if is_equal_approx(ring_r, G.RAIL_R_IN) else G.ARC_MOUTH_DEG)
+		var n := maxi(1, int(round(float(steps) * span / float(G.ARC_DEG))))
+		for i in n:
+			var a0 := deg_to_rad(span) * float(i) / float(n)
+			var a1 := deg_to_rad(span) * float(i + 1) / float(n)
 			var p0 := Vector2(G.ARC_CX + ring_r * cos(a0), G.ARC_CY - ring_r * sin(a0))
 			var p1 := Vector2(G.ARC_CX + ring_r * cos(a1), G.ARC_CY - ring_r * sin(a1))
 			_wall((p0 + p1) * 0.5, p1, 3.5, 0.62)

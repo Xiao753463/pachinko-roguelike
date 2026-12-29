@@ -1374,11 +1374,13 @@ func _launch(power: float) -> void:
 			var a := deg_to_rad(G.ARC_DEG) * float(i) / float(steps)
 			pth.append(Vector2(G.ARC_CX + rr * cos(a), G.ARC_CY - rr * sin(a)))
 		ball.set_meta("gret", false)
-		# v4.73：鳥園加高 3 格後洞口上移到 y=111.5，天花板只在 37，
-		# 所以速度上限壓到 540（爬升 62px），仍維持「衝上天」的 42°。
-		var ang := deg_to_rad(42.0)
-		var spd := lerpf(350.0, 540.0, power) * G.BALL_SPEED
-		ball.set_meta("gvel", Vector2(-cos(ang), -sin(ang)) * spd)
+		# v6.1：離軌一定要「往左上拋」——vx、vy 都取負值（不可整組乘 -1、也不可直接用 sin(135°)），
+		# 重力是 Godot 預設正值往下，所以球會先升到最高點再掉進天空區。
+		var ang := deg_to_rad(G.LAUNCH_DEG)
+		var spd := lerpf(G.LAUNCH_SPD_MIN, G.LAUNCH_SPD_MAX, power) * G.BALL_SPEED
+		var vx: float = -absf(spd * cos(ang))
+		var vy: float = -absf(spd * sin(ang))
+		ball.set_meta("gvel", Vector2(vx, vy))
 	ball.set_meta("gpath", pth)
 	ball.set_meta("gi", 0)
 	# 軌道滑行不乘 BALL_SPEED：每格位移再大，出口交給物理時會卡到軌道內壁彈回來
