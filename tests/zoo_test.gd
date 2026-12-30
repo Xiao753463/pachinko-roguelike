@@ -69,6 +69,7 @@ func _ready() -> void:
 	var a = zoo.animals[0]
 	var at: Vector2 = (a as Node2D).position
 	zoo._press(at)
+	zoo._release(at)
 	_check("zoo_click_select", zoo.card_open and String(zoo.sel_id) == String(a.id), "sel=%s" % zoo.sel_id)
 	_check("zoo_selected_frozen", bool(a.frozen))
 	var dims := 0
@@ -87,6 +88,7 @@ func _ready() -> void:
 
 	# ⑤ 點空白處（下半部空白）收起卡片，全部恢復活動
 	zoo._press(Vector2(120, 760))
+	zoo._release(Vector2(120, 760))
 	_check("zoo_card_closes", not zoo.card_open and String(zoo.sel_id) == "")
 	var lit := 0
 	for b in zoo.animals:
@@ -133,7 +135,64 @@ func _ready() -> void:
 	_check("zoo_walks", moved >= int(zoo.animals.size() * 0.6), "有動=%d/%d" % [moved, zoo.animals.size()])
 	_check("zoo_stays_in_habitat", outside == 0, "越界=%d" % outside)
 
-	# ⑧ 同種 >3 隻只畫 3 隻（角標合併）
+	# ⑧ 抓起動物：跟著指標、會抖、放到別人家會慢慢跑回去
+	var land_node = null
+	for node in zoo.animals:
+		if String(DB.def(String(node.id)).get("region", "")) == "land":
+			land_node = node
+			break
+	var lp: Vector2 = (land_node as Node2D).position
+	zoo._press(lp)
+	zoo._drag_update(lp + Vector2(6, 0))
+	_check("zoo_drag_threshold", zoo.held_node == null, "位移 6px 還沒抓起來")
+	zoo._drag_update(lp + Vector2(60, -40))
+	_check("zoo_grabbed", zoo.held_node == land_node, "抓起來了")
+	_check("zoo_grab_on_top", (land_node as Node2D).get_parent() == zoo.c_drag)
+	var drag_to := lp + Vector2(120, -60)
+	zoo._drag_update(drag_to)
+	for i in 40:
+		(land_node as Node2D)._process(1.0 / 60.0)
+	var moved_to: Vector2 = (land_node as Node2D).position
+	_check("zoo_held_follows", moved_to.distance_to(drag_to) < 24.0, "離指標 %.1f px" % moved_to.distance_to(drag_to))
+	_check("zoo_held_wiggles", absf((land_node as Node2D).rotation) > 0.02,
+		"rotation=%.3f" % (land_node as Node2D).rotation)
+	# 放到水族館（別人家）→ 慢慢跑回草原
+	zoo._drag_update(Vector2(360, 1000))
+	zoo._release(Vector2(360, 1000))
+	var back_home := bool(land_node.is_homing())
+	_check("zoo_foreign_drop_homing", back_home, "state=%s" % land_node.state)
+	_check("zoo_foreign_drop_reparent", (land_node as Node2D).get_parent() == zoo.c_land)
+	var frames := 0
+	while bool(land_node.is_homing()) and frames < 2000:
+		(land_node as Node2D)._process(1.0 / 60.0)
+		frames += 1
+	var home_pos: Vector2 = (land_node as Node2D).position
+	_check("zoo_homing_finishes", not bool(land_node.is_homing()), "%d 幀（%.1f 秒）" % [frames, frames / 60.0])
+	_check("zoo_homing_in_habitat", zoo.LAND.grow(6.0).has_point(home_pos), str(home_pos))
+	_check("zoo_homing_near_home", home_pos.distance_to((land_node as Node2D).home) <= 6.0)
+	_check("zoo_rotation_reset", absf((land_node as Node2D).rotation) < 0.02)
+
+	# 放到自己家 → 留在原地，不跑走
+	var again: Vector2 = (land_node as Node2D).position
+	zoo._press(again)
+	zoo._drag_update(again + Vector2(40, 0))
+	var spot := Vector2(again.x + 60.0, again.y + 30.0)
+	zoo._drag_update(spot)
+	zoo._release(spot)
+	_check("zoo_local_drop_stays", not bool(land_node.is_homing()), "state=%s" % land_node.state)
+	_check("zoo_local_drop_moved", (land_node as Node2D).position.distance_to(spot) < 12.0,
+		"dist=%.1f" % (land_node as Node2D).position.distance_to(spot))
+
+	# 點一下不拖 → 只選取，不會抓起來
+	zoo.close_card()
+	var tp: Vector2 = (land_node as Node2D).position
+	zoo._press(tp)
+	zoo._drag_update(tp + Vector2(3, 2))
+	zoo._release(tp + Vector2(3, 2))
+	_check("zoo_tap_selects", zoo.card_open and zoo.held_node == null and String(zoo.sel_id) == String(land_node.id))
+	zoo.close_card()
+
+	# ⑨ 同種 >3 隻只畫 3 隻（角標合併）
 	game.deck.discard_pile.clear()
 	game.hand.clear()
 	game.deck.draw_pile = ["armadillo", "armadillo", "armadillo", "armadillo", "armadillo", "armadillo",

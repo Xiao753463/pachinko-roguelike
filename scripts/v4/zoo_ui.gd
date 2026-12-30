@@ -37,6 +37,7 @@ const TOG := Rect2(392, 26, 236, 46)     # 左半＝園區、右半＝清單
 const CHIP_Y := 124.0
 const LIST_TOP := 186.0
 const LIST_BOTTOM := 1300.0
+const PARK := Rect2(20, 118, 680, 1196)   # 整個園區（跑回家的路上只夾這裡）
 const CARD_W_GRID := 336.0
 const CARD_H_GRID := 124.0
 const GRID_GAP := 20.0
@@ -66,13 +67,19 @@ var card_box: Node2D = null
 var c_sky: Node2D = null
 var c_land: Node2D = null
 var c_sea: Node2D = null
+var c_drag: Node2D = null          # 抓在手上的動物：畫在所有人上面（卡片仍在它之上）
 
 var press_pos := Vector2.ZERO
+var press_node = null              # 按下的那隻（放開沒拖 = 點選）
+var held_node = null               # 正在手上的那隻
+const DRAG_THRESH := 12.0          # 超過這個距離才算「抓起來」，否則算點一下
 var drag_card := false
 var drag_list := false
 var drag_from := 0.0
 
 var rng := RandomNumberGenerator.new()
+var sky_bands: Array = []     # 棲架：排場時算好就固定，動畫不會把木頭抖來抖去
+var sea_bands: Array = []     # 冰塊浮台：同上
 
 
 func _ready() -> void:
@@ -88,6 +95,8 @@ func _build_nodes() -> void:
 	c_sky = _mk_sort()
 	c_land = _mk_sort()
 	c_sea = _mk_sort()
+	c_drag = Node2D.new()
+	add_child(c_drag)
 	list_box = _mk_box("list")
 	card_box = _mk_box("card")
 
@@ -140,6 +149,15 @@ func open_zoo() -> void:
 
 
 func close() -> void:
+	# 手上還抓著東西就順手放回牠自己的棲地，不要留一隻懸在半空
+	if held_node != null and is_instance_valid(held_node):
+		var n = held_node
+		held_node = null
+		var rg := String(DB.def(String(n.id)).get("region", ""))
+		(n as Node2D).drop((n as Node2D).home, true)
+		(n as Node2D).get_parent().remove_child(n)
+		_habitat_node(rg).add_child(n)
+	press_node = null
 	open = false
 	visible = false
 	card_open = false
@@ -162,11 +180,15 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- 持有清單
 func rebuild() -> void:
 	counts = _owned_counts()
-	for c in [c_sky, c_land, c_sea]:
+	for c in [c_sky, c_land, c_sea, c_drag]:
 		for ch in (c as Node2D).get_children():
 			ch.queue_free()
 	animals.clear()
 	sel_node = null
+	press_node = null
+	held_node = null
+	sky_bands.clear()
+	sea_bands.clear()
 	var idx := 0
 	# 先算每一區要幾隻，才知道怎麼排
 	for rg in ["sky", "land", "sea"]:
@@ -193,17 +215,34 @@ func rebuild() -> void:
 			var at: Vector2 = slots[i] + Vector2(rng.randf_range(-4.0, 4.0), rng.randf_range(-3.0, 3.0))
 			node.setup(String(it["id"]), d2, at, _k_of(rg) * s, area.grow(-6.0),
 				_tempo_of(String(it["id"]), d2), 900 + idx * 37)
-			node.set_territory((cells[i] as Rect2).grow(8.0))
+			node.set_territory((cells[i] as Rect2).grow(2.0))
+			node.set_park(PARK)
 			(c_sky if rg == "sky" else c_land if rg == "land" else c_sea).add_child(node)
 			nodes.append(node)
 			animals.append(node)
 			idx += 1
+			if rg == "sky":
+				_merge_band(sky_bands, node.home_span(22.0), 24.0)
+			elif rg == "sea":
+				_merge_band(sea_bands, node.home_span(26.0), 20.0)
 		for node in nodes:
 			var same: Array = []
 			for other in nodes:
 				if other != node and String(other.id) == String(node.id):
 					same.append(other)
 			node.set_peers(same)
+
+
+# 排場時把「同一排」的動物合成一條棲架／冰台（span＝[x0, x1, 腳底 y]）
+func _merge_band(bands: Array, span: Array, bucket: float) -> void:
+	var key := roundf(float(span[2]) / bucket)
+	for b in bands:
+		if absf(float(b["key"]) - key) <= 1.0:
+			b["x0"] = minf(float(b["x0"]), float(span[0]))
+			b["x1"] = maxf(float(b["x1"]), float(span[1]))
+			b["y"] = lerpf(float(b["y"]), float(span[2]), 0.35)
+			return
+	bands.append({"key": key, "y": float(span[2]), "x0": float(span[0]), "x1": float(span[1])})
 
 
 # 可擺放的範圍：扣掉上緣的標籤帶、草原的籬笆、水族館的冰面與底部的草／氣泡
@@ -431,6 +470,9 @@ func input_event(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseMotion:
 		var q := _pos(ev)
+		if held_node != null or press_node != null:
+			_drag_update(q)
+			return
 		if drag_card:
 			if q.y - press_pos.y > 40.0:
 				close_card()
@@ -470,13 +512,12 @@ func _press(p: Vector2) -> void:
 			return
 		if _card_rect().has_point(p):
 			drag_card = true
-		else:
-			close_card()
-		return
+			return
+		# 點在卡片外：先收卡片，這一指照樣可以順手把動物抓起來
+		close_card()
 	if mode == "park":
-		var node = _hit_animal(p)
-		if node != null:
-			_select(node)
+		press_node = _hit_animal(p)
+		press_pos = p
 	else:
 		drag_list = true
 		drag_from = list_scroll
@@ -485,9 +526,76 @@ func _press(p: Vector2) -> void:
 			_select_by_id(id)
 
 
-func _release(_p: Vector2) -> void:
+func _release(p: Vector2) -> void:
+	if held_node != null:
+		_drop(p)
+		return
+	# 沒拖動 = 點一下 → 選取（開資訊卡）
+	if press_node != null and is_instance_valid(press_node) and mode == "park":
+		var n = press_node
+		press_node = null
+		_select(n)
+		return
+	press_node = null
 	drag_card = false
 	drag_list = false
+
+
+# ---------------------------------------------------------------- 抓起／放下
+func _grab(node, p: Vector2) -> void:
+	press_node = null
+	if card_open:
+		close_card()
+	held_node = node
+	(node as Node2D).grab(p)
+	(node as Node2D).get_parent().remove_child(node)
+	c_drag.add_child(node)
+	queue_redraw()
+
+
+func _drop(p: Vector2) -> void:
+	var node = held_node
+	held_node = null
+	press_node = null
+	if node == null or not is_instance_valid(node):
+		return
+	var rg := String(DB.def(String(node.id)).get("region", ""))
+	var inside := _habitat(rg).has_point(p)
+	(node as Node2D).drop(p, inside)
+	# 回到自己的棲地容器，跑回家時才會照 Y-Sort 跟同伴排前後
+	var dst: Node2D = _habitat_node(rg)
+	(node as Node2D).get_parent().remove_child(node)
+	dst.add_child(node)
+	queue_redraw()
+
+
+# 抓著的時候：超過門檻就真的「抓起來」，之後跟著指標走
+func _drag_update(p: Vector2) -> void:
+	if press_node != null and held_node == null:
+		if p.distance_to(press_pos) > DRAG_THRESH:
+			_grab(press_node, p)
+	if held_node != null and is_instance_valid(held_node):
+		(held_node as Node2D).drag_to(p)
+
+
+func held_habitat() -> Rect2:
+	if held_node == null or not is_instance_valid(held_node):
+		return Rect2()
+	return _habitat(String(DB.def(String(held_node.id)).get("region", "land")))
+
+
+func held_outside() -> bool:
+	if held_node == null or not is_instance_valid(held_node):
+		return false
+	return not held_habitat().has_point((held_node as Node2D).position)
+
+
+func _habitat_node(rg: String) -> Node2D:
+	if rg == "sky":
+		return c_sky
+	if rg == "sea":
+		return c_sea
+	return c_land
 
 
 func _pointer(p: Vector2) -> void:
@@ -549,7 +657,7 @@ func close_card() -> void:
 
 func _apply_visibility() -> void:
 	var park := mode == "park"
-	for c in [c_sky, c_land, c_sea]:
+	for c in [c_sky, c_land, c_sea, c_drag]:
 		(c as Node2D).visible = park
 	ring_box.visible = park
 	list_box.visible = not park
@@ -634,7 +742,7 @@ func _habitat_sky(ci: CanvasItem, r: Rect2) -> void:
 		ci.draw_circle(c + Vector2(24, 6), 17.0, Color(1, 1, 1, 0.50))
 		ci.draw_circle(c + Vector2(-24, 8), 15.0, Color(1, 1, 1, 0.50))
 	# 橫向木頭棲架：直接畫在「鳥的腳底那一排」，鳥才是站在棲架上
-	var bands := _perch_bands(c_sky, 14.0, 30.0)
+	var bands := sky_bands
 	if bands.is_empty():
 		bands.append({"y": r.position.y + 132.0, "x0": r.position.x + 60.0, "x1": r.end.x - 90.0})
 	for b in bands:
@@ -684,7 +792,7 @@ func _habitat_sea(ci: CanvasItem, r: Rect2) -> void:
 		COMIC.rrect(ci, q, 12.0, C_ICE)
 		COMIC.rrect_outline(ci, q, 12.0, C_INK, 3.0)
 	# 冰塊浮台：畫在每隻海洋動物的腳底那一帶，動物看起來是站／趴在冰上
-	for b in _perch_bands(c_sea, 20.0, 26.0):
+	for b in sea_bands:
 		var w := maxf(96.0, float(b["x1"]) - float(b["x0"]))
 		var slab := Rect2(float(b["x0"]) - 8.0, float(b["y"]) - 11.0, w, 27.0)
 		slab.position.x = clampf(slab.position.x, r.position.x + 22.0, r.end.x - 22.0 - slab.size.x)
@@ -697,31 +805,29 @@ func _habitat_sea(ci: CanvasItem, r: Rect2) -> void:
 	_tag(ci, r.position + Vector2(18, 14), "水族館", "海洋區", Color("#8fd0ff"))
 
 
-# 依「站在哪裡」畫一排地板：container 裡的動物按腳底 y 分帶，回傳每帶的 y 與左右界
-func _perch_bands(container: Node2D, bucket: float, extra: float) -> Array:
-	var out: Array = []
-	for node in animals:
-		if not is_instance_valid(node) or (node as Node2D).get_parent() != container:
-			continue
-		var fy: float = node.visual_foot()
-		var hw: float = maxf(30.0, node.visual_half_w() + extra)
-		var key := roundf(fy / bucket)
-		var slot = null
-		for b in out:
-			if absf(float(b["key"]) - key) <= 1.0:
-				slot = b
-				break
-		if slot == null:
-			out.append({"key": key, "y": fy, "x0": (node as Node2D).position.x - hw,
-				"x1": (node as Node2D).position.x + hw})
-		else:
-			slot["x0"] = minf(float(slot["x0"]), (node as Node2D).position.x - hw)
-			slot["x1"] = maxf(float(slot["x1"]), (node as Node2D).position.x + hw)
-			slot["y"] = lerpf(float(slot["y"]), fy, 0.30)
-	return out
-
-
 func _paint_ring(ci: CanvasItem) -> void:
+	# 抓著動物時：牠自己的棲地整區亮起來；放到別人家的話轉紅並提示會自己跑回去
+	if held_node != null and is_instance_valid(held_node):
+		var hb := held_habitat()
+		if hb.size.x > 0.0:
+			var outside := not hb.has_point((held_node as Node2D).position)
+			var pulse2 := 0.55 + 0.45 * sin(Time.get_ticks_msec() / 180.0)
+			var col := Color(1.0, 0.42, 0.35, 0.55 + 0.35 * pulse2) if outside \
+				else Color(0.55, 1.0, 0.62, 0.35 + 0.30 * pulse2)
+			ci.draw_rect(hb, Color(col.r, col.g, col.b, 0.10), true)
+			ci.draw_rect(hb, col, false, 4.0)
+			if outside:
+				var rg := String(DB.def(String(held_node.id)).get("region", "land"))
+				var msg := "放開會自己慢慢跑回" + String(region_label.get(rg, ""))
+				var hp: Vector2 = (held_node as Node2D).position
+				var ty := clampf(hp.y - 104.0, 150.0, 1230.0)
+				var tw := font.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+				var pill := Rect2(hp.x - tw * 0.5 - 14.0, ty - 23.0, tw + 28.0, 34.0)
+				pill.position.x = clampf(pill.position.x, 16.0, 704.0 - pill.size.x)
+				COMIC.rrect(ci, pill, 12.0, Color(0.08, 0.05, 0.14, 0.78))
+				COMIC.rrect_outline(ci, pill, 12.0, Color(1.0, 0.72, 0.45, 0.9), 2.5)
+				COMIC.ctext(ci, font, pill.get_center().x, pill.get_center().y + 6.0, msg, 17,
+					Color(1.0, 0.95, 0.82, 0.98), 0.0)
 	if sel_node == null or not is_instance_valid(sel_node):
 		return
 	var node = sel_node

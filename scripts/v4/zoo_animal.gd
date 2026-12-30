@@ -35,12 +35,18 @@ var bob := 0.0
 var breathe := 0.0
 var selected := false
 var frozen := false
+var grabbed := false              # 被抓在手上（跟著指標抖）
+var hold_target := Vector2.ZERO
+var park_bounds := Rect2()        # 整個園區：跑回家的路上只夾這裡，不夾自家棲地
+var roam_speed := 34.0            # 平常晃的速度
+var home_speed := 46.0            # 被抓到別的棲地後「慢慢跑回去」的速度
 var peers: Array = []
 var rng := RandomNumberGenerator.new()
 
 var _foot := Vector2.ONE
 var _size := Vector2.ONE
 var _squash := Vector2.ONE
+var foot_y0 := 0.0
 var territory := Rect2()
 var breathe_hz := 2.4
 
@@ -62,6 +68,7 @@ func setup(animal_id: String, data: Dictionary, at: Vector2, k: float, area: Rec
 	_squash = ZART.squash_of(d)
 	_foot = ZART.foot_px(d)
 	_size = _foot * _squash
+	foot_y0 = at.y + _size.y * 0.5 * k
 	territory = Rect2(at, Vector2.ZERO).grow(maxf(_size.x, _size.y) * 0.55)
 	breathe_hz = 2.0 if rest_hi > 2.0 else 2.6
 	if hop_freq > 0.0:
@@ -70,6 +77,8 @@ func setup(animal_id: String, data: Dictionary, at: Vector2, k: float, area: Rec
 	t = rng.randf() * 3.0
 	timer = rng.randf_range(rest_lo, rest_hi)
 	_seed_offset = rng.randf() * TAU
+	roam_speed = speed
+	home_speed = clampf(speed * 1.15, 26.0, 64.0)
 	queue_redraw()
 
 
@@ -86,6 +95,11 @@ func visual_foot() -> float:
 
 func visual_half_w() -> float:
 	return _size.x * 0.5 * absf(scale.x)
+
+
+# 排場時算好的「腳底那一排」與左右界：棲架／冰台照這個固定畫，不會隨動畫抖
+func home_span(extra: float) -> Array:
+	return [home.x - _size.x * 0.5 * base_k - extra, home.x + _size.x * 0.5 * base_k + extra, foot_y0]
 
 
 # 這一隻動物自己會走動的地盤（給園區排場用：互相不重疊、也不會飄到別人家）
@@ -125,10 +139,80 @@ func respawn(at: Vector2) -> void:
 	_apply()
 
 
+func set_park(r: Rect2) -> void:
+	park_bounds = r
+
+
+# ---------------------------------------------------------------- 抓起／放下
+func grab(at: Vector2) -> void:
+	grabbed = true
+	state = "held"
+	hold_target = at
+	frozen = false
+	timer = 0.0
+
+
+func drag_to(at: Vector2) -> void:
+	hold_target = at
+
+
+# 放下：inside＝在自己棲地裡（就留在那）；否則慢慢跑回自己的家
+func drop(at: Vector2, inside: bool) -> void:
+	grabbed = false
+	hold_target = at
+	if inside:
+		position = _clamp_in(at)
+		home = position
+		territory = Rect2(home, Vector2.ZERO).grow(maxf(_size.x, _size.y) * 0.55)
+		state = "idle"
+		timer = rng.randf_range(rest_lo, rest_hi)
+	else:
+		state = "home"
+		timer = 0.0
+
+
+func is_homing() -> bool:
+	return state == "home"
+
+
 func _process(delta: float) -> void:
 	t += delta
 	breathe = sin(t * breathe_hz + _seed_offset)
+	# 抓起時整個人在手上抖；放下後角度慢慢回正
+	if grabbed:
+		var jit := Vector2(sin(t * 17.0) * 3.2, cos(t * 13.0) * 3.6)
+		position = position.lerp(hold_target + jit, minf(1.0, delta * 16.0))
+		rotation = sin(t * 13.0) * 0.20 + sin(t * 7.3) * 0.07
+		bob = absf(sin(t * 12.0)) * 5.0
+		_apply()
+		queue_redraw()
+		return
+	if rotation != 0.0:
+		rotation = lerpf(rotation, 0.0, minf(1.0, delta * 9.0))
 	if frozen:
+		_apply()
+		queue_redraw()
+		return
+	if state == "home":
+		# 被放到別的棲地：慢慢跑回自己的家（只夾整個園區，不受自家棲地限制）
+		var hto := home - position
+		var hd := hto.length()
+		if hd <= 4.0:
+			state = "idle"
+			timer = rng.randf_range(rest_lo, rest_hi)
+			position = home
+		else:
+			var hstep := minf(hd, home_speed * delta)
+			position += hto / hd * hstep
+			var hf := signf(hto.x)
+			if hf != 0.0:
+				face = hf
+			bob = absf(sin(t * maxf(hop_freq, 10.0))) * maxf(hop_amp, 3.0)
+			if park_bounds.size.x > 0.0:
+				var pad := _size * 0.5 * base_k
+				position = Vector2(
+					clampf(position.x, park_bounds.position.x + pad.x, park_bounds.end.x - pad.x),
+					clampf(position.y, park_bounds.position.y + pad.y, park_bounds.end.y - pad.y))
 		_apply()
 		queue_redraw()
 		return
@@ -158,8 +242,10 @@ func _process(delta: float) -> void:
 
 
 func _apply() -> void:
-	# 呼吸：橫向微縮、縱向微拉（Squash & Stretch 的待機版）
+	# 呼吸：橫向微縮、縱向微拉（Squash & Stretch 的待機版）；被抓時抖得更大
 	var s := 0.030 if not frozen else 0.055
+	if grabbed:
+		s = 0.095
 	var kx := base_k * (1.0 + breathe * s * 0.6) * (float(face) if face != 0 else 1.0)
 	var ky := base_k * (1.0 - breathe * s)
 	if selected:
@@ -204,6 +290,13 @@ func _clamp_in(p: Vector2) -> Vector2:
 
 
 func _draw() -> void:
-	draw_set_transform(Vector2(0, -bob), 0.0, _squash)
+	# 抓在手上／正在跑回家時，腳下一圈影子才看得出「離地了」
+	if grabbed or state == "home":
+		var lift := 8.0 if grabbed else 3.0
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.34))
+		draw_circle(Vector2(0, _size.y * 0.5 * base_k / 0.34 + lift), _size.x * 0.42 * base_k,
+			Color(0.05, 0.04, 0.10, 0.22 if grabbed else 0.14))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_set_transform(Vector2(0, -bob - (6.0 if grabbed else 0.0)), 0.0, _squash)
 	ZART.draw_portrait(self, d, t)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
