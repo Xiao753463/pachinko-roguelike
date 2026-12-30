@@ -1,10 +1,28 @@
-# 夜市彈珠台 Roguelike — v6.9.3（手牌台上的動物走來走去）
+# 夜市彈珠台 Roguelike — v6.9.4（按住手牌時盤面不再先冒出預覽）
 
 Godot 4.8（GDScript、GL Compatibility、720×1430 直立、物理 120Hz）。所有畫面都是 `_draw()` 程序化繪製，
 碰撞體在執行時生成；唯一的素材是字型子集 `assets/ui_font.otf`。
 
 **入口場景是 `Game.tscn`（`project.godot` 的 `run/main_scene` 已指向它）。**
 舊版 `Build.tscn`（v3.1，`scripts/build_main.gd`）與 `Main.tscn`（v1.3）都保留原樣，方便對照。
+
+## v6.9.4：還沒把手牌拿起來，盤面上不會先站一隻
+
+**回報的現象**（使用者截圖）：手指只壓在手牌上、還沒拖上盤面，盤面底端就站了一隻一模一樣的動物，
+頭上還掛著奶油色小名牌；一放手又不見了，手牌上那隻則一直都在。
+
+**原因**：按下手牌卡的瞬間 `drag_idx` 就成立，`_drag_update(pos)` 拿「手牌座標」去跑 `solve_free`，
+落點被夾回**盤面底列**（實測按下點 y=1190 → `drag_pos.y = 1054`，比手牌面板上緣 1130 還高），
+於是預覽立刻被畫在盤面上；加上 v6.9.1 的預覽走路補間，看起來就像牠自己先跑上去。
+
+**修法（兩行條件，不動任何判定）**
+- `_draw_ghost()`：`drag_quiet`（指標在手牌台那一帶＝要放回手牌）時**整段不畫**——不畫本體、影子、名牌、區域框。
+- `_tick_ghost_walk()`：`drag_quiet` 時強制 `ghost_on = false`、`ghost_step = 0`，**不保留 ghost_vis**。
+  這樣手指一離開手牌台，第一幀就從手指底下長出來，而不是從被夾到底列的那個舊點「走」過來。
+- 抓在手上的手牌本身照舊有腳下黃色光環，所以「有沒有抓起來」看手牌就知道了。
+
+**驗收**：`alive_test` 加到 **19 項**，新增 `ghost_hidden_over_hand`（按在手牌上時 `ghost_on == false`、
+`drag_quiet == true`）與 `ghost_starts_at_finger`（離開手牌台後 4 幀內 `ghost_vis` 已在手指 40px 內）。
 
 ## v6.9.3：手牌台的動物真的走來走去（不是原地晃）
 

@@ -125,6 +125,22 @@ func _ready() -> void:
 		game.drag_idx = -1
 		game._tick_ghost_walk(1.0 / 60.0)
 		_check("ghost_off_when_idle", not game.ghost_on)
+		# ⑩ v6.9.4：手指還壓在手牌台上（還沒抓上去）時，盤面上不該先站一隻預覽
+		game.place_left = 99
+		game.drag_idx = 0
+		game.drag_rot = 0
+		game.ghost_on = false
+		game._drag_update(Vector2(360, 1190))      # 手牌面板裡
+		game._tick_ghost_walk(1.0 / 60.0)
+		_check("ghost_hidden_over_hand", (not game.ghost_on) and game.drag_quiet,
+			"quiet=%s drag_pos.y=%.0f" % [str(game.drag_quiet), game.drag_pos.y])
+		game._drag_update(Vector2(360, 700))       # 離開手牌台、真的拖上盤面
+		for k in 4:
+			game._tick_ghost_walk(1.0 / 60.0)
+		var lag2: float = game.ghost_vis.distance_to(Vector2(360, 700))
+		_check("ghost_starts_at_finger", game.ghost_on and lag2 < 40.0, "lag=%.1f" % lag2)
+		game.drag_idx = -1
+		game._tick_ghost_walk(1.0 / 60.0)
 
 	# ⑨ v6.9.2 手牌拆框：動物自由站在手牌台上，縮放要塞得進格子、晃動不會走出自己的命中範圍
 	var fit_ok := true

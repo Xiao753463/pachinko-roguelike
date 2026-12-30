@@ -6050,6 +6050,12 @@ func _tick_ghost_walk(delta: float) -> void:
 		ghost_on = false
 		ghost_step = 0.0
 		return
+	if drag_quiet:
+		# v6.9.4：手指還壓在手牌台上＝還沒把牠拿起來。這裡不能留 ghost_vis，
+		# 否則一離開手牌台就會從「被 solve_free 夾到底列」的那個點慢慢走過來，看起來像牠自己先跑上去
+		ghost_on = false
+		ghost_step = 0.0
+		return
 	if not ghost_on:
 		ghost_on = true
 		ghost_vis = drag_pos
@@ -6735,6 +6741,10 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 		id = String(board.parts[move_idx]["id"])
 		rot = move_rot
 	var d: Dictionary = DB.def(id)
+	if drag_quiet:
+		# v6.9.4：手指還在手牌台上時不畫預覽。訊號是「要放回手牌」，
+		# 而且這時 drag_pos 已被夾到盤面底列，硬畫就會變成「沒抓就先站在盤面上」
+		return
 	var ex: Rect2 = board.extent_of(d, rot)
 	var why := _drag_block_text()
 	var r := Rect2(drag_pos + ex.position, ex.size)

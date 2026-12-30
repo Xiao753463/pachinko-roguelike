@@ -48,7 +48,10 @@ func _ready() -> void:
 		return
 	game.drag_idx = li
 	game.drag_rot = 0
-	var from := Vector2(360, 1350)
+	# ①.5 手指壓在手牌上、還沒拿起來：盤面上不該先出現預覽（v6.9.4）
+	game._drag_update(Vector2(360, 1190))
+	await _record(30)
+	var from := Vector2(360, 1190)
 	var to := Vector2(360, 700)
 	for i in 45:
 		var k := float(i + 1) / 45.0
