@@ -120,17 +120,17 @@ const HELD_SZ := 40.0
 const HELD_STEP := 46.0
 const SHELF_BTN := Rect2(446, 858, 234, 44)
 const LOOT_SKIP := Rect2(190, 1010, 340, 60)
-const HUD_RELIC_SZ := 30.0       # HUD 道具架徽章（v6.3：改成左側直排）
+const HUD_RELIC_SZ := 30.0       # HUD 道具架徽章（v6.5：改回橫排，塞在代幣右邊）
 const HUD_RELIC_STEP := 38.0
-const HUD_RELIC_AT := Vector2(14, 92)         # 第 1 格左上角（屋頂圓弧左側的死角）
-# v6.3：屋頂圓弧橫跨整個上方，所以頂部介面改成「整條壓在圓弧之上＋道具架走左側直排」。
-# 圓弧最高點 y≈56，所以資訊列收在 y≤52；圓弧左肩到 y≈284 都還在 x≥56，道具直排貼在 x 18..48。
+const HUD_RELIC_AT := Vector2(148, 58)        # 第 1 格左上角（代幣膠囊右側、外框上緣 92 之上）
+# v6.5：外框改成「平頂＋左右小圓角」的矩形，上緣只到 y=92，所以頂部介面排在 y≤86：
+#   第 1 列 4..52 資訊列、第 2 列 56..84 代幣膠囊＋道具橫排（x 148..368）
 const HUD_RIGHT := 584.0
 const HUD_LEFT := 26.0
-const HUD_MSG_LEFT := 56.0                    # 訊息膠囊不進道具直排那一條
-const HUD_BAR := Rect2(18, 4, 396, 48)        # v6.3：壓扁，整條在屋頂之上
+const HUD_MSG_LEFT := 56.0                    # 訊息膠囊不進左側道具直排那一條
+const HUD_BAR := Rect2(18, 4, 396, 48)        # 整條在外框平頂（y=92）之上
 const HUD_COIN := Rect2(22, 56, 116, 28)
-const BOSS_BAR := Rect2(62, 138, 522, 74)     # 魔王橫幅（讓開左側道具直排）
+const BOSS_BAR := Rect2(62, 138, 522, 74)     # 魔王橫幅：掛在平頂天花板（球心高度 132）底下
 const BOSS_CHIP_X := 208.0                    # 橫幅內「園方手段」欄的起點
 # 失敗／全破畫面的按鈕（v4.40）
 const PRO_SKIP := Rect2(90, 1060, 240, 60)
@@ -1366,9 +1366,9 @@ func _launch(power: float) -> void:
 	ball.freeze = true
 	ball.set_meta("gpath", [])
 	ball.set_meta("gret", false)
-	var spd: float = lerpf(G.LAUNCH_V_MIN, G.LAUNCH_V_MAX, power)
+	var spd: float = G.launch_speed(power)
 	if power < 0.06:
-		# 力道不足（連 1 格都不到）：只給 1 成的力，球爬不到拱門就滑回拉把（不算一顆球）
+		# 力道不足（連 1 格都不到）：只給 1 成的力，球爬不到屋頂就滑回拉把（不算一顆球）
 		spd = 700.0
 		ball.set_meta("gret", true)
 	ball.set_meta("lrail", {"st": "lane", "s": 0.0, "v": spd})
@@ -4711,23 +4711,14 @@ func _draw_field() -> void:
 	if bz:
 		COMIC.ctext(self, _get_ui_font(), fr.get_center().x, fr.get_center().y + 30.0,
 			"園方反撲", 84, Color(1.0, 0.24, 0.30, 0.11 + 0.03 * pulse), 0.0)
-	# 細格線（很淡，只當對位用）。v6.4：貼著屋頂弧裁剪，弧外的角不畫線
+	# 細格線（很淡，只當對位用）。v6.5：屋頂已經整個在盤面之上，整塊矩形都能畫線
 	var gc := C_BOSS_GRID if bz else C_GRID
 	for cx in range(G.COLS + 1):
 		var x := G.FX0 + float(cx) * G.CELL
-		var y0 := maxf(G.FY0, G.roof_y_at(x) + 1.0)
-		if y0 < G.FIELD_BOTTOM:
-			draw_line(Vector2(x, y0), Vector2(x, G.FIELD_BOTTOM), gc, 1.0)
+		draw_line(Vector2(x, G.FY0), Vector2(x, G.FIELD_BOTTOM), gc, 1.0)
 	for cy in range(G.ROWS + 1):
 		var y := G.FY0 + float(cy) * G.CELL
-		var xa := G.FX0
-		var xb := G.FX1
-		if y < G.ARC_CY:
-			var hw := sqrt(maxf(0.0, G.ROOF_WALL_R * G.ROOF_WALL_R - (G.ARC_CY - y) * (G.ARC_CY - y)))
-			xa = maxf(G.FX0, G.ARC_CX - hw)
-			xb = minf(G.FX1, G.ARC_CX + hw)
-		if xb - xa > 1.0:
-			draw_line(Vector2(xa, y), Vector2(xb, y), gc, 1.0)
+		draw_line(Vector2(G.FX0, y), Vector2(G.FX1, y), gc, 1.0)
 	# 空／陸／海三區：區域色的淡平塗（不做漸層），魔王關壓得更淡
 	for rg in DB.REGION_ORDER:
 		var rr: Vector2i = DB.region_rows_of(String(rg))
@@ -4751,22 +4742,14 @@ func _draw_field() -> void:
 		while x2 < G.FX1 - 6.0:
 			draw_line(Vector2(x2, yy), Vector2(minf(x2 + 9.0, G.FX1 - 6.0), yy), sep_col, 2.0)
 			x2 += 19.0
-	# 佈署區虛線框（提案裡的綠色虛線改成冷光青）。v6.4：上緣貼著屋頂弧走，弧外的角不收進框內
-	var zr := G.ROOF_WALL_R - 14.0
-	var zl := maxf(G.FX0 + 12.0, G.ARC_CX - zr)
-	var zrt := minf(G.FX1 - 12.0, G.ARC_CX + zr)
-	var zone := Rect2(zl, G.FY0 + 10.0, zrt - zl, (G.FIELD_BOTTOM - G.FY0) - 56.0)
+	# 佈署區虛線框（提案裡的綠色虛線改成冷光青）。v6.5：屋頂不再切進盤面，框回到乾淨的矩形
+	var zone := Rect2(G.FX0 + 12.0, G.FY0 + 10.0, (G.FX1 - G.FX0) - 24.0, (G.FIELD_BOTTOM - G.FY0) - 56.0)
 	var zcol := Color(COMIC.SKY.r, COMIC.SKY.g, COMIC.SKY.b, 0.55)
-	var top_pts := PackedVector2Array()
-	var zx2 := zone.position.x
-	while zx2 < zone.end.x:
-		top_pts.append(Vector2(zx2, maxf(zone.position.y, G.roof_y_at(zx2, zr) + 1.0)))
-		zx2 += 6.0
-	top_pts.append(Vector2(zone.end.x, maxf(zone.position.y, G.roof_y_at(zone.end.x, zr) + 1.0)))
-	_dash_path(top_pts, zcol, 2.0, 10.0, 10.0)
-	_dash_path(PackedVector2Array([Vector2(zone.position.x, top_pts[0].y), Vector2(zone.position.x, zone.end.y)]),
+	_dash_path(PackedVector2Array([zone.position, Vector2(zone.end.x, zone.position.y)]),
 		zcol, 2.0, 10.0, 10.0)
-	_dash_path(PackedVector2Array([Vector2(zone.end.x, top_pts[top_pts.size() - 1].y), Vector2(zone.end.x, zone.end.y)]),
+	_dash_path(PackedVector2Array([Vector2(zone.position.x, zone.position.y), Vector2(zone.position.x, zone.end.y)]),
+		zcol, 2.0, 10.0, 10.0)
+	_dash_path(PackedVector2Array([Vector2(zone.end.x, zone.position.y), Vector2(zone.end.x, zone.end.y)]),
 		zcol, 2.0, 10.0, 10.0)
 	_dash_path(PackedVector2Array([Vector2(zone.position.x, zone.end.y), Vector2(zone.end.x, zone.end.y)]),
 		zcol, 2.0, 10.0, 10.0)
@@ -4781,8 +4764,8 @@ func _draw_field() -> void:
 	if bz:
 		COMIC.rrect_outline(self, fr.grow(-6.0), 16.0, Color(0.95, 0.16, 0.22, 0.35 + 0.35 * pulse), 3.0)
 		_hazard_corners(fr, pulse)
-	# 左側白色導軌（提案機台左邊那條細白線）。v6.4：上半段被屋頂弧擋住，從圓心高度往下畫
-	draw_line(Vector2(G.FX0 + 7.0, maxf(G.FY0 + 14.0, G.ARC_CY)),
+	# 左側白色導軌（提案機台左邊那條細白線）。v6.5：屋頂已在盤面上方，整條都畫得出來
+	draw_line(Vector2(G.FX0 + 7.0, G.FY0 + 14.0),
 		Vector2(G.FX0 + 7.0, G.FIELD_BOTTOM - 12.0), Color(1, 1, 1, 0.85), 3.0)
 	# 落點分隔線（白色短豎線）
 	var li := 0
@@ -4799,15 +4782,12 @@ func _draw_field() -> void:
 	_layer_tag(font, y_mid + 10.0, "海・水族館", DB.REGIONS["sea"]["color"])
 
 
-# 屋頂弧在這個高度上，盤面可用空間的左界（弧外的角落不算；inset 往盤面內縮）
+# 屋頂（平頂＋小圓角）在這個高度上，盤面可用空間的左界（v6.5：屋頂整個在盤面上方，一律回 FX0）
 func _roof_left_x(y: float, inset := 8.0) -> float:
-	if y >= G.ARC_CY:
-		return G.FX0
-	var rr := G.ROOF_WALL_R - inset
-	var dy := G.ARC_CY - y
-	if dy >= rr:
-		return G.ARC_CX
-	return maxf(G.FX0, G.ARC_CX - sqrt(rr * rr - dy * dy))
+	var x := G.FX0
+	while x < G.FX1 and G.roof_y_at(x, G.RAIL_R_PATH - inset) >= y:
+		x += 4.0
+	return x
 
 
 func _layer_tag(font: Font, y: float, s: String, accent: Color, x0 := G.FX0 + 11.0) -> void:
@@ -5632,20 +5612,26 @@ func _band_poly(pts: Array, w: float) -> PackedVector2Array:
 	return out
 
 
-# v6.3：屋頂圓弧外框＝機台的外框本體（不是一條懸空的軌道）
-# 外框中心線半徑 = 球心半徑 + 球半徑 + 半個框厚 → 球剛好貼著框的內緣跑
+# v6.5：外框中心線＝「平頂＋左右兩個 90° 圓角」的圓角矩形（不是超高半圓拱門）
+# 中心線半徑 = 球心貼壁半徑 + 球半徑 + 半個框厚 → 球剛好貼著框的內緣跑
 func _rail_frame_r() -> float:
-	return G.RAIL_R_PATH + G.BALL_R + 7.0
+	return G.RAIL_R_PATH + G.BALL_R + G.FRAME_TH * 0.5
 
 
-func _rail_frame_pts(seg := 64) -> Array:
+func _rail_frame_pts(seg := 20) -> Array:
 	var rf := _rail_frame_r()
-	var c := Vector2(G.ARC_CX, G.ARC_CY)
-	var pts: Array = [Vector2(c.x + rf, G.RAIL_BOT)]
-	for i in seg + 1:
-		var th := -PI * float(i) / float(seg)
-		pts.append(c + Vector2(cos(th), sin(th)) * rf)
-	pts.append(Vector2(c.x - rf, G.FIELD_BOTTOM))
+	var pts: Array = []
+	var rx := G.RAIL_CH_X - G.RAIL_R_PATH + rf      # 右側外牆中心線 x（707.5）
+	var lx := G.CORNER_TL_X - rf                    # 左側外牆中心線 x（47.5）
+	pts.append(Vector2(rx, G.RAIL_BOT))
+	pts.append(Vector2(rx, G.CORNER_Y))
+	for i in seg + 1:                               # 右上 90° 圓角
+		var th := -PI * 0.5 * float(i) / float(seg)
+		pts.append(Vector2(G.CORNER_TR_X + rf * cos(th), G.CORNER_Y + rf * sin(th)))
+	for i in seg + 1:                               # 左上 90° 圓角（中間那條就是平頂水平段）
+		var th := -PI * 0.5 - PI * 0.5 * float(i) / float(seg)
+		pts.append(Vector2(G.CORNER_TL_X + rf * cos(th), G.CORNER_Y + rf * sin(th)))
+	pts.append(Vector2(lx, G.FIELD_BOTTOM))
 	return pts
 
 
@@ -5673,15 +5659,16 @@ func _draw_rail_band() -> void:
 	var sd2 := _band_sides(pts, fw - 7.0)
 	draw_polyline(sd2[0] as PackedVector2Array, Color(0.78, 0.8, 1.0, 0.35), 2.0, true)
 	draw_polyline(sd2[1] as PackedVector2Array, Color(0.78, 0.8, 1.0, 0.35), 2.0, true)
-	# 發射道內牆（球沿它爬上去，到屋頂入口就結束）
-	var iw: Array = [Vector2(G.RAIL_CH_X - G.RAIL_W, G.RAIL_BOT), Vector2(G.RAIL_CH_X - G.RAIL_W, G.ARC_CY + 26.0)]
+	# 發射道內牆（球沿它爬上去，到右上圓角的內壁為止；圓角本身就是外框，沒有斷開的通道）
+	var iw_top := G.CORNER_Y - sqrt(maxf(0.0, G.CORNER_R * G.CORNER_R
+		- pow(G.CORNER_TR_X - (G.RAIL_CH_X - G.RAIL_W), 2.0)))
+	var iw: Array = [Vector2(G.RAIL_CH_X - G.RAIL_W, G.RAIL_BOT),
+		Vector2(G.RAIL_CH_X - G.RAIL_W, iw_top + 6.0)]
 	var iw_poly := _band_poly(iw, 13.0)
 	draw_colored_polygon(iw_poly, Color("#3b2f66"))
 	var iws := _band_sides(iw, 12.0)
 	draw_polyline(iws[0] as PackedVector2Array, C_INK, 4.0, true)
 	draw_polyline(iws[1] as PackedVector2Array, C_INK, 4.0, true)
-	# 屋頂入口的冷光青箭頭：提示球是從這裡被甩上去的
-	draw_arc(Vector2(G.RAIL_CH_X, G.ARC_CY), G.RAIL_W + 3.0, deg_to_rad(200.0), deg_to_rad(255.0), 12, COMIC.SKY, 4.5)
 
 
 # 虛線折線（驗收用：100% 與 58% 的預測軌跡）
@@ -5711,8 +5698,8 @@ func _draw_rail_preview(font: Font) -> void:
 	if not (state == "aim" or test_mode):
 		return
 	var nr = _rail()
-	for q in [[1.0, COMIC.YEL, "滿力：貼過頭頂，左側落下"], [0.58, COMIC.SKY, "58%：頭頂前中段脫軌"]]:
-		var v0 := lerpf(G.LAUNCH_V_MIN, G.LAUNCH_V_MAX, float(q[0]))
+	for q in [[1.0, COMIC.YEL, "滿力：貼過平頂，左上圓角落進最左欄"], [0.58, COMIC.SKY, "58%：平頂中段落進中央"]]:
+		var v0 := G.launch_speed(float(q[0]))
 		var sim = nr.simulate(v0)
 		var rail_pts: PackedVector2Array = sim["pts"]
 		var fl: PackedVector2Array = sim["flight"]
@@ -5743,7 +5730,7 @@ func _draw_rail(font: Font) -> void:
 	draw_circle(Vector2(G.RAIL_CH_X - 7.0, ky - 7.0), 6.0, Color(1, 1, 1, 0.85))
 	if state == "aim":
 		# 力道錶：加大的直式格數條（10 格，每格 15 px），亮幾格＝幾格力
-		var gx := 630.0
+		var gx := 614.0
 		var fr := Rect2(gx, 850.0, 22.0, 156.0)
 		draw_rect(fr, C_CAB_IN, true)
 		draw_rect(fr, C_INK, false, 3.0)
@@ -7381,10 +7368,10 @@ func _loot_rect(i: int) -> Rect2:
 
 
 # HUD 道具架第 i 件的徽章方框（螢幕座標，沒縮放鏡頭時）：繪圖、hover／點擊、說明視窗都用這一份。
-# 一般關、魔王關同一個位置（魔王橫幅讓到下一列，道具架不再搬到手牌那邊）
+# v6.5：橫排（代幣膠囊右側），一般關、魔王關同一個位置
 func _hud_relic_rect(i: int) -> Rect2:
-	var st := _relic_step(HUD_RELIC_STEP, 332.0 - HUD_RELIC_AT.y - HUD_RELIC_SZ)
-	return Rect2(HUD_RELIC_AT + Vector2(0, float(i) * st), Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ))
+	var st := _relic_step(HUD_RELIC_STEP, 368.0 - HUD_RELIC_AT.x - HUD_RELIC_SZ)
+	return Rect2(HUD_RELIC_AT + Vector2(float(i) * st, 0), Vector2(HUD_RELIC_SZ, HUD_RELIC_SZ))
 
 
 # 道具很多時（只有測試工具做得到）縮小間距，整排不超過 room

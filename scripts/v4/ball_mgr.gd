@@ -235,10 +235,10 @@ func _advance_lrail(b, delta: float) -> void:
 			st["v"] = v
 			st["s"] = nr.lane_len
 			b.set_meta("lrail", st)
-			b.position = Vector2(G.RAIL_CH_X, G.ARC_CY)
+			b.position = Vector2(G.RAIL_CH_X, G.CORNER_Y)
 			return
 		if s <= 0.0:
-			# 爬不到圓弧就滑回拉把 → 單隻免費重拉
+			# 爬不到圓角就滑回拉把 → 單隻免費重拉
 			b.remove_meta("lrail")
 			b.freeze = false
 			b.linear_velocity = Vector2.ZERO
@@ -249,13 +249,13 @@ func _advance_lrail(b, delta: float) -> void:
 		b.set_meta("lrail", st)
 		b.position = Vector2(G.RAIL_CH_X, G.LAUNCH_Y - s)
 		return
-	# 狀態 B：貼合屋頂圓弧（極座標 theta，往左遞減）
+	# 狀態 B：貼合右上 90° 圓角（極座標 theta，0 → -π/2，往左遞減）
 	var th := float(st["th"])
 	v += -gpx * cos(th) * delta
 	th -= (v / nr.r) * delta
 	if v * v / nr.r < -gpx * sin(th):
-		if th > -0.35:
-			# 幾乎還卡在屋頂入口就撐不住 → 這顆滑回拉把，免費重拉（不算一顆球）
+		if th > -0.22:
+			# 幾乎還卡在圓角入口就撐不住 → 這顆滑回拉把，免費重拉（不算一顆球）
 			b.remove_meta("lrail")
 			b.freeze = false
 			b.linear_velocity = Vector2.ZERO
@@ -264,11 +264,11 @@ func _advance_lrail(b, delta: float) -> void:
 		# 重力朝圓心的分量已經大於離心力 → 脫軌，切線速度交給自由落體
 		_detach_rail(b, Vector2(v * sin(th), -v * cos(th)))
 		return
-	if th <= -PI:
-		# 一路滑到左側出口：沿外牆垂直往下加速掉進遊戲區
-		# 先往內縮 8px 再放手，否則球一出軌就貼死左牆、甚至被穿牆推到機台外
-		b.position = Vector2(G.ARC_CX - G.RAIL_R_PATH + 8.0, G.ARC_CY)
-		_detach_rail(b, Vector2(0.0, v))
+	if th <= -PI * 0.5:
+		# 滑過右上圓角：在平頂起點以純水平向左離手（vx = -v、vy = 0），
+		# 之後是「自然貼頂飛行」——快就壓在平頂滑到左上圓角、慢就在平頂中段畫高弧線落下
+		b.position = Vector2(G.CORNER_TR_X, G.RAIL_FLAT_Y)
+		_detach_rail(b, Vector2(-v, 0.0))
 		return
 	st["th"] = th
 	st["v"] = v
@@ -292,11 +292,11 @@ func _detach_rail(b, vel: Vector2) -> void:
 func _rail_gate(b: RigidBody2D) -> bool:
 	if not b.has_meta("lrail_done"):
 		return false
-	# v6.3：左側是機台外牆。球從屋頂左端高速垂直落下時若被穿透，夾回牆內（免得飛出機台）
-	var lx := G.ARC_CX - G.RAIL_R_PATH
+	# 左側是機台外牆。球從左上圓角高速垂直落下時若被穿透，夾回牆內（免得飛出機台）
+	var lx := G.RAIL_LEFT_X
 	if b.position.x < lx and b.position.y < G.LAND_Y:
 		b.position.x = lx
-		b.linear_velocity.x = maxf(absf(b.linear_velocity.x), 80.0)
+		b.linear_velocity.x = maxf(b.linear_velocity.x, 0.0)
 		return true
 	if b.linear_velocity.y <= 0.0:
 		return false
@@ -309,20 +309,40 @@ func _rail_gate(b: RigidBody2D) -> bool:
 	return true
 
 
-# 屋頂圓弧＝真的牆（v6.4）：自由落體的球撞到外框內壁會沿著弧滑，不會穿出去
-#   球心可達的最大半徑＝RAIL_R_PATH（＝外框內緣半徑 321 − 球半徑 25）
+# 機台外框＝真的牆（v6.5）：平頂＋左右兩個 90° 小圓角，自由落體的球撞到內壁會沿著它滑，不會穿出去
+#   球心可達的範圍＝「平頂天花板 RAIL_FLAT_Y、左右圓角半徑 RAIL_R_PATH、兩側內壁 x=80 / 675」
 #   反彈係數 0：只把「朝外」的徑向速度吃掉，切線分量原封不動 → 貼著牆滑，不會彈開
-#   只管 y < ARC_CY 這半（屋頂只有上半圓）；y 更大的部分交給左右直立牆
 func _roof_clamp(b: RigidBody2D, delta: float) -> void:
-	if b.position.y > G.ARC_CY:
+	var p := b.position
+	# 屋頂高度（圓角圓心以上）：平頂＋兩個圓角
+	if p.y < G.CORNER_Y:
+		if p.x > G.CORNER_TR_X or p.x < G.CORNER_TL_X:
+			var cx := G.CORNER_TR_X if p.x > G.CORNER_TR_X else G.CORNER_TL_X
+			_push_inside_circle(b, Vector2(cx, G.CORNER_Y), G.RAIL_R_PATH, delta)
+			return
+		if p.y < G.RAIL_FLAT_Y:
+			var vy := b.linear_velocity.y
+			var inset := clampf(-vy * delta, 0.0, 14.0)
+			b.position.y = G.RAIL_FLAT_Y + inset
+			if vy < 0.0:
+				b.linear_velocity.y = 0.0
+			return
 		return
-	var c := Vector2(G.ARC_CX, G.ARC_CY)
+	# 圓角以下：兩側內壁（左牆 80、右牆 675＝發射道內牆）
+	if p.x < G.RAIL_LEFT_X:
+		b.position.x = G.RAIL_LEFT_X
+		b.linear_velocity.x = maxf(b.linear_velocity.x, 0.0)
+	elif p.x > G.RAIL_CH_X:
+		b.position.x = G.RAIL_CH_X
+		b.linear_velocity.x = minf(b.linear_velocity.x, 0.0)
+
+
+func _push_inside_circle(b: RigidBody2D, c: Vector2, rin: float, delta: float) -> void:
 	var d := b.position - c
-	var r := d.length()
-	var rin := G.RAIL_R_PATH
-	if r <= rin or r < 0.001:
+	var dist := d.length()
+	if dist <= rin or dist < 0.001:
 		return
-	var n := d / r
+	var n := d / dist
 	var vr := b.linear_velocity.dot(n)
 	# 依「這一幀最多會往外走多遠」先往內收一點，避免高速正面撞牆時整顆球壓進外框
 	var inset := clampf(vr * delta, 0.0, 16.0)

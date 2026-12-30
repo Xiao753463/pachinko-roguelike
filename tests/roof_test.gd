@@ -1,14 +1,15 @@
 extends Node
 
-# v6.4 屋頂圓弧碰撞（headless，真的盤面＋真的小豬）
-#   godot --headless --fixed-fps 120 --quit-after 4000 --path . "res://tests/roof_test.tscn"
-#   驗：自由落體的球往上飛會撞到屋頂內壁、沿弧滑、絕不穿出外框；擦邊的角度也一樣
+# v6.5 外框（平頂＋左右兩個 90° 小圓角）碰撞驗收（headless，真的盤面＋真的小豬）
+#   godot --headless --fixed-fps 120 --quit-after 5000 --path . "res://tests/roof_test.tscn"
+#   驗：自由落體的球往上飛會撞到平頂天花板／兩個小圓角，絕不穿出外框；貼軌用滿力要貼過平頂、左上圓角落進最左欄
 
 const G = preload("res://scripts/v4/geom.gd")
 const BDB = preload("res://scripts/v4/ball_db.gd")
-const RIN := 296.5           # 球心可達最大半徑（跟 G.RAIL_R_PATH 一致）
-const FRAME_IN := 321.0      # 外框內緣半徑（球心 296.5 + 球半徑 25）
-const TOP := 95.5            # 球心貼在弧頂時的高度
+const RIN := G.RAIL_R_PATH      # 71：球心可達的圓角半徑
+const FLAT := G.RAIL_FLAT_Y     # 132：球心貼在平頂時的高度
+const LEFTX := G.RAIL_LEFT_X    # 80：左側內壁的球心 x
+const RIGHTX := G.RAIL_CH_X     # 675：右側（發射道內牆）的球心 x
 
 var game: Node2D = null
 var fails := 0
@@ -20,34 +21,39 @@ func _check(name: String, ok: bool, info: String = "") -> void:
 	print("CHECK %s %s %s" % [name, "OK" if ok else "FAIL", info])
 
 
-# 從 pos 以 vel 丟一顆球；maxr 只統計「屋頂高度（y<ARC_CY）」的幀，回傳 {maxr, miny, touch, lasty, gone}
+# 從 pos 以 vel 丟一顆球；回傳 {miny, minx, maxx, touch_flat, touch_corner, lasty}
 func _fly(pos: Vector2, vel: Vector2, frames: int) -> Dictionary:
 	game.board.reset()
 	await get_tree().physics_frame
 	var b: RigidBody2D = game.balls.spawn(pos, vel, BDB.tint("basic"), 0, {}, "basic")
 	for c in b.body_entered.get_connections():
 		b.body_entered.disconnect(c["callable"])
-	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
-	var maxr := 0.0
+	var ctr_tr := Vector2(G.CORNER_TR_X, G.CORNER_Y)
+	var ctr_tl := Vector2(G.CORNER_TL_X, G.CORNER_Y)
 	var miny := INF
+	var minx := INF
+	var maxx := -INF
 	var lasty := pos.y
-	var touch := false
+	var touch_flat := false
+	var touch_corner := false
 	for f in frames:
 		await get_tree().physics_frame
 		if not is_instance_valid(b):
 			break
-		var r: float = b.position.distance_to(ctr)
 		miny = minf(miny, b.position.y)
-		if b.position.y < G.ARC_CY:
-			maxr = maxf(maxr, r)
-			if r >= RIN - 1.5:
-				touch = true
+		minx = minf(minx, b.position.x)
+		maxx = maxf(maxx, b.position.x)
+		if b.position.y < G.CORNER_Y:
+			if b.position.y <= FLAT + 2.0:
+				touch_flat = true
+			if b.position.distance_to(ctr_tr) >= RIN - 1.5 or b.position.distance_to(ctr_tl) >= RIN - 1.5:
+				touch_corner = true
 		lasty = b.position.y
-	var gone := not is_instance_valid(b)
 	game.balls.balls.erase(b)
 	if is_instance_valid(b):
 		b.free()
-	return {"maxr": maxr, "miny": miny, "touch": touch, "lasty": lasty, "gone": gone}
+	return {"miny": miny, "minx": minx, "maxx": maxx, "lasty": lasty,
+		"touch_flat": touch_flat, "touch_corner": touch_corner}
 
 
 func _ready() -> void:
@@ -58,71 +64,65 @@ func _ready() -> void:
 	await get_tree().process_frame
 	game.set_process(false)
 	Engine.time_scale = 1.0
-	var ctr := Vector2(G.ARC_CX, G.ARC_CY)
-	print("ROOF r_in=%.1f frame_in=%.1f top=%.1f" % [RIN, FRAME_IN, TOP])
+	print("ROOF flat=%.0f r=%.1f 左牆球心 x=%.0f 右牆球心 x=%.0f" % [FLAT, RIN, LEFTX, RIGHTX])
 
-	# ① 正上方撞弧頂：撞到頂後沿著弧滑一下，再掉回盤面
-	var a: Dictionary = await _fly(Vector2(ctr.x, 620), Vector2(0, -2100), 300)
-	_check("apex_hit", a["touch"] and a["maxr"] <= FRAME_IN, "maxr=%.1f touch=%s" % [a["maxr"], a["touch"]])
-	_check("apex_top", a["miny"] >= TOP - 14.0 and a["miny"] <= TOP + 40.0,
-		"miny=%.1f 頂=%.1f" % [a["miny"], TOP])
-	_check("apex_falls_back", a["lasty"] > 400.0, "lasty=%.1f" % a["lasty"])
+	# ① 正中央往上丟：撞平頂後掉回盤面，球心不得高於平頂
+	var a: Dictionary = await _fly(Vector2(380, 700), Vector2(0, -2100), 260)
+	_check("flat_hit", a["touch_flat"], "miny=%.1f touch=%s" % [a["miny"], a["touch_flat"]])
+	_check("flat_top", a["miny"] >= FLAT - 16.0 and a["miny"] <= FLAT + 40.0, "miny=%.1f 平頂=%.0f" % [a["miny"], FLAT])
+	_check("flat_falls_back", a["lasty"] > 400.0, "lasty=%.1f" % a["lasty"])
 
-	# ② 斜撞左上肩：往左上飛，撞弧後沿弧滑
-	var b2: Dictionary = await _fly(Vector2(300, 760), Vector2(-1200, -2100), 300)
-	_check("left_shoulder", b2["maxr"] <= FRAME_IN and b2["touch"],
-		"maxr=%.1f miny=%.1f touch=%s" % [b2["maxr"], b2["miny"], b2["touch"]])
+	# ② 斜撞左上小圓角：沿圓角滑，不得鑽出外框
+	var b2: Dictionary = await _fly(Vector2(240, 760), Vector2(-1400, -2100), 260)
+	_check("left_corner", b2["touch_corner"] and b2["minx"] >= LEFTX - 6.0,
+		"minx=%.1f miny=%.1f touch=%s" % [b2["minx"], b2["miny"], b2["touch_corner"]])
 
-	# ③ 斜撞右上肩（對稱）
-	var c3: Dictionary = await _fly(Vector2(470, 760), Vector2(1200, -2100), 300)
-	_check("right_shoulder", c3["maxr"] <= FRAME_IN and c3["touch"],
-		"maxr=%.1f miny=%.1f touch=%s" % [c3["maxr"], c3["miny"], c3["touch"]])
+	# ③ 斜撞右上小圓角（對稱）
+	var c3: Dictionary = await _fly(Vector2(560, 760), Vector2(1400, -2100), 260)
+	_check("right_corner", c3["touch_corner"] and c3["maxx"] <= RIGHTX + 6.0,
+		"maxx=%.1f miny=%.1f touch=%s" % [c3["maxx"], c3["miny"], c3["touch_corner"]])
 
-	# ④ 貼著左牆往上：不得鑽出機台左外框
-	var d4: Dictionary = await _fly(Vector2(G.ARC_CX - RIN + 10.0, 900), Vector2(-60, -1900), 300)
-	_check("hug_left_wall", d4["maxr"] <= FRAME_IN + 2.0, "maxr=%.1f miny=%.1f" % [d4["maxr"], d4["miny"]])
+	# ④ 貼著左牆往上：不得鑽出左外框
+	var d4: Dictionary = await _fly(Vector2(LEFTX + 10.0, 900), Vector2(-60, -1900), 260)
+	_check("hug_left_wall", d4["minx"] >= LEFTX - 4.0, "minx=%.1f miny=%.1f" % [d4["minx"], d4["miny"]])
 
-	# ⑤ 極速正面撞弧頂：一幀最多超出一點點，不能整顆穿過框（框厚 15）
-	var e5: Dictionary = await _fly(Vector2(ctr.x, 620), Vector2(0, -3600), 300)
-	_check("no_tunnel", e5["maxr"] <= FRAME_IN + 30.0 and e5["miny"] >= TOP - 30.0,
-		"maxr=%.1f miny=%.1f" % [e5["maxr"], e5["miny"]])
+	# ⑤ 極速正面撞平頂：一幀最多超出一點點，不能整顆穿過框（框厚 15）
+	var e5: Dictionary = await _fly(Vector2(380, 700), Vector2(0, -3600), 260)
+	_check("no_tunnel", e5["miny"] >= FLAT - 30.0, "miny=%.1f" % e5["miny"])
 
-	# ⑥ 正常發射走貼軌狀態機不受影響：滿力要從最左側出弧、y 要爬到弧頂附近
+	# ⑥ 正常發射走貼軌狀態機不受影響：滿力要貼過平頂、從左上圓角落到最左欄
 	game.board.reset()
 	await get_tree().physics_frame
 	var sp: RigidBody2D = game.balls.spawn(Vector2(G.RAIL_CH_X, G.LAUNCH_Y), Vector2.ZERO, BDB.tint("basic"), 0, {}, "basic")
 	sp.freeze = true                 # 跟 game._launch 一樣：貼軌期間凍結剛體，位置由軌道決定
 	sp.set_meta("lrail", {"st": "lane", "s": 0.0, "v": G.LAUNCH_V_MAX})
 	var miny2 := INF
-	var maxr2 := 0.0
+	var minx2 := INF
 	var exited := false
-	for f in 300:
+	for f in 320:
 		await get_tree().physics_frame
 		if not is_instance_valid(sp):
 			break
 		miny2 = minf(miny2, sp.position.y)
 		if sp.has_meta("lrail_done"):
 			exited = true
-			if sp.position.y < G.ARC_CY:
-				maxr2 = maxf(maxr2, sp.position.distance_to(ctr))
-	_check("full_power_rail", exited and maxr2 <= FRAME_IN + 2.0 and miny2 <= TOP + 40.0,
-		"maxr=%.1f miny=%.1f 出軌=%s" % [maxr2, miny2, exited])
+			minx2 = minf(minx2, sp.position.x)
+	_check("full_power_flat", exited and miny2 <= FLAT + 30.0, "miny=%.1f 出軌=%s" % [miny2, exited])
+	_check("full_power_left", minx2 <= LEFTX + 24.0, "最左 x=%.1f（左欄球心 %.0f）" % [minx2, LEFTX])
 	game.balls.balls.erase(sp)
 	if is_instance_valid(sp):
 		sp.free()
 
-	# ⑦ 格子貼合：弧內壁以外的角落算「盤面外」，弧裡面照常放
+	# ⑦ 格子：屋頂整個在盤面上方，0 格被吃掉；左上角照樣能擺
 	var bad: Array = []
 	for cx in G.COLS:
 		for cy in 12:
 			if game.board.blocked_cell(cx, cy):
 				bad.append(Vector2i(cx, cy))
 	print("ROOF blocked_cells=%d %s" % [bad.size(), str(bad)])
-	_check("roof_cell_count", bad.size() >= 4 and bad.size() <= 10, "n=%d" % bad.size())
-	var chk_bad: Dictionary = game.board.place_check("sparrow", 0, 0, 1, 1, -1, 0, [], true)
-	_check("roof_reject", String(chk_bad.get("reason", "")) == "roof", str(chk_bad.get("reason")))
-	var chk_ok: Dictionary = game.board.place_check("sparrow", 4, 0, 1, 1, -1, 0, [], true)
-	_check("roof_allow_inside", bool(chk_ok.get("ok", false)), str(chk_ok.get("reason")))
+	_check("roof_cell_count", bad.is_empty(), "n=%d" % bad.size())
+	var chk_ok: Dictionary = game.board.place_check("sparrow", 0, 0, 1, 1, -1, 0, [], true)
+	_check("roof_allow_corner", bool(chk_ok.get("ok", false)), str(chk_ok.get("reason")))
 
 	print("ROOF RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])
 	get_tree().quit()

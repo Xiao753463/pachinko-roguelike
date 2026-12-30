@@ -27,25 +27,34 @@ const BALL_R := 25.0
 const BALL_SPEED := 1.45   # v4.84：1.15 → 1.45，一進場就快
 const BALL_GRAVITY := 1.10 * BALL_SPEED * BALL_SPEED   # v4.57：0.82 → 1.10
 
-# --- 發射軌道（v6.3：台灣夜市彈珠台「屋頂圓弧」） ---
-# 屋頂就是機台外框：右側純垂直發射道 → 上半圓拱（屋頂）→ 左側沿外牆垂直落下。
-# 球不是靠碰撞在通道裡彈，而是「貼軌狀態機」把它約束在球心線上（見 launch_rail.gd / ball_mgr._advance_lrail）：
-#   狀態 A：發射道純垂直上升，v -= g·dt
-#   狀態 B：貼合屋頂圓弧（極座標 theta：右 3 點鐘 0 → 頂端 -π/2 → 左 9 點鐘 -π），
-#           a_t = -g·cos(theta)、v += a_t·dt、theta -= (v/r)·dt，
-#           當 v²/r < -g·sin(theta)（重力朝圓心分量 > 離心力）就脫軌 → 狀態 C 自由落下
-#   狀態 C：一般物理（重力＋釘子碰撞）
+# --- 機台外框（v6.5：台灣夜市彈珠台「平頂＋左右兩個 90° 小圓角」＝倒 U 型圓角矩形） ---
+# 外框只包住盤面整個矩形，頂端壓在資訊列（y≤52）＋代幣／道具架（56..86）之下，不再像半圓拱門衝到畫面最上面。
+# 平頂水平段長度 = 總寬 − 2R ≈ 71% 總寬（規格 64–76%），R ≈ 總寬 14%（規格 12–18%），且 R = 3.8×球半徑。
+# 右側純垂直發射道直接接右上 90° 圓角的內壁，中間沒有斷開的通道、也沒有懸空的青色弧線。
 const RAIL_CH_X := 675.0        # 發射道球心線 x
-const RAIL_W := 39.0            # 軌道／外框半寬（球半徑 25 剛好躺在溝裡）
-const ARC_CX := 378.5           # 屋頂圓心 x（左右兩端 x = 82 / 675）
-const ARC_CY := 392.0           # 屋頂圓心 y（＝左右兩端的球心高度，已在盤面頂端 239 之下）
-const RAIL_R_PATH := 296.5      # 球心貼軌半徑 r（＝外框內緣半徑 − 球半徑）
-# 力道 → 離手初速（狀態 A 的 vy = -v）。校準依據（g=2267、發射道高 654、拱高 r=296.5）：
-#   剛好爬到圓弧入口：sqrt(2·g·654) ≈ 1,723
-#   貼過頭頂不脫軌：sqrt(2·g·654 + 3·g·r) ≈ 2,232
-# 所以 0% → 2100 只在右肩就脫軌、58% → 約在頭頂前中段（theta≈-82°）脫軌、100% → 一路滑到左側出口。
-const LAUNCH_V_MIN := 1735.0    # 0%：剛好爬到屋頂圓弧入口（1722 是理論值），再低就滑回拉把
-const LAUNCH_V_MAX := 2320.0    # 100%：貼過頭頂一路滑到左側（2245 剛好能過頭頂 + 左側落下）
+const RAIL_W := 25.0            # 軌道半寬（＝球半徑：球剛好躺在溝裡，右牆往上無縫接圓角）
+const FRAME_L := 40.0           # 外框左緣
+const FRAME_R := 715.0          # 外框右緣（含右側發射道）
+const FRAME_T := 92.0           # 外框上緣（代幣／道具架那一列的正下方）
+const FRAME_TH := 15.0          # 框厚（雙線金屬感）
+const FRAME_IN_L := FRAME_L + FRAME_TH      # 55：內壁左（＝盤面 FX0）
+const FRAME_IN_R := FRAME_R - FRAME_TH      # 700：內壁右（＝發射道外牆）
+const FRAME_IN_T := FRAME_T + FRAME_TH      # 107：內壁頂（平頂天花板）
+const CORNER_R := 96.0          # 內壁圓角半徑（≈ 總寬 675 的 14%；3.84×球半徑，不會像折角）
+const ROOF_WALL_R := CORNER_R   # 屋頂內壁圓角半徑（球心空間的半徑見 RAIL_R_PATH）
+# 球心貼壁半徑 r = R − 球半徑；平頂球心高度＝內壁頂 + 球半徑；圓角圓心＝(貼壁端點, 平頂球心 + r)
+const RAIL_R_PATH := CORNER_R - BALL_R                    # 71
+const RAIL_FLAT_Y := FRAME_IN_T + BALL_R                  # 132：平頂區球心高度
+const CORNER_TR_X := RAIL_CH_X - RAIL_R_PATH              # 604：右上圓角圓心 x（＝平頂右端）
+const CORNER_TL_X := FRAME_IN_L + BALL_R + RAIL_R_PATH    # 151：左上圓角圓心 x（＝平頂左端）
+const CORNER_Y := RAIL_FLAT_Y + RAIL_R_PATH               # 203：兩個圓角的圓心 y（＝發射道頂端）
+const RAIL_LEFT_X := FRAME_IN_L + BALL_R                  # 80：左側內壁的球心 x
+# 力道 → 離手初速（狀態 A 的 vy = -v）。校準依據（g=2267、發射道高 LAUNCH_Y−CORNER_Y=843、r=71）：
+#   剛好爬到右上圓角入口：sqrt(2·g·843) ≈ 1,955
+#   貼過整段平頂不掉出 r：sqrt(2·g·843 + 2·g·r + v_flat²)，v_flat ≈ 1,810（Δy=0.5·g·(L/v)² < r）
+# 所以 0% 只在右上圓角就失速、58% 在平頂中段落進中央、100% 貼過平頂順著左上圓角掉進最左欄。
+const LAUNCH_V_MIN := 1955.0    # 0%：剛好爬到圓角入口（1955 是理論值），再低就滑回拉把
+const LAUNCH_V_MAX := 2760.0    # 100%：貼過整段平頂（Δy≈67 < r=71），左上圓角落進最左欄
 const LAUNCH_Y := 1046.0
 
 # 拉把：拉到底 120 px，力道在最小與最大之間線性對應（太輕會上不去，球會滾回拉把）
@@ -55,7 +64,7 @@ const PULL_MAX := 120.0
 const KNOB_Y := 1006.0
 
 # 機台上方軌道頭部：屋頂（球的硬上限）、盤面頂端、軌道槽底
-const HEAD_ROOF := 71.0        # 頭部屋頂（畫面上盤面背景的上緣，純視覺）
+const HEAD_ROOF := 101.0       # 盤面背景上緣（＝外框內壁頂 107 − 6，整塊面板收在屋頂之下）
 const HEAD_CEIL := 12.0         # v4.72e：物理天花板再拉到最頂（球心最低 37），讓球可以「衝上天」
 const RAIL_BOT := 1050.0        # 軌道槽底（彈簧與通道牆的下端）
 
@@ -70,28 +79,35 @@ const REGION_SKY_END := 7
 const REGION_SEA_START := 14
 
 
-static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:
-	return Rect2(FX0 + float(cx) * CELL, FY0 + float(cy) * CELL,
+# 力道（0～1）→ 離手初速。v6.5 用 2.4 次方曲線：低段力道幾乎只是「爬不上屋頂就滑回拉把」，
+# 60% 剛好畫出高弧線落進盤面中段，滿力（10 格）才貼過平頂、順著左上圓角落進最左欄。
+static func launch_speed(power: float) -> float:
+	var p := clampf(power, 0.0, 1.0)
+	return lerpf(LAUNCH_V_MIN, LAUNCH_V_MAX, pow(p, 2.4))
+
+
+static func cell_rect(cx: int, cy: int, w: int, h: int) -> Rect2:	return Rect2(FX0 + float(cx) * CELL, FY0 + float(cy) * CELL,
 		float(w) * CELL, float(h) * CELL)
 
 
-# v6.4：屋頂是圓弧也是會撞的牆，所以「盤面」只到弧的內壁為止 —— 最上面幾列的左右角落會被弧吃掉
-const ROOF_WALL_R := RAIL_R_PATH + BALL_R   # 321.5：外框內壁半徑（球心 296.5 ＋ 球半徑 25）
+# v6.5：屋頂是「平頂＋兩個 90° 小圓角」，天花板只在外框高度（y < CORNER_Y）才有意義；
+# 盤面（FY0 = 239 起）整個都在屋頂之下，所以一格都不會被吃掉。
 
-# 這個 x 上「盤面天花板」的高度（屋頂內壁）；x 不在弧的範圍內就回一個很負的值（＝不影響）
-# r 可以傳比內壁更小的半徑，畫虛線框時往盤面內縮幾 px 才不會被外框蓋住
-static func roof_y_at(x: float, r := ROOF_WALL_R) -> float:
-	var dx := absf(x - ARC_CX)
-	if dx > r:
-		return -1.0e9
-	return ARC_CY - sqrt(maxf(0.0, r * r - dx * dx))
+# 這個 x 上「盤面天花板」的高度（球心可達的高度：平頂＝RAIL_FLAT_Y，圓角區＝沿弧下彎）
+# x 落在兩個圓角之外（貼左右內壁）就回傳圓角端點的高度。整條都在盤面頂端之上，畫格線時不會裁到東西。
+static func roof_y_at(x: float, r := RAIL_R_PATH) -> float:
+	if x >= CORNER_TL_X and x <= CORNER_TR_X:
+		return RAIL_FLAT_Y
+	var cx := CORNER_TL_X if x < CORNER_TL_X else CORNER_TR_X
+	var dx := minf(absf(x - cx), r)
+	return CORNER_Y - sqrt(maxf(0.0, r * r - dx * dx))
 
 
-# 這一點在不在屋頂弧的內側空間（＝球跑得到、零件擺得下的地方）
+# 這一點在不在屋頂的內側空間（＝球跑得到、零件擺得下的地方）
 static func in_roof_room(p: Vector2) -> bool:
-	if p.y >= ARC_CY:
-		return true
-	return p.distance_to(Vector2(ARC_CX, ARC_CY)) <= ROOF_WALL_R - 1.0
+	if p.y >= CORNER_Y:
+		return p.x >= FRAME_IN_L and p.x <= FRAME_IN_R
+	return p.y > roof_y_at(p.x) - 1.0
 
 
 static func cell_center(cx: float, cy: float, w: float, h: float) -> Vector2:

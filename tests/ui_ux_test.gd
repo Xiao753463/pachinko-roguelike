@@ -221,16 +221,11 @@ func _shelf_drag_quiet() -> bool:
 	return ok and game.hover_relic == "hud:0"
 
 
-# 某個方框離軌道（v6.2 橢圓拱門＋發射道帶狀外殼＋沿軌道跑的小豬）最近多遠；< 0 就是重疊
+# 某個方框離軌道（v6.5 平頂＋左右小圓角外框＋沿軌道跑的小豬）最近多遠；< 0 就是重疊
 func _rail_gap(r: Rect2) -> float:
 	var nr = preload("res://scripts/v4/launch_rail.gd").new()
-	var pts: Array = []
-	for i in 51:
-		pts.append(nr.pos_at(-PI * float(i) / 50.0))
-	pts.append(Vector2(G.RAIL_CH_X, G.RAIL_BOT))
-	pts.append(Vector2(G.RAIL_CH_X, G.LAUNCH_Y))
 	var gap := INF
-	for q in pts:
+	for q in nr.path_pts():
 		var p: Vector2 = q
 		gap = minf(gap, p.distance_to(p.clamp(r.position, r.end)) - (G.RAIL_W + 2.0))
 	return gap
@@ -241,7 +236,7 @@ func _rail_gap(r: Rect2) -> float:
 # 所以這裡只保證「HUD 不蓋到發射道與拉把」——球從拉把一路爬上去的整段都看得見。
 func _lane_gap(r: Rect2) -> float:
 	var gap := INF
-	var y := G.ARC_CY
+	var y := G.CORNER_Y
 	while y <= G.LAUNCH_Y:
 		var p := Vector2(G.RAIL_CH_X, y)
 		gap = minf(gap, p.distance_to(p.clamp(r.position, r.end)) - (G.RAIL_W + 2.0))
