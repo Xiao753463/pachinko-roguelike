@@ -66,6 +66,23 @@ func _ready() -> void:
 	# 回園區：點一下抓起一隻草原動物、拖到水族館（棲地亮紅＋提示），再點一下看牠跑回去
 	game.zoo._press(Vector2(game.zoo.TOG.get_center().x - 40.0, game.zoo.TOG.get_center().y))
 	await _frames(12)
+
+	# 游標懸停在大象上 → 資訊卡自己彈出來（卡片躲到牠另一側）
+	if elephant != null:
+		game.zoo.mouse = (elephant as Node2D).position
+		await _frames(40)
+		await _save("v68_hover")
+		# 抓在手上也彈卡
+		game.zoo._press((elephant as Node2D).position)
+		game.zoo._release((elephant as Node2D).position)
+		game.zoo._drag_update(Vector2(360, 800))
+		await _frames(26)
+		await _save("v68_grab_card")
+		game.zoo._press(Vector2(360, 800))
+		game.zoo._release(Vector2(360, 800))
+		await _frames(12)
+		game.zoo.mouse = Vector2(360, 1396)
+		await _frames(30)
 	var lion = null
 	for node in game.zoo.animals:
 		if String(node.id) == "lion":

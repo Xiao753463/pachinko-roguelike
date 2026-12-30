@@ -48,20 +48,28 @@ func _ready() -> void:
 
 	# ① 待機 0.6 秒
 	await _record(18)
-	# ② 點一下 → 抓起來（手指離開也還抓著，之後跟著指標跑）
-	game.zoo._press(lp)
-	game.zoo._release(lp)
-	await _record(10)
-	# ③ 指標慢慢移到水族館（不用按住，動物一路跟過去）
-	var from := lp
+	# ② 游標懸停在獅子身上 → 資訊卡自己彈出來
+	for i in 36:
+		game.zoo.mouse = (lion as Node2D).position
+		await _record(1)
+	await _record(18)
+	# ③ 指標移開一點 → 卡片收起
+	game.zoo.mouse = Vector2(120, 940)
+	await _record(22)
+	# ④ 點一下 → 抓起來（手指離開也還抓著，卡片換成跟著牠跑）
+	var lp2: Vector2 = (lion as Node2D).position
+	game.zoo._press(lp2)
+	game.zoo._release(lp2)
+	await _record(12)
+	# ⑤ 指標慢慢移到水族館（不用按住，動物一路跟過去）
 	var to := Vector2(372, 1090)
 	for i in 60:
 		var k := float(i + 1) / 60.0
-		game.zoo._drag_update(from.lerp(to, k) + Vector2(sin(float(i) * 0.6) * 10.0, 0))
+		game.zoo._drag_update(lp2.lerp(to, k) + Vector2(sin(float(i) * 0.6) * 10.0, 0))
 		await _record(1)
-	# ④ 抓著停在別人家 1.2 秒（棲地轉紅＋提示）
+	# ⑥ 抓著停在別人家 1.2 秒（棲地轉紅＋提示）
 	await _record(72)
-	# ⑤ 再點一下 → 放下，牠自己慢慢跑回家
+	# ⑦ 再點一下 → 放下，牠自己慢慢跑回家
 	game.zoo._press(to)
 	game.zoo._release(to)
 	await _record(200)

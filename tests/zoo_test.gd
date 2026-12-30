@@ -83,7 +83,23 @@ func _ready() -> void:
 		"dist=%.1f" % (a as Node2D).position.distance_to(to0))
 	_check("zoo_tap_drop_stays", not bool(a.is_homing()), "state=%s" % a.state)
 
-	# ⑥ 切清單、篩選、點卡片
+	# ⑥ 游標懸停 0.35 秒 → 彈資訊卡（不凍結、不壓暗，卡片自動躲到動物另一側）
+	zoo.close_card()
+	var hv = zoo.animals[0]
+	zoo.mouse = (hv as Node2D).position
+	for i in 26:
+		zoo._process(1.0 / 60.0)
+	_check("zoo_hover_card", zoo.card_open and zoo.sel_id == String(hv.id), "sel=%s" % zoo.sel_id)
+	_check("zoo_hover_no_freeze", not bool(hv.frozen) and float(hv.modulate.r) > 0.95,
+		"frozen=%s mod=%.2f" % [str(hv.frozen), float(hv.modulate.r)])
+	_check("zoo_hover_card_side", zoo.card_hi == ((hv as Node2D).position.y >= 730.0), "hi=%s" % str(zoo.card_hi))
+	_check("zoo_hover_card_avoids", not zoo._card_rect().grow(6.0).has_point((hv as Node2D).position),
+		str(zoo._card_rect()))
+	zoo.mouse = Vector2(360, 1396)
+	zoo._process(1.0 / 60.0)
+	_check("zoo_hover_card_closes", not zoo.card_open, "card=%s" % str(zoo.card_open))
+
+	# ⑦ 切清單、篩選、點卡片
 	zoo._press(Vector2(zoo.TOG.get_center().x + 40.0, zoo.TOG.get_center().y))
 	_check("zoo_list_mode", zoo.mode == "list")
 	_check("zoo_list_hides_park", not zoo.c_sky.visible and zoo.list_box.visible)
@@ -133,6 +149,11 @@ func _ready() -> void:
 	zoo._release(lp)
 	_check("zoo_grabbed", zoo.held_node == land_node, "點一下抓起來（不用拖）")
 	_check("zoo_grab_on_top", (land_node as Node2D).get_parent() == zoo.c_drag)
+	# 抓在手上就直接彈資訊卡，而且卡片躲到牠的另一側
+	zoo._process(1.0 / 60.0)
+	_check("zoo_grab_card", zoo.card_open and zoo.sel_id == String(land_node.id) and zoo.peek, "sel=%s" % zoo.sel_id)
+	_check("zoo_grab_card_avoids", not zoo._card_rect().grow(6.0).has_point((land_node as Node2D).position),
+		str(zoo._card_rect()))
 	var drag_to := lp + Vector2(120, -60)
 	zoo._drag_update(drag_to)
 	for i in 40:

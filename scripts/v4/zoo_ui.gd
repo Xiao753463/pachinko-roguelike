@@ -24,6 +24,12 @@ var filter := "all"         # all｜sky｜land｜sea
 var list_scroll := 0.0
 var card_t := 0.0           # 資訊卡滑出進度 0～1
 var card_open := false
+var peek := false           # 這張卡是「看資訊」用：不凍結、不壓暗、不畫選取圈
+var card_hi := false        # 卡片靠上半邊（動物在下半部時，卡片才不會蓋住牠）
+var dwell := 0.0            # 游標停在同隻動物上的時間
+var dwell_id := ""
+var mouse := Vector2(-500, -500)
+const HOVER_DELAY := 0.35   # 懸停多久才彈卡（避免掃過去一直閃）
 
 const BIRD := Rect2(14, 114, 692, 315)
 const LAND := Rect2(14, 429, 692, 544)
@@ -68,6 +74,7 @@ var c_sky: Node2D = null
 var c_land: Node2D = null
 var c_sea: Node2D = null
 var c_drag: Node2D = null          # 抓在手上的動物：畫在所有人上面（卡片仍在它之上）
+var c_hold: Node2D = null          # 抓取提示膠囊（在動物之上、卡片之下）
 
 var press_pos := Vector2.ZERO
 var press_node = null              # 舊拖曳流程保留（清單／卡片仍會用到）
@@ -98,6 +105,7 @@ func _build_nodes() -> void:
 	c_sea = _mk_sort()
 	c_drag = Node2D.new()
 	add_child(c_drag)
+	c_hold = _mk_box("hold")     # 抓在手上的提示膠囊：畫在所有動物之上，不會被鄰居蓋住
 	list_box = _mk_box("list")
 	card_box = _mk_box("card")
 
@@ -141,6 +149,11 @@ func open_zoo() -> void:
 	list_scroll = 0.0
 	card_open = false
 	card_t = 0.0
+	peek = false
+	card_hi = false
+	dwell = 0.0
+	dwell_id = ""
+	mouse = Vector2(-500, -500)
 	sel_id = ""
 	sel_node = null
 	rebuild()
@@ -162,6 +175,9 @@ func close() -> void:
 	open = false
 	visible = false
 	card_open = false
+	peek = false
+	dwell = 0.0
+	dwell_id = ""
 	sel_id = ""
 	sel_node = null
 	set_process(false)
@@ -170,12 +186,57 @@ func close() -> void:
 func _process(delta: float) -> void:
 	if not open:
 		return
+	_tick_peek(delta)
 	var goal := 1.0 if card_open else 0.0
 	card_t = move_toward(card_t, goal, delta * 6.5)
 	queue_redraw()
-	for b in [bg_box, ring_box, list_box, card_box]:
+	for b in [bg_box, ring_box, c_hold, list_box, card_box]:
 		if b != null and (b as Node2D).visible:
 			(b as Node2D).queue_redraw()
+
+
+# 懸停／抓在手上都會彈資訊卡（peek）：卡片自動躲到動物的另一側，不會蓋住牠
+func _tick_peek(delta: float) -> void:
+	if mode != "park":
+		return
+	if held_node != null and is_instance_valid(held_node):
+		var hi := (held_node as Node2D).position.y >= 730.0
+		if not card_open or not peek or sel_id != String(held_node.id) or card_hi != hi:
+			sel_id = String(held_node.id)
+			sel_node = null
+			peek = true
+			card_open = true
+			card_hi = hi
+			queue_redraw()
+		return
+	var hov = _hit_animal(mouse)
+	if hov == null:
+		if card_open and peek:
+			close_card()
+		dwell = 0.0
+		dwell_id = ""
+		return
+	var id := String(hov.id)
+	if id != dwell_id:
+		dwell_id = id
+		dwell = 0.0
+		if card_open and peek:
+			# 卡片已經開著就無縫換成新的一隻，不用再等延遲
+			_peek(hov)
+			dwell = HOVER_DELAY
+		return
+	dwell += delta
+	if dwell >= HOVER_DELAY and not card_open:
+		_peek(hov)
+
+
+func _peek(node) -> void:
+	sel_id = String(node.id)
+	sel_node = null
+	peek = true
+	card_open = true
+	card_hi = (node as Node2D).position.y >= 730.0
+	queue_redraw()
 
 
 # ---------------------------------------------------------------- 持有清單
@@ -458,6 +519,7 @@ func input_event(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseButton:
 		var p := _pos(ev)
+		mouse = p
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			if ev.pressed:
 				press_pos = p
@@ -471,6 +533,7 @@ func input_event(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseMotion:
 		var q := _pos(ev)
+		mouse = q
 		if held_node != null:
 			_drag_update(q)
 			return
@@ -510,6 +573,10 @@ func _press(p: Vector2) -> void:
 				filter = String(key["key"])
 				list_scroll = 0.0
 				return
+	# 手上還抓著一隻：這一點就是「放下」（卡片開著也照放，不讓卡片吃掉手勢）
+	if held_node != null and is_instance_valid(held_node):
+		_drop(p)
+		return
 	if card_open:
 		if _card_close_rect().has_point(p):
 			close_card()
@@ -517,17 +584,16 @@ func _press(p: Vector2) -> void:
 		if _card_rect().has_point(p):
 			drag_card = true
 			return
-		# 點在卡片外：先收卡片，這一指照樣可以順手把動物抓起來
-		close_card()
-	# 手上還抓著一隻：這一點就是「放下」
-	if held_node != null and is_instance_valid(held_node):
-		_drop(p)
-		return
+		# 卡片外：園區這一指直接點抓動物（資訊卡會自己換成新的一隻），清單則收起
+		if mode != "park":
+			close_card()
 	if mode == "park":
 		# 點一下就把動物抓起來（不用拖），牠之後會跟著指標／手指跑
 		var n := _hit_animal(p)
 		if n != null:
 			_grab(n, p)
+		elif card_open:
+			close_card()
 		return
 	drag_list = true
 	drag_from = list_scroll
@@ -546,7 +612,7 @@ func _release(p: Vector2) -> void:
 # ---------------------------------------------------------------- 抓起／放下
 func _grab(node, p: Vector2) -> void:
 	press_node = null
-	if card_open:
+	if card_open and not peek:
 		close_card()
 	held_node = node
 	# 抓的位置保留一點偏移，點在動物邊緣時不會突然被吸到正中央
@@ -629,6 +695,8 @@ func _hit_animal(p: Vector2) -> Node2D:
 func _select(node) -> void:
 	sel_id = String(node.id)
 	sel_node = node
+	peek = false
+	card_hi = false
 	card_open = true
 	for a in animals:
 		(a as Node2D).set_selected(a == node)
@@ -640,6 +708,8 @@ func _select(node) -> void:
 func _select_by_id(id: String) -> void:
 	sel_id = id
 	sel_node = null
+	peek = false
+	card_hi = false
 	card_open = true
 	for a in animals:
 		(a as Node2D).set_selected(String((a as Node2D).id) == id)
@@ -650,8 +720,11 @@ func _select_by_id(id: String) -> void:
 
 func close_card() -> void:
 	card_open = false
+	peek = false
 	sel_id = ""
 	sel_node = null
+	dwell = 0.0
+	dwell_id = ""
 	for a in animals:
 		(a as Node2D).set_selected(false)
 		(a as Node2D).set_frozen(false)
@@ -661,7 +734,7 @@ func close_card() -> void:
 
 func _apply_visibility() -> void:
 	var park := mode == "park"
-	for c in [c_sky, c_land, c_sea, c_drag]:
+	for c in [c_sky, c_land, c_sea, c_drag, c_hold]:
 		(c as Node2D).visible = park
 	ring_box.visible = park
 	list_box.visible = not park
@@ -680,6 +753,8 @@ func paint_box(which: String, ci: CanvasItem) -> void:
 	match which:
 		"ring":
 			_paint_ring(ci)
+		"hold":
+			_paint_hold(ci)
 		"list":
 			_paint_list(ci)
 		"card":
@@ -810,7 +885,7 @@ func _habitat_sea(ci: CanvasItem, r: Rect2) -> void:
 
 
 func _paint_ring(ci: CanvasItem) -> void:
-	# 抓著動物時：牠自己的棲地整區亮起來；放到別人家的話轉紅並提示會自己跑回去
+	# 抓著動物時：牠自己的棲地整區亮起來；放到別人家的話轉紅
 	if held_node != null and is_instance_valid(held_node):
 		var hb := held_habitat()
 		if hb.size.x > 0.0:
@@ -820,32 +895,6 @@ func _paint_ring(ci: CanvasItem) -> void:
 				else Color(0.55, 1.0, 0.62, 0.35 + 0.30 * pulse2)
 			ci.draw_rect(hb, Color(col.r, col.g, col.b, 0.10), true)
 			ci.draw_rect(hb, col, false, 4.0)
-			if outside:
-				var rg := String(DB.def(String(held_node.id)).get("region", "land"))
-				var msg := "再點一下放下，牠會自己走回" + String(region_label.get(rg, ""))
-				var hp: Vector2 = (held_node as Node2D).position
-				var lift := maxf(104.0, float((held_node as Node2D).hit_radius()) + 62.0)
-				var ty := clampf(hp.y - lift, 150.0, 1230.0)
-				var tw := font.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-				var pill := Rect2(hp.x - tw * 0.5 - 14.0, ty - 23.0, tw + 28.0, 34.0)
-				pill.position.x = clampf(pill.position.x, 16.0, 704.0 - pill.size.x)
-				COMIC.rrect(ci, pill, 12.0, Color(0.08, 0.05, 0.14, 0.78))
-				COMIC.rrect_outline(ci, pill, 12.0, Color(1.0, 0.72, 0.45, 0.9), 2.5)
-				COMIC.ctext(ci, font, pill.get_center().x, pill.get_center().y + 6.0, msg, 17,
-					Color(1.0, 0.95, 0.82, 0.98), 0.0)
-			if not outside:
-				# 在自己家：只提示怎麼放，不喊回家
-				var m2 := "再點一下放下"
-				var hp2: Vector2 = (held_node as Node2D).position
-				var tw2 := font.get_string_size(m2, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-				var p2 := Rect2(hp2.x - tw2 * 0.5 - 14.0,
-					clampf(hp2.y - maxf(104.0, float((held_node as Node2D).hit_radius()) + 62.0), 150.0, 1230.0) - 23.0,
-					tw2 + 28.0, 34.0)
-				p2.position.x = clampf(p2.position.x, 16.0, 704.0 - p2.size.x)
-				COMIC.rrect(ci, p2, 12.0, Color(0.08, 0.05, 0.14, 0.78))
-				COMIC.rrect_outline(ci, p2, 12.0, Color(0.62, 1.0, 0.70, 0.72), 2.5)
-				COMIC.ctext(ci, font, p2.get_center().x, p2.get_center().y + 6.0, m2, 17,
-					Color(1.0, 0.95, 0.82, 0.98), 0.0)
 	if sel_node == null or not is_instance_valid(sel_node):
 		return
 	var node = sel_node
@@ -857,6 +906,28 @@ func _paint_ring(ci: CanvasItem) -> void:
 	ci.draw_arc(Vector2.ZERO, rw * pulse, 0.0, TAU, 40, Color(1.0, 0.82, 0.25, 0.95), 6.0)
 	ci.draw_arc(Vector2.ZERO, rw * pulse + 7.0, 0.0, TAU, 40, Color(1.0, 1.0, 1.0, 0.80), 3.0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 抓取提示膠囊：畫在動物之上（c_hold），不會被隔壁的動物壓住
+func _paint_hold(ci: CanvasItem) -> void:
+	if held_node == null or not is_instance_valid(held_node):
+		return
+	var rg := String(DB.def(String(held_node.id)).get("region", "land"))
+	var outside := not held_habitat().has_point((held_node as Node2D).position)
+	var msg := "再點一下放下"
+	if outside:
+		msg = "再點一下放下，牠會自己走回" + String(region_label.get(rg, ""))
+	var hp: Vector2 = (held_node as Node2D).position
+	var lift := maxf(104.0, float((held_node as Node2D).hit_radius()) + 62.0)
+	var ty := clampf(hp.y - lift, 150.0, 1230.0)
+	var tw := font.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+	var pill := Rect2(hp.x - tw * 0.5 - 14.0, ty - 23.0, tw + 28.0, 34.0)
+	pill.position.x = clampf(pill.position.x, 16.0, 704.0 - pill.size.x)
+	COMIC.rrect(ci, pill, 12.0, Color(0.08, 0.05, 0.14, 0.82))
+	var edge := Color(1.0, 0.72, 0.45, 0.92) if outside else Color(0.62, 1.0, 0.70, 0.72)
+	COMIC.rrect_outline(ci, pill, 12.0, edge, 2.5)
+	COMIC.ctext(ci, font, pill.get_center().x, pill.get_center().y + 6.0, msg, 17,
+		Color(1.0, 0.95, 0.82, 0.98), 0.0)
 
 
 # ---------------------------------------------------------------- 清單
@@ -975,6 +1046,8 @@ func _card_rect() -> Rect2:
 		if not d.is_empty():
 			var lines := _wrap(String(d.get("desc", "")), 476.0, 16)
 			h = clampf(150.0 + 23.0 * float(lines.size()) + 118.0, CARD_H_MIN, CARD_H_MAX)
+	if card_hi:
+		return Rect2(10.0, 118.0, CARD_W, h)
 	return Rect2(10.0, 1430.0 - h - 10.0, CARD_W, h)
 
 
@@ -991,7 +1064,8 @@ func _paint_card(ci: CanvasItem) -> void:
 		return
 	var ease := 1.0 - pow(1.0 - card_t, 3.0)
 	var r := _card_rect()
-	var dy := (1.0 - ease) * (r.size.y + 26.0)
+	var slide := (1.0 - ease) * (r.size.y + 26.0)
+	var dy := slide if not card_hi else -slide
 	ci.draw_set_transform(Vector2(0, dy), 0.0, Vector2.ONE)
 	COMIC.rrect(ci, Rect2(r.position + Vector2(0, 8), r.size), 28.0, Color(0.02, 0.01, 0.05, 0.55))
 	COMIC.rrect(ci, r, 28.0, COMIC.CREAM)
