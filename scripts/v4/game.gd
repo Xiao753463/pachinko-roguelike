@@ -22,6 +22,7 @@ const HAZ = preload("res://scripts/v4/hazard_art.gd")
 const RDB = preload("res://scripts/v4/relic_db.gd")
 const RART = preload("res://scripts/v4/relic_art.gd")
 const TestTools = preload("res://scripts/v4/test_tools.gd")
+const ZooScript = preload("res://scripts/v4/zoo_ui.gd")     # v6.8 活體動物園背包（純展示）
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -146,6 +147,8 @@ const CDX_X := 26.0
 const CDX_Y := 200.0
 const CDX_GAP := 4.0
 const CDX_OPEN := Rect2(226, 792, 268, 46)
+const ZOO_BTN := Rect2(432, 6, 156, 42)   # v6.8 動物園入口（HUD 右上，平頂 y=92 之上）
+var zoo = null                            # v6.8 ZooUI：純展示層，不碰物理
 const CDX_BOTTOM := 1312.0  # 卡片區下緣：畫面加高到 1430 後往下用滿，39 張排 10 列也不必壓矮
 const CDX_TAB_PARTS := Rect2(28, 1326, 154, 50)
 const CDX_TAB_BALLS := Rect2(192, 1326, 154, 50)
@@ -539,6 +542,9 @@ func _ready() -> void:
 	codex_tip.host = self
 	codex_tip.tips = true
 	overlay.add_child(codex_tip)
+	zoo = ZooScript.new()
+	zoo.host = self
+	overlay.add_child(zoo)
 	seed(Time.get_ticks_usec())
 	# 直接執行遊戲（Game.tscn 是主場景）才先播序章；測試場景把遊戲掛在 SubViewport 底下，維持封面
 	if get_parent() == get_tree().root and not prologue_seen:
@@ -3513,6 +3519,10 @@ func on_ball_missed(pos: Vector2, reason: String) -> void:
 # 輸入
 # =====================================================================
 func _unhandled_input(event: InputEvent) -> void:
+	# v6.8 動物園背包：開著的時候吃下所有輸入（純展示層，不讓點擊漏到盤面）
+	if zoo != null and zoo.is_open():
+		zoo.input_event(event)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		# v5.1 隱藏測試關：F2 任何時候都有效（含序章、標題畫面）
 		if event.keycode == KEY_F2:
@@ -3614,6 +3624,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					queue_redraw()
 				elif state == "select" or state == "shop":
 					_codex_open()
+				return
+			KEY_Z:
+				# v6.8 動物園：任何可以看牌庫的畫面都能打開（不對局中）
+				if _zoo_ok():
+					_zoo_open()
 				return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -3856,6 +3871,10 @@ func _on_press(pos: Vector2) -> void:
 	# 關卡開場卡：點一下就淡出，但這次點擊照常往下處理，不會擋操作
 	if intro_t > INTRO_FADE:
 		intro_t = INTRO_FADE
+	# v6.8 動物園入口（HUD 右上）
+	if ZOO_BTN.has_point(pos) and _zoo_ok():
+		_zoo_open()
+		return
 	if state == "codex":
 		if CDX_TAB_PARTS.has_point(pos):
 			codex_tab = 0
@@ -5797,6 +5816,14 @@ func _draw_hud(font: Font) -> void:
 		COMIC.text(self, font, Vector2(150, 74), "★隱藏測試關（F2 關閉）・發射 ∞・派遣點 ∞", 11, COMIC.RED, 0.0)
 	if hover_ball >= 0:
 		_draw_ball_tip(font)
+	# v6.8 動物園入口：右上角奶油膠囊（在平頂 y=92 之上，不壓 HUD 資訊）
+	if _zoo_ok():
+		var zb := ZOO_BTN
+		COMIC.rrect(self, Rect2(zb.position + Vector2(0, 4), zb.size), 14.0, Color(0.03, 0.02, 0.06, 0.50))
+		COMIC.rrect(self, zb, 14.0, COMIC.CREAM)
+		COMIC.rrect_outline(self, zb, 14.0, C_INK, 3.5)
+		COMIC.disc(self, zb.position + Vector2(19, 21), 9.0, COMIC.RED, 2.0)
+		COMIC.ctext(self, font, zb.get_center().x + 8.0, zb.get_center().y + 7.0, "動物園　Z", 15, C_INK, 0.0)
 
 
 # 球種圖示列：發射處（拉把通道）左側，由右至左排，第 1 顆（目前）最靠拉把
@@ -8104,6 +8131,30 @@ func _codex_open() -> void:
 
 func _codex_parts_on() -> bool:
 	return state == "codex" and codex_tab == 0
+
+
+# =====================================================================
+# v6.8 動物園背包（純展示層）：任何看得到牌庫的畫面都能開，對局中不開
+# =====================================================================
+func _zoo_ok() -> bool:
+	if zoo == null or deck == null:
+		return false
+	return state == "build" or state == "aim" or state == "shop"
+
+
+func _zoo_open() -> void:
+	if not _zoo_ok():
+		return
+	# 手上抓著的零件先放回去，免得關掉動物園之後卡在半空中
+	if drag_idx >= 0:
+		_hold_cancel()
+	if move_idx >= 0:
+		_move_hold_cancel()
+	pend_move_idx = -1
+	hover_btn = ""
+	hover_codex = -1
+	zoo.open_zoo()
+	queue_redraw()
 
 
 func _codex_style() -> Dictionary:

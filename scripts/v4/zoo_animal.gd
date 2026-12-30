@@ -1,0 +1,209 @@
+extends Node2D
+
+# =====================================================================
+# ZooAnimal：園區裡的一隻展示動物（v6.8）
+#
+# 純展示、不依賴物理：只有 idle / walk 兩個狀態在跑，全部用位移與縮放，
+# 沒有 CollisionShape2D、沒有 RigidBody2D，也不會去碰 part_geom 的尺寸。
+#
+# 個性差異全部從 part_db 既有欄位推出來（不要在這裡寫死單一數值）：
+#   hold    ── 有 hold 的動物（會「抓／丟」的）＝急性子：hold 越短跑越快
+#   w × h   ── 佔格越大越慢、待機越久（大象、河馬、長頸鹿）
+#   flock   ── look.flock > 0 或 eff == "flock" 的群居動物，挑目標點時優先靠近同種
+# =====================================================================
+
+const ZART = preload("res://scripts/v4/zoo_art.gd")
+
+var id := ""
+var d: Dictionary = {}
+var home := Vector2.ZERO
+var bounds := Rect2()
+var base_k := 1.0
+var speed := 34.0
+var rest_lo := 0.7
+var rest_hi := 1.8
+var hop_freq := 0.0          # > 0：走路時用跳的（鳥、螃蟹、青蛙…）
+var hop_amp := 0.0
+var flock := false
+
+var state := "idle"
+var t := 0.0
+var face := 1
+var timer := 0.6
+var target := Vector2.ZERO
+var bob := 0.0
+var breathe := 0.0
+var selected := false
+var frozen := false
+var peers: Array = []
+var rng := RandomNumberGenerator.new()
+
+var _foot := Vector2.ONE
+var _size := Vector2.ONE
+var _squash := Vector2.ONE
+var territory := Rect2()
+var breathe_hz := 2.4
+
+
+func setup(animal_id: String, data: Dictionary, at: Vector2, k: float, area: Rect2,
+		tempo: Dictionary, seed_value: int) -> void:
+	id = animal_id
+	d = data
+	home = at
+	position = at
+	bounds = area
+	base_k = k
+	speed = float(tempo.get("speed", 34.0))
+	rest_lo = float(tempo.get("rest_lo", 0.7))
+	rest_hi = float(tempo.get("rest_hi", 1.8))
+	hop_freq = float(tempo.get("hop_freq", 0.0))
+	hop_amp = float(tempo.get("hop_amp", 0.0))
+	flock = bool(tempo.get("flock", false))
+	_squash = ZART.squash_of(d)
+	_foot = ZART.foot_px(d)
+	_size = _foot * _squash
+	territory = Rect2(at, Vector2.ZERO).grow(maxf(_size.x, _size.y) * 0.55)
+	breathe_hz = 2.0 if rest_hi > 2.0 else 2.6
+	if hop_freq > 0.0:
+		breathe_hz = 3.4
+	rng.seed = seed_value
+	t = rng.randf() * 3.0
+	timer = rng.randf_range(rest_lo, rest_hi)
+	_seed_offset = rng.randf() * TAU
+	queue_redraw()
+
+
+var _seed_offset := 0.0
+
+
+func hit_radius() -> float:
+	return ZART.zoo_hit_r(d) * base_k
+
+
+func visual_foot() -> float:
+	return position.y + _size.y * 0.5 * scale.y
+
+
+func visual_half_w() -> float:
+	return _size.x * 0.5 * absf(scale.x)
+
+
+# 這一隻動物自己會走動的地盤（給園區排場用：互相不重疊、也不會飄到別人家）
+func set_territory(r: Rect2) -> void:
+	var half := maxf(_size.x, _size.y) * 0.55
+	if r.size.x <= 0.0 or r.size.y <= 0.0:
+		territory = Rect2(home, Vector2.ZERO).grow(half)
+	else:
+		territory = r
+		if territory.size.x < _size.x:
+			territory = territory.grow_individual(_size.x * 0.5 - territory.size.x * 0.5, 0.0,
+				_size.x * 0.5 - territory.size.x * 0.5, 0.0)
+		if territory.size.y < _size.y * 0.5:
+			territory = territory.grow_individual(0.0, _size.y * 0.25 - territory.size.y * 0.5, 0.0,
+				_size.y * 0.25 - territory.size.y * 0.5)
+
+
+func set_frozen(on: bool) -> void:
+	frozen = on
+	queue_redraw()
+
+
+func set_selected(on: bool) -> void:
+	selected = on
+	queue_redraw()
+
+
+# 同種動物的其他個體（群居動物挑目標點時靠過去用）
+func set_peers(list: Array) -> void:
+	peers = list
+
+
+func respawn(at: Vector2) -> void:
+	position = at
+	state = "idle"
+	timer = rng.randf_range(rest_lo, rest_hi)
+	_apply()
+
+
+func _process(delta: float) -> void:
+	t += delta
+	breathe = sin(t * breathe_hz + _seed_offset)
+	if frozen:
+		_apply()
+		queue_redraw()
+		return
+	if state == "idle":
+		timer -= delta
+		if timer <= 0.0:
+			_pick_target()
+			state = "walk"
+	else:
+		var to := target - position
+		var dist := to.length()
+		if dist <= 3.0:
+			state = "idle"
+			timer = rng.randf_range(rest_lo, rest_hi)
+		else:
+			var step := minf(dist, speed * delta)
+			position += to / dist * step
+			var nx := signf(to.x)
+			if nx != 0.0 and nx != face:
+				face = nx
+	if state == "walk" and hop_freq > 0.0:
+		bob = absf(sin(t * hop_freq)) * hop_amp
+	else:
+		bob = maxf(0.0, bob - delta * 90.0)
+	_apply()
+	queue_redraw()
+
+
+func _apply() -> void:
+	# 呼吸：橫向微縮、縱向微拉（Squash & Stretch 的待機版）
+	var s := 0.030 if not frozen else 0.055
+	var kx := base_k * (1.0 + breathe * s * 0.6) * (float(face) if face != 0 else 1.0)
+	var ky := base_k * (1.0 - breathe * s)
+	if selected:
+		kx *= 1.15
+		ky *= 1.15
+	scale = Vector2(kx, ky)
+
+
+func _pick_target() -> void:
+	# 群居：先看有没有同種夥伴，有的話就往夥伴旁邊靠
+	if flock and peers.size() > 0:
+		var p = peers[rng.randi_range(0, peers.size() - 1)]
+		if p != self and is_instance_valid(p):
+			var q: Vector2 = (p as Node2D).position
+			target = _clamp_in(q + Vector2(rng.randf_range(-52.0, 52.0),
+				rng.randf_range(-26.0, 26.0)))
+			return
+	var box := _walk_box()
+	target = _clamp_in(Vector2(
+		rng.randf_range(box.position.x, box.end.x),
+		rng.randf_range(box.position.y, box.end.y)))
+
+
+# 只在自己的地盤裡晃，地盤再跟棲地邊界取交集（排場不會擠成一團）
+func _walk_box() -> Rect2:
+	var pad := _size * 0.5 * base_k
+	var lo := Vector2(maxf(territory.position.x, bounds.position.x + pad.x),
+		maxf(territory.position.y, bounds.position.y + pad.y))
+	var hi := Vector2(minf(territory.end.x, bounds.end.x - pad.x),
+		minf(territory.end.y, bounds.end.y - pad.y))
+	if hi.x < lo.x:
+		hi.x = lo.x
+	if hi.y < lo.y:
+		hi.y = lo.y
+	return Rect2(lo, hi - lo)
+
+
+func _clamp_in(p: Vector2) -> Vector2:
+	var pad := _size * 0.5 * base_k
+	return Vector2(clampf(p.x, bounds.position.x + pad.x, bounds.end.x - pad.x),
+		clampf(p.y, bounds.position.y + pad.y, bounds.end.y - pad.y))
+
+
+func _draw() -> void:
+	draw_set_transform(Vector2(0, -bob), 0.0, _squash)
+	ZART.draw_portrait(self, d, t)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

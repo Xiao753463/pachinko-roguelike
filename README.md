@@ -1,10 +1,39 @@
-# 夜市彈珠台 Roguelike — v6.7（發射力道整體 +20%）
+# 夜市彈珠台 Roguelike — v6.8（活體動物園背包）
 
 Godot 4.8（GDScript、GL Compatibility、720×1430 直立、物理 120Hz）。所有畫面都是 `_draw()` 程序化繪製，
 碰撞體在執行時生成；唯一的素材是字型子集 `assets/ui_font.otf`。
 
 **入口場景是 `Game.tscn`（`project.godot` 的 `run/main_scene` 已指向它）。**
 舊版 `Build.tscn`（v3.1，`scripts/build_main.gd`）與 `Main.tscn`（v1.3）都保留原樣，方便對照。
+
+## v6.8：活體動物園背包（純展示層）
+
+**能幹嘛**：隨時（建造／瞄準／商店）按 **Z** 或點右上「動物園」打開，看自己牌庫裡有哪些動物在三層棲地裡走來走去；
+點一隻會凍結放大、腳下亮一圈、底部滑出資訊卡；右上 `園區／清單` 一鍵切換，清單可依 `全部／鳥園／草原／水族館` 篩選。
+
+**只讀不寫（重要）**：`zoo_ui.gd / zoo_animal.gd / zoo_art.gd` 全在 `overlay` 上，只讀 `deck.draw_pile`＋
+`deck.discard_pile`＋`hand`（放置中的動物仍在 hand 且 `placed=true`，所以不另外算 `board.parts`）。
+沒有任何 `CollisionShape2D` / `RigidBody2D`，也不碰 `part_geom.gd` 的尺寸；`zoo_test` 會逐節點掃「碰撞體 = 0」。
+
+- **三層棲地**：鳥園 114～429（藍天＋木頭棲架，棲架直接畫在鳥腳底那一排）／草原 429～973（草地＋木籬笆）／
+  水族館 973～1317（水池＋冰塊浮台，浮台畫在每隻海洋動物的腳下）。草原與水族館 `y_sort_enabled`，
+  腳底 y 大的畫在前面。
+- **共用狀態機**（`zoo_animal.gd`）：只有 `idle`／`walk`，全靠 Tween 式位移與縮放，沒有物理。
+  呼吸用 Squash & Stretch；鳥／螃蟹／青蛙／兔子等用跳的（`hop_freq`）。
+  個性直接讀 `part_db` 既有欄位：`hold` 越短越快（74→24 px/s）、`w×h` 越大越慢越愛待機、
+  `look.flock`／`eff=="flock"` 挑目標點時優先靠同種夥伴。
+- **排場**：書架式（大的先排，塞不下換排）＋找出「塞得進去且最大」的展示比例，再把各排平均鋪滿整個棲地；
+  長條型動物（長頸鹿、鱷魚、企鵝…）長邊壓到「特徵大小的 3.2 倍」，臉才讀得出來
+  （`ZART.squash_of`／`zoo_size`／`_over_pad`，洞口台／場地牌另外放大外框，避免兩隻疊在一起）。
+  每隻動物有自己的地盤（`set_territory`），走路不會飄到別人家、也不會擠成一團。
+- **互動**：點動物 → 暫停移動、×1.15、腳下光圈、其餘壓暗到 0.7、底部資訊卡滑出
+  （頭像／名稱／區域／佔格／持有數／`eff`／`desc`／稀有度／派遣點／售價）。
+  點空白處或往下滑收起；清單模式的卡片共用同一張資訊卡。同種超過 3 隻只畫 3 隻（清單仍算全部）。
+- **入口**：HUD 右上奶油膠囊「動物園　Z」（`ZOO_BTN`）＋ `KEY_Z`；只在 `build / aim / shop` 可開，
+  開之前會先收掉手上的零件（`_hold_cancel` / `_move_hold_cancel`）。
+- **回歸**：`tests/zoo_test.tscn`（26 項：只讀牌庫、三區分類、0 碰撞體、點擊／壓暗／卡片滑出、
+  清單切換與篩選、走動不越界、同種合併、關閉後盤面零件數不變、發射中不可開）全綠。
+  截圖：`shots/v68_park.png`／`v68_card.png`／`v68_list.png`／`v68_list_land.png`／`v68_hud.png`。
 
 ## v6.7：發射力道上限 +20%
 
