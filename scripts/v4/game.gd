@@ -4515,6 +4515,7 @@ func _draw() -> void:
 	_draw_field()
 	if state != "select" and deck != null:
 		_draw_rail_band()      # v6.3：屋頂圓弧外框是機台本體，畫在零件下面
+		_draw_cab_edge()       # v6.5b：外框落影／粗邊會溢到機台桃紅邊上，最後再把桃紅邊補回來
 	if state != "select":
 		_draw_ban_zones(font)
 	_draw_prev_paths(font)
@@ -4557,6 +4558,14 @@ func _draw_cabinet(font: Font) -> void:
 	COMIC.rrect(self, cab, 36.0, C_CAB)
 	COMIC.rrect_outline(self, cab, 36.0, C_INK, 6.0)
 	COMIC.rrect(self, Rect2(21, 23, 678, 1384), 26.0, C_CAB_IN)
+	COMIC.rrect_outline(self, Rect2(21, 23, 678, 1384), 26.0, C_INK, 4.0)
+
+
+# 機台桃紅外框（v6.5b）：外框的落影與粗墨線會壓到這圈桃紅邊上，最後重畫一次讓它乾淨、不被切斷
+func _draw_cab_edge() -> void:
+	var ring := Rect2(14, 16, 692, 1398)     # 環的中心線（左右各 706 / 14，上下 16）
+	COMIC.rrect_outline(self, ring, 30.0, C_CAB, 14.0)
+	COMIC.rrect_outline(self, Rect2(7, 9, 706, 1412), 36.0, C_INK, 6.0)
 	COMIC.rrect_outline(self, Rect2(21, 23, 678, 1384), 26.0, C_INK, 4.0)
 
 
@@ -5730,7 +5739,8 @@ func _draw_rail(font: Font) -> void:
 	draw_circle(Vector2(G.RAIL_CH_X - 7.0, ky - 7.0), 6.0, Color(1, 1, 1, 0.85))
 	if state == "aim":
 		# 力道錶：加大的直式格數條（10 格，每格 15 px），亮幾格＝幾格力
-		var gx := 614.0
+		# v6.5b：發射道往內縮後外側已沒有空位，錶改畫在通道底板上（只在瞄準時出現，不擋球）
+		var gx := 658.0
 		var fr := Rect2(gx, 850.0, 22.0, 156.0)
 		draw_rect(fr, C_CAB_IN, true)
 		draw_rect(fr, C_INK, false, 3.0)
@@ -5794,7 +5804,7 @@ func _draw_hud(font: Font) -> void:
 # 球種圖示列：發射處（拉把通道）左側，由右至左排，第 1 顆（目前）最靠拉把
 # 打完的球直接消失，所以位置以「剩餘第幾顆」計算
 func _ball_dot_pos(i: int) -> Vector2:
-	return Vector2(608.0 - float(i - ball_index) * 52.0, 1012.0)
+	return Vector2(591.0 - float(i - ball_index) * 52.0, 1012.0)
 
 
 func _draw_ball_row(font: Font) -> void:
@@ -5808,7 +5818,7 @@ func _draw_ball_row(font: Font) -> void:
 	if n <= 0:
 		return
 	# 球種托盤：深色圓角板，從拉把往左延伸，長度跟著剩餘球數收短
-	var right := 634.0
+	var right := 617.0
 	var tray := Rect2(right - (float(n) * 52.0 + 8.0), 986, float(n) * 52.0 + 8.0, 52.0)
 	COMIC.rrect(self, Rect2(tray.position + Vector2(0, 6), tray.size), 16.0, Color(0.03, 0.02, 0.06, 0.45))
 	COMIC.rrect(self, tray, 16.0, Color(0.06, 0.04, 0.10, 0.88))
