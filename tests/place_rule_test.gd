@@ -116,7 +116,8 @@ func _test_rhino() -> void:
 	_check("rhino_drag", game.drag_valid and game.drag_region_ok and game.drag_cell == Vector2i(9, top), str(game.drag_cell))
 	var placed: bool = game._place_held()
 	var i := int(game.hand[0]["part"])
-	_check("rhino_place", placed and absf(board.raw_center_of(board.parts[i]).y - (G.FY0 + float(top) * G.CELL)) < 0.01)
+	# v6.6：不再吸回格子線，形狀中心就落在指標位置（界線 + 2px 讓三角形平邊貼界線）
+	_check("rhino_place", placed and absf(board.raw_center_of(board.parts[i]).y - (G.FY0 + float(top) * G.CELL + 2.0)) < 0.01)
 	_fresh_input([])
 
 

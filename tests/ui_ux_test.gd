@@ -71,8 +71,8 @@ func _ready() -> void:
 	get_tree().quit()
 
 
-func _check(name: String, ok: bool) -> void:
-	print("CHECK %s %s" % [name, "OK" if ok else "FAIL"])
+func _check(name: String, ok: bool, info: String = "") -> void:
+	print("CHECK %s %s%s" % [name, "OK" if ok else "FAIL", "" if ok or info == "" else "  " + info])
 
 
 # headless 拿不到真的滑鼠位置（_unhandled_input 讀 get_global_mouse_position），直接呼叫底層函式
@@ -308,6 +308,22 @@ func _said(why: String) -> bool:
 		and game.drag_idx == -1 and game.move_idx == -1
 
 
+# v6.6：拖到別人／界外改成「貼邊滑移」與「夾回盤面」，一定放得下（只滑開）；
+# 只剩跨區、封鎖線這種硬性禁區會擋下並說原因
+func _slide_at(id: String, cx: int, cy: int) -> Dictionary:
+	var at := G.cell_center(float(cx), float(cy), 2.0, 2.0)
+	_grab(id)
+	_drop_at(cx, cy)
+	var pi := int(game.hand[0]["part"])
+	var out := {"placed": bool(game.hand[0]["placed"]), "at": at, "idx": pi, "ok": false, "slid": 0.0, "quiet": game.block_hint_t == 0.0}
+	if pi >= 0:
+		var b = game.board
+		var c: Vector2 = b.center_of(b.parts[pi])
+		out["slid"] = c.distance_to(at)
+		out["ok"] = bool(b.free_check(id, 0, c, pi)["ok"])
+	return out
+
+
 func _block_reasons() -> void:
 	game.level = 1
 	game._start_level()
@@ -317,23 +333,37 @@ func _block_reasons() -> void:
 	b.place_hazard("fence", 8, 20, 150)
 	b.place_seed("stone", 16, 20)
 	b.place("lion", 20, 20, 0)
-	game.ban_rects = [Rect2(4, 24, 8, 3)]
-	for q in [["hazard", 8, 21, "被電擊柵欄擋住"], ["peg", 16, 20, "被園方鐵樁擋住"], ["animal", 20, 20, "會撞到"],
-			["bounds_l", -1, 22, "超出盤面"], ["bounds_r", 27, 22, "超出盤面"], ["region", 4, 4, "只能放在陸區"], ["ban", 6, 24, "封鎖線"]]:
+	game.ban_rects = [Rect2(22, 24, 4, 3)]
+	for q in [["hazard", 8, 21], ["peg", 16, 20], ["animal", 20, 20]]:
+		var r: Dictionary = _slide_at("armadillo", int(q[1]), int(q[2]))
+		# 被推開、貼著不重疊、而且不會跳出「擋住」訊息
+		_check("slide_drag_%s" % q[0], bool(r["placed"]) and bool(r["ok"]) and float(r["slid"]) > 1.0 and bool(r["quiet"]),
+			"placed=%s slid=%.1f" % [r["placed"], r["slid"]])
+	# 界外→夾回盤面（貼著外牆放，不報錯）
+	for q in [["bounds_l", -1, 22], ["bounds_r", 27, 18]]:
+		var r: Dictionary = _slide_at("armadillo", int(q[1]), int(q[2]))
+		var box := Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0)
+		_check("clamp_drag_%s" % q[0], bool(r["placed"]) and bool(r["ok"]) and bool(r["quiet"]),
+			"placed=%s at=%s dpos=%s chk=%s" % [r["placed"], r["at"], game.drag_pos, game.drag_check])
+		_check("clamp_in_%s" % q[0], bool(r["ok"]), "%s" % [box])
+	for q in [["bounds_t", "sparrow", -1], ["bounds_b", "duck", 40]]:
+		var r: Dictionary = _slide_at(String(q[1]), 12, int(q[2]))
+		_check("clamp_drag_%s" % q[0], bool(r["placed"]) and bool(r["ok"]) and bool(r["quiet"]),
+			"placed=%s" % [r["placed"]])
+	# 硬性禁區還是擋：跨區、封鎖線
+	for q in [["region", 4, 4, "只能放在陸區"], ["ban", 23, 24, "封鎖線"]]:
 		_grab("armadillo")
 		_drop_at(int(q[1]), int(q[2]))
 		_check("block_drag_%s" % q[0], _said(String(q[3])) and not bool(game.hand[0]["placed"]))
-	for q in [["bounds_t", "sparrow", -1], ["bounds_b", "duck", 40]]:
-		_grab(q[1])
-		_drop_at(12, q[2])
-		_check("block_drag_%s" % q[0], _said("超出盤面"))
-	# 點一下抓起 → 點壞位置：仍抓著，訊息說原因
+	# 點一下抓起 → 點在被柵欄擋的位置：貼邊滑開照樣放得下，不跳擋住訊息
 	_grab("armadillo")
 	game.drag_hold = true
 	game._pointer_move(G.cell_center(8, 21, 2, 2))
 	_click(G.cell_center(8, 21, 2, 2))
-	_check("block_hold", String(game.message).contains("被電擊柵欄擋住") and game.drag_idx == 0)
+	_check("hold_slide_ok", bool(game.hand[0]["placed"]) and game.block_hint_t == 0.0 and game.drag_idx == -1,
+		"placed=%s hint=%.2f drag=%d msg=%s" % [game.hand[0]["placed"], game.block_hint_t, game.drag_idx, game.message])
 	# 派遣點不夠
+	_grab("armadillo")
 	game.place_left = 0
 	game._drag_update(G.cell_center(14, 24, 2, 2))
 	_check("block_afford", game._drag_block_text().contains("派遣點不夠"))
@@ -353,17 +383,25 @@ func _block_reasons() -> void:
 	_grab("armadillo")
 	_drop_at(14, 24)
 	_check("block_quiet_ok", bool(game.hand[0]["placed"]) and game.block_hint_t == 0.0)
-	# 搬動盤面上的夥伴：放不下就回原位並說原因；回原位也不誤報
+	# 搬動盤面上的夥伴：拖到鐵樁上會滑開（照樣放得下）；拖進封鎖線才擋下並回原位說原因
 	var mi: int = game.hand[0]["part"]
 	var home_cell := Vector2i(int(b.parts[mi]["cx"]), int(b.parts[mi]["cy"]))
 	game._begin_move(mi, G.cell_center(14, 24, 2, 2))
 	game.move_tap_ok = false
 	_drop_at(16, 20)
-	_check("block_move", _said("被園方鐵樁擋住") and Vector2i(int(b.parts[mi]["cx"]), int(b.parts[mi]["cy"])) == home_cell)
+	var moved: Vector2i = Vector2i(int(b.parts[mi]["cx"]), int(b.parts[mi]["cy"]))
+	var slid_ok: bool = bool(b.free_check("armadillo", 0, b.center_of(b.parts[mi]), mi)["ok"]) and game.block_hint_t == 0.0
 	game.message = ""
-	game._begin_move(mi, G.cell_center(14, 24, 2, 2))
+	home_cell = Vector2i(int(b.parts[mi]["cx"]), int(b.parts[mi]["cy"]))
+	game._begin_move(mi, b.center_of(b.parts[mi]))
 	game.move_tap_ok = false
-	_drop_at(14, 24)
+	_drop_at(23, 24)
+	_check("block_move", slid_ok and _said("封鎖線") and Vector2i(int(b.parts[mi]["cx"]), int(b.parts[mi]["cy"])) == home_cell,
+		"slid=%s now=(%d,%d) home=%s" % [moved, int(b.parts[mi]["cx"]), int(b.parts[mi]["cy"]), home_cell])
+	game.message = ""
+	game._begin_move(mi, b.center_of(b.parts[mi]))
+	game.move_tap_ok = false
+	_drop_at(home_cell.x, home_cell.y)
 	_check("block_quiet_move_back", game.message == "" and game.block_hint_t == 0.0)
 	# 旋轉失敗：長頸鹿兩側都有鐵樁
 	b.reset()
@@ -953,3 +991,6 @@ func _real_pts() -> bool:
 	game.score.begin_shot()
 	game.board.reset()
 	return ok and n > 0
+
+
+

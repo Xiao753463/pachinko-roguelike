@@ -289,13 +289,17 @@ func _rot_invalid_drop() -> void:
 	var c := Vector2i(2, G.REGION_SEA_START * G.GS - 2)
 	var gi: int = board.place(id, c.x, c.y, 0)
 	var from := _center(gi)
+	# v6.6：區域改用「形狀中心」判斷，直的長頸鹿中心還在陸地就合法；
+	# 這裡用禁放區（海洋最上面幾列）讓「新角度放不回原位」，驗的是放回機制本身
+	game.ban_rects = [Rect2(2, G.REGION_SEA_START * G.GS, 4, 3)]
 	game._on_press(from)
 	game._rotate()
-	_move(Vector2(G.FX0 + 30, G.FY0 + 20))   # 天空區：陸地動物放不下 → 不合法
+	_move(Vector2(G.FX0 + 30, G.FY0 + 20))   # 天空區：陸地動物中心不在陸地 → 不合法
 	game._on_release(Vector2(G.FX0 + 30, G.FY0 + 20))
 	var p: Dictionary = board.parts[gi]
 	_check("rot_invalid_drop", _at(gi, c) and int(p["rot"]) == 0,
 		"now=(%d,%d) rot=%d" % [int(p["cx"]), int(p["cy"]), int(p["rot"])])
+	game.ban_rects = []
 
 
 func _stale_release() -> void:
@@ -313,3 +317,4 @@ func _stale_release() -> void:
 	_check("stale_release", _at(a, Vector2i(2, 20)) and _at(b, dst),
 		"a=(%d,%d) b=(%d,%d)" % [int(board.parts[a]["cx"]), int(board.parts[a]["cy"]),
 		int(board.parts[b]["cx"]), int(board.parts[b]["cy"])])
+

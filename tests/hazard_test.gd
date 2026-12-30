@@ -90,7 +90,8 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- 撒放
 func _test_seeding() -> void:
-	var launch := Rect2i(G.COLS - G.ARC_BLOCK_COLS - 3 * G.GS, 0, G.ARC_BLOCK_COLS + 3 * G.GS, G.ARC_BLOCK_ROWS + 6 * G.GS)
+	# v6.6：撒放真正避開的是「落球走廊」（最上面兩列的 10～26 欄），不是整個右側發射弧
+	var launch := Rect2i(10, 0, 16, 2 * G.GS)
 	var expect_new := {3: ["fence"], 5: ["pad"], 6: ["seal"], 7: ["camera", "fan"], 8: ["glue"]}
 	for lv in range(1, 10):
 		_goto(lv)
@@ -114,31 +115,34 @@ func _test_seeding() -> void:
 			if float(board.slot_muls[int(k)]) < 0.99:
 				good_slots = false
 		_check("seal_slot_L%d" % lv, good_slots)
-		# 撒放規則
+		# 撒放規則（v6.6：位置是連續座標，用形狀真實外框比，不再比格子矩形）
 		var rule_ok := true
 		var why := ""
-		var cells: Array = []
+		var boxes: Array = []
+		var launch_px := Rect2(G.FX0 + float(launch.position.x) * G.CELL, G.FY0 + float(launch.position.y) * G.CELL,
+			float(launch.size.x) * G.CELL, float(launch.size.y) * G.CELL)
 		for p in board.parts:
 			if not board.alive(p) or not bool(p.get("hazard", false)):
 				continue
 			var id := String(p["id"])
 			var cell := Rect2i(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]))
+			var box: Rect2 = board.raw_rect_of(p)
 			if not DB.region_fits(id, cell.position.y, cell.size.y):
 				rule_ok = false
 				why = "region %s" % id
-			if cell.intersects(launch):
+			if box.intersects(launch_px):
 				rule_ok = false
-				why = "launch %s" % id
+				why = "launch %s cell=%s box=%s launch=%s" % [id, cell, box, launch_px]
 			for q in board.parts:
 				if board.alive(q) and bool(q.get("seed", false)) and not bool(q.get("hazard", false)) \
-						and board.raw_rect_of(q).intersects(board.raw_rect_of(p)):
+						and board.raw_rect_of(q).intersects(box):
 					rule_ok = false
 					why = "stone %s" % id
-			for c in cells:
-				if (c as Rect2i).grow(game.HAZARD_GAP * G.GS).intersects(cell):
+			for c in boxes:
+				if (c as Rect2).grow(float(game.HAZARD_GAP * G.GS) * G.CELL).intersects(box):
 					rule_ok = false
 					why = "gap %s" % id
-			cells.append(cell)
+			boxes.append(box)
 		_check("rules_L%d" % lv, rule_ok, why)
 		var got_new: Array = game.hazard_new.duplicate()
 		var exp: Array = expect_new.get(lv, [])

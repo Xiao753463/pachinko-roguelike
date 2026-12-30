@@ -402,6 +402,7 @@ var hand: Array = []
 var drag_idx := -1
 var drag_rot := 0
 var drag_cell := Vector2i(-1, -1)
+var drag_pos := Vector2.ZERO     # v6.6：拖曳中零件的連續中心座標（解算後、貼邊滑移的最終位置）
 var drag_valid := false
 var drag_region_ok := true      # 拖曳中的動物是否在自己的區域（空／陸／海）裡
 # 放不下的說明：拖曳中每次重算；放開／轉向失敗後把標記多留一下（block_hint），手指移開才看得到
@@ -421,6 +422,7 @@ var move_idx := -1
 var move_rot := 0
 var rot_rep := 0.0             # Q／E 長按旋轉的間隔計時
 var move_origin := Vector2i(-1, -1)
+var move_origin_pos := Vector2.ZERO   # v6.6：搬動前的連續中心（放回原位用）
 # 觸控旋轉：在盤面動物上「點一下」（沒拖動就放開）＝原地轉 45 度；手機沒有 Q／E 和滾輪
 var move_press_pos := Vector2.ZERO
 var move_press_ms := 0
@@ -3982,7 +3984,7 @@ func _on_press(pos: Vector2) -> void:
 			move_idx = -1
 			queue_redraw()
 			return
-		if drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot, ban_rects):
+		if drag_valid and board.move_free(move_idx, drag_pos, move_rot, ban_rects):
 			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]),
 				int(mp["cw"]), int(mp["ch"]))
 			message = "%s 移到 (%d,%d)" % [String(DB.def(String(mp["id"]))["name"]), drag_cell.x, drag_cell.y]
@@ -4068,6 +4070,7 @@ func _begin_move(pi: int, pos: Vector2) -> void:
 	move_rot = int(board.parts[pi]["rot"])
 	move_rot0 = move_rot
 	move_origin = Vector2i(int(board.parts[pi]["cx"]), int(board.parts[pi]["cy"]))
+	move_origin_pos = board.center_of(board.parts[pi])
 	move_press_pos = pos
 	move_press_ms = Time.get_ticks_msec()
 	move_hold = false
@@ -4085,10 +4088,10 @@ func _place_held() -> bool:
 	if drag_idx < 0 or drag_idx >= hand.size() or not drag_valid:
 		return false
 	var id := String(hand[drag_idx]["id"])
-	var idx: int = board.place(id, drag_cell.x, drag_cell.y, drag_rot, -1)
+	var idx: int = board.place_free(id, drag_pos, drag_rot, -1)
 	if idx < 0:
 		return false
-	_relocate_coins_under(drag_cell.x, drag_cell.y,
+	_relocate_coins_under(int(board.parts[idx]["cx"]), int(board.parts[idx]["cy"]),
 		int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
 	_mark_placed(drag_idx, idx)
 	_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
@@ -4117,7 +4120,7 @@ func _hold_cancel() -> void:
 func _cancel_stale_drag() -> void:
 	if move_idx >= 0:
 		# place_unoccupy 不改 rot，所以 parts[...]["rot"] 就是原本的角度
-		board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
+		board.move_free(move_idx, move_origin_pos, int(board.parts[move_idx]["rot"]))
 		move_idx = -1
 	move_hold = false
 	move_tap_ok = false
@@ -4130,7 +4133,7 @@ func _cancel_stale_drag() -> void:
 # v4.75：取消盤面夥伴的抓取（Esc／點發射鈕），放回原位
 func _move_hold_cancel() -> void:
 	if move_idx >= 0:
-		board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
+		board.move_free(move_idx, move_origin_pos, int(board.parts[move_idx]["rot"]))
 	move_idx = -1
 	move_hold = false
 	move_tap_ok = false
@@ -4194,7 +4197,7 @@ func _on_release(pos: Vector2) -> void:
 			return_to_hand(move_idx)
 			message = "收回%s，派遣點剩 %d/%d" % [String(DB.def(rid)["name"]), place_left, place_cap()]
 			message_t = 1.6
-		elif drag_valid and board.move_to(move_idx, drag_cell.x, drag_cell.y, move_rot, ban_rects):
+		elif drag_valid and board.move_free(move_idx, drag_pos, move_rot, ban_rects):
 			var mp: Dictionary = board.parts[move_idx]
 			_relocate_coins_under(int(mp["cx"]), int(mp["cy"]), int(mp["cw"]), int(mp["ch"]))
 		else:
@@ -4203,8 +4206,8 @@ func _on_release(pos: Vector2) -> void:
 			# v4.51：搬動中按 Q／E 轉了角度又放在不合法的位置 → 新角度塞不回原位時，
 			# 舊版 move_to 失敗後夥伴就卡在 cx = -99（消失、沒有碰撞、再也點不到）；改成用原角度放回
 			# 新角度會伸進禁放區也算塞不回去
-			if not board.move_to(move_idx, move_origin.x, move_origin.y, move_rot, ban_rects):
-				board.move_to(move_idx, move_origin.x, move_origin.y, int(board.parts[move_idx]["rot"]))
+			if not board.move_free(move_idx, move_origin_pos, move_rot, ban_rects):
+				board.move_free(move_idx, move_origin_pos, int(board.parts[move_idx]["rot"]))
 		move_idx = -1
 		move_hold = false
 		drag_valid = false
@@ -4216,27 +4219,18 @@ func _tap_rotate(idx: int) -> void:
 	var p: Dictionary = board.parts[idx]
 	var id := String(p["id"])
 	var nr := posmod(move_rot + TAP_ROT_STEP, 360)
-	var nf: Vector2i = board.foot(id, nr)
-	# 形狀中心留在原地。中心一下對齊格線、一下對齊格子中央時會差半格，
-	# 去程往左上、回程往右下，連點幾下才不會越跑越遠
-	var pv := PG.pivot(DB.def(id), move_rot)
-	var dp := pv - PG.pivot(DB.def(id), nr)
-	var cx := move_origin.x + int(floor(dp.x) if is_equal_approx(pv.x, floor(pv.x)) else ceil(dp.x))
-	var cy := move_origin.y + int(floor(dp.y) if is_equal_approx(pv.y, floor(pv.y)) else ceil(dp.y))
-	cx = clampi(cx, 0, G.COLS - nf.x)
-	cy = clampi(cy, 0, G.ROWS - nf.y)
-	if board.move_to(idx, cx, cy, nr, ban_rects) or board.move_to(idx, move_origin.x, move_origin.y, nr, ban_rects):
+	# v6.6：原地轉向不做滑移（轉不過去就留在原角度），只換角度不換位置
+	var spot: Dictionary = board.free_check(id, nr, move_origin_pos, idx, ban_rects)
+	if bool(spot["ok"]) and board.move_free(idx, move_origin_pos, nr, ban_rects):
 		_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.3, DB.region_color(id), 20.0, "ring")
 		var mp: Dictionary = board.parts[idx]
 		_relocate_coins_under(int(mp["cx"]), int(mp["cy"]), int(mp["cw"]), int(mp["ch"]))
 		message = "%s 轉到 %d°（點一下轉 45°）" % [String(DB.def(id)["name"]), nr]
 	else:
-		# 要在放回原位之前查（這時牠自己不佔格）
-		var why: Dictionary = board.place_check(id, cx, cy, nf.x, nf.y, idx, nr, ban_rects)
-		board.move_to(idx, move_origin.x, move_origin.y, move_rot)
-		message = "這裡轉不過去：%s" % _block_text(id, why)
-		_set_block_hint(why, Rect2(G.FX0 + float(cx) * G.CELL, G.FY0 + float(cy) * G.CELL,
-			float(nf.x) * G.CELL, float(nf.y) * G.CELL), _block_text(id, why))
+		board.move_free(idx, move_origin_pos, move_rot)
+		var ex: Rect2 = board.extent_of(DB.def(id), nr)
+		message = "這裡轉不過去：%s" % _block_text(id, spot)
+		_set_block_hint(spot, Rect2(move_origin_pos + ex.position, ex.size), _block_text(id, spot))
 	message_t = 1.6
 
 
@@ -4282,20 +4276,22 @@ func _drag_update(pos: Vector2) -> void:
 		id = String(board.parts[move_idx]["id"])
 		rot = move_rot
 	var d: Dictionary = DB.def(id)
-	var fp: Vector2i = board.foot(id, rot)
-	# 指標抓著形狀中心（不是外框中心），轉動時形狀才不會跳
-	var pv := PG.pivot(d, rot)
-	var cx := int(floor((pos.x - G.FX0) / G.CELL - pv.x + 0.5))
-	var cy := int(floor((pos.y - G.FY0) / G.CELL - pv.y + 0.5))
+	# v6.6：中心直接跟著指標的連續座標（不吸附格線），再跑貼邊滑移解算
+	var target := pos
 	if String(d["shape"]) == "zone":
-		cy = G.ROWS - fp.y  # 洞口一律貼在結算列
-	drag_cell = Vector2i(cx, cy)
+		target.y = G.FIELD_BOTTOM - board.extent_of(d, rot).end.y   # 洞口一律貼在結算列
 	var ignore := move_idx if move_idx >= 0 else -1
-	drag_region_ok = DB.region_fits(id, cy, fp.y)
+	var solved: Dictionary = board.solve_free(id, rot, target, ignore, ban_rects)
+	drag_pos = solved["pos"]
+	drag_check = solved
+	# 舊系統（訊息、說明、獅吼、測試）還讀格子座標，這裡一併回填
+	var pv := PG.pivot(d, rot)
+	drag_cell = Vector2i(int(round((drag_pos.x - G.FX0) / G.CELL - pv.x)),
+		int(round((drag_pos.y - G.FY0) / G.CELL - pv.y)))
+	drag_region_ok = board._in_region(id, drag_pos)
 	# v4.51／v4.53：派遣點只在「從手牌擺新夥伴」時檢查（剩餘點數 ≥ 該卡耗費）；
 	# 搬動已在盤面上的夥伴不檢查、不扣點
 	var afford := drag_idx < 0 or can_afford(drag_idx)
-	drag_check = board.place_check(id, cx, cy, fp.x, fp.y, ignore, rot, ban_rects)
 	drag_quiet = pos.y >= _hand_panel().position.y
 	# 指標在手牌那一帶＝要放回去。終點站動物的落點固定貼底列，不擋的話在手牌區放開會直接擺下去
 	drag_valid = bool(drag_check["ok"]) and afford and not drag_quiet
@@ -4335,19 +4331,22 @@ func _block_text(id: String, chk: Dictionary) -> String:
 
 # 正在拖的動物為什麼放不下；放得下或正要放回手牌時是空字串
 func _drag_block_text() -> String:
-	if drag_valid or drag_quiet or (drag_idx < 0 and move_idx < 0):
+	if drag_quiet or (drag_idx < 0 and move_idx < 0):
 		return ""
+	# 派遣點不夠優先講：v6.6 起貼邊滑移幾乎都「放得下」，不能讓它蓋掉這句
 	if drag_idx >= 0 and not can_afford(drag_idx):
 		return "派遣點不夠（剩 %d）" % place_left
+	if drag_valid:
+		return ""
 	return _block_text(String(hand[drag_idx]["id"]) if drag_idx >= 0 else String(board.parts[move_idx]["id"]), drag_check)
 
 
-# 拖曳中的動物佔的方框（螢幕座標）
+# 拖曳中的動物佔的方框（螢幕座標）：v6.6 由連續中心與形狀外框算
 func _drag_rect() -> Rect2:
-	var fp: Vector2i = board.foot(String(hand[drag_idx]["id"]), drag_rot) if drag_idx >= 0 \
-		else board.foot(String(board.parts[move_idx]["id"]), move_rot)
-	return Rect2(G.FX0 + float(drag_cell.x) * G.CELL, G.FY0 + float(drag_cell.y) * G.CELL,
-		float(fp.x) * G.CELL, float(fp.y) * G.CELL)
+	var id := String(hand[drag_idx]["id"]) if drag_idx >= 0 else String(board.parts[move_idx]["id"])
+	var rot := drag_rot if drag_idx >= 0 else move_rot
+	var ex: Rect2 = board.extent_of(DB.def(id), rot)
+	return Rect2(drag_pos + ex.position, ex.size)
 
 
 func _set_block_hint(chk: Dictionary, r: Rect2, text: String) -> void:
@@ -6482,10 +6481,9 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 		id = String(board.parts[move_idx]["id"])
 		rot = move_rot
 	var d: Dictionary = DB.def(id)
-	var fp: Vector2i = board.foot(id, rot)
+	var ex: Rect2 = board.extent_of(d, rot)
 	var why := _drag_block_text()
-	var r := Rect2(G.FX0 + float(drag_cell.x) * G.CELL, G.FY0 + float(drag_cell.y) * G.CELL,
-		float(fp.x) * G.CELL, float(fp.y) * G.CELL)
+	var r := Rect2(drag_pos + ex.position, ex.size)
 	# 這隻動物能放的區域：區域色粗虛線框（放錯區時更醒目）；多區域動物每區都畫一條
 	for rg in DB.regions_of(id):
 		var rs := String(rg)
@@ -6508,28 +6506,27 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var c := Color(0.20, 0.85, 0.62, 0.26) if drag_valid else Color(1.0, 0.32, 0.30, 0.26)
 	if drag_quiet:
 		c = Color(1, 1, 1, 0.16)
-	# v4.77：斜擺時只把「實際輪廓蓋到的格子」塗色，跟佔格規則一致
-	var mask := PG.cell_mask(d, rot)
-	if mask.is_empty():
-		ci.draw_rect(r, c, true)
-		ci.draw_rect(r, COMIC.INK, false, 4.0)
-		ci.draw_rect(r.grow(-4.0), Color(1.0, 0.98, 0.90, 0.55) if drag_valid else Color(1.0, 0.85, 0.80, 0.5), false, 2.0)
-	else:
-		for o in mask:
-			var cr := Rect2(G.FX0 + float(drag_cell.x + int((o as Vector2i).x)) * G.CELL,
-				G.FY0 + float(drag_cell.y + int((o as Vector2i).y)) * G.CELL, G.CELL, G.CELL)
-			ci.draw_rect(cr, c, true)
-			ci.draw_rect(cr, Color(0.09, 0.08, 0.17, 0.35), false, 1.0)
-		ci.draw_rect(r, COMIC.INK, false, 2.0)
+	# v6.6：不再畫格子遮罩，改成「形狀本身的輪廓」，看得出貼邊滑移後實際佔的位置
+	ci.draw_rect(r, c, true)
+	ci.draw_rect(r, COMIC.INK, false, 2.0)
+	for q in PG.collider_polys(d, int(d.get("w", 1)), int(d.get("h", 1)), rot):
+		var pts := PackedVector2Array()
+		for v in q:
+			pts.append(drag_pos + (v as Vector2))
+		if pts.size() < 3:
+			continue
+		ci.draw_colored_polygon(pts, Color(c.r, c.g, c.b, 0.5))
+		pts.append(pts[0])
+		ci.draw_polyline(pts, COMIC.INK, 3.0, true)
 	# 貼圖型動物（大象、麻雀）：抓在手上時直接畫半透明的自己，看得出象鼻／身體朝哪
 	# v4.86：這段原本縮在「有格子遮罩」的分支裡，1×1 的零件（遮罩為空）就畫不出來，改到分支外
 	if ART.sprite_kind(d) != "":
-		ci.draw_set_transform(board.center_at(id, drag_cell.x, drag_cell.y, rot), deg_to_rad(float(rot)), Vector2.ONE)
+		ci.draw_set_transform(drag_pos, deg_to_rad(float(rot)), Vector2.ONE)
 		ART.sprite(ci, ART.sprite_kind(d), "idle",
 			ART.sprite_width(ART.sprite_kind(d), float(board.foot(id, 0).x) * G.CELL), 0.55)
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var dc: Color = d["color"]
-	var ctr: Vector2 = board.center_at(id, drag_cell.x, drag_cell.y, rot)
+	var ctr: Vector2 = drag_pos
 	var short := float(mini(int(d["w"]), int(d["h"]))) * G.CELL   # 不隨外框變動的短邊
 	var fp0: Vector2i = board.foot(id, 0)
 	var h0 := Vector2(float(fp0.x), float(fp0.y)) * G.CELL * 0.5 - Vector2(3.0, 3.0)

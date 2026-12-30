@@ -1,10 +1,45 @@
-# 夜市彈珠台 Roguelike — v6.5（平頂＋左右兩個 90° 小圓角）
+# 夜市彈珠台 Roguelike — v6.6（零件改成「無縫連續座標＋零間距貼邊滑移」）
 
 Godot 4.8（GDScript、GL Compatibility、720×1430 直立、物理 120Hz）。所有畫面都是 `_draw()` 程序化繪製，
 碰撞體在執行時生成；唯一的素材是字型子集 `assets/ui_font.otf`。
 
 **入口場景是 `Game.tscn`（`project.godot` 的 `run/main_scene` 已指向它）。**
 舊版 `Build.tscn`（v3.1，`scripts/build_main.gd`）與 `Main.tscn`（v1.3）都保留原樣，方便對照。
+
+## v6.6：零件放置不再是「格子吸附」，改成連續座標＋貼邊滑移
+
+**為什麼改**：格子吸附＝一放就跳到格子正中央、還要留安全間距，玩家想「兩隻犰狳肩並肩」做不到。
+現在物件中心直接跟滑鼠／手指，只要不重疊就能貼著擺（`PUSH_EPS = 0.5`，`VALID_TOL = 0.1`）。
+
+**做法（`board.gd` v6.6 區塊）**
+- 零件字典多存 `px / py`（形狀中心的浮點像素座標）。`raw_center_of` 讀 px/py；`raw_rect_of` 有 px/py 就用
+  `extent_of()` 的精確外框。`sync_cells()` 由 px/py 反推 `cx/cy`，`occ`／鐵樁／獅吼換位／舊測試照樣可用。
+- `solve_free(id, rot, target, ignore, bans)`：從指標位置起跑 8 次「推離鄰居 → 夾回盤面」：
+  - 圓對圓用規格公式（`minDist = r₁+r₂+0.5`，完全重合時方向取 `(0,-1)`）；
+  - 其他形狀用**外框最小平移**（取重疊較少的那一軸推開，凹形輪廓不會亂跳）；
+  - 再 `clamp` 到 `play_rect`（外牆／發射道／結算列內緣）。
+- 解完只要「不重疊、在區域內」就合法 → 直接顯示貼合後的位置、放開就落在那裡。
+  只有被 3 個以上物件／牆角擠死（8 次迭代後仍重疊）才標紅退回原位或手牌，**不扣派遣點**。
+- 區域判定改用**形狀中心 y** 比水平線（`_in_region`），跨區是硬性不合法不硬吸；禁放區（封鎖線）也是硬性禁區，
+  拖進「封鎖線」直接擋下並說原因（`solve_free` 一開頭就先驗）。
+- 拖曳路徑（`game._drag_update` / `_place_held` / `_begin_move` / `_tap_rotate` / `_drag_rect` / `_draw_ghost`）
+  全部改走連續座標；**原地點一下旋轉不做滑移**（轉不過去就留在原角度），只有拖曳才滑。
+- 派遣點不夠的訊息改成優先判斷，不會再被「貼邊滑移永遠放得下」蓋掉。
+
+**為貼邊擺放補的兩道保護（`ball_mgr.gd`）**
+- 卡球脫困：每顆球記 `anchor` 與 `stuckTimer`，**看位移不看速度**（原地高頻震動速度不小）。
+  位移 < `ballRadius × 0.8` 持續 0.7 秒 → 往上帶 ±0.4 橫向彈出，`escapeCount += 1`；
+  真的離開 `3 × ballRadius` 才歸零；連續 3 次還被塞住 → 開 250ms **穿透保護**（暫時關掉場上零件碰撞、
+  只留外框牆，讓球掉回下方開放區）。`clear_all()` 一定會把保護收掉。
+- 同零件計分冷卻：`HIT_COOLDOWN_MS 110 → 150`（0.15 秒，規格 0.12～0.2 秒中間值），
+  窄縫裡微彈不會無限刷分或重複觸發技能。
+
+**回歸**：`place_rule_test` 120/120、`move_test` 558/558、`hazard_test` 123、`ui_ux_test` 全綠、`stuck_test`、
+`feel_test`、`rot_test`、`bounce_test`、`catch_test`、`dispatch_test`、`ball_type_test`、`elephant_test`、
+`hold_place_test`、`part_fix_test`、`relic_test` 151、`roof_test` ROOF OK。
+`test_tools_test` 的 `time_step`／`time_resume` 兩項在 v6.5d 就已紅（與放置無關，另案）。
+測試同步改成新語意：拖到別人身上驗「滑開且不重疊」，界外驗「夾回盤面貼牆」，只有跨區與封鎖線才驗「擋下並說原因」；
+設施撒放改用真實外框比對，落球走廊改成程式真正在用的 `Rect2i(10, 0, 16, 2*GS)`。
 
 ## v6.5：外框改成台灣夜市機台的「倒 U 型圓角矩形」
 

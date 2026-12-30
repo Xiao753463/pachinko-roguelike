@@ -396,6 +396,54 @@ static func overlap_depth(a: Array, b: Array, off: Vector2) -> float:
 	return deep
 
 
+# v6.6：兩組凸多邊形（Array of PackedVector2Array）的最小平移向量（把 b 推離 a）；
+# 沒重疊回傳 Vector2.ZERO。off 是 b 的中心相對 a 的中心。分離軸法逐軸算重疊，
+# 取重疊最少的那條軸，方向依兩個中心的相對位置決定（b 往離 a 的那一側推），
+# 用來做「貼邊滑移」的解算。多邊形對多邊形時取重疊最深的那一組。
+static func sep_push(a: Array, b: Array, off: Vector2) -> Vector2:
+	var best := Vector2.ZERO
+	var deep := 0.0
+	for pa in a:
+		for pb in b:
+			var s := _poly_sep(pa as PackedVector2Array, pb as PackedVector2Array, off)
+			var m := s.length()
+			if m > deep:
+				deep = m
+				best = s
+	return best
+
+
+static func _poly_sep(a: PackedVector2Array, b: PackedVector2Array, off: Vector2) -> Vector2:
+	var best := INF
+	var axis_best := Vector2.ZERO
+	for src in [a, b]:
+		var n: int = (src as PackedVector2Array).size()
+		for i in n:
+			var p0: Vector2 = (src as PackedVector2Array)[i]
+			var p1: Vector2 = (src as PackedVector2Array)[(i + 1) % n]
+			var e := p1 - p0
+			if e.length_squared() < 0.000001:
+				continue
+			var ax := e.orthogonal().normalized()
+			var a0 := INF
+			var a1 := -INF
+			for q in a:
+				a0 = minf(a0, q.dot(ax))
+				a1 = maxf(a1, q.dot(ax))
+			var b0 := INF
+			var b1 := -INF
+			for q in b:
+				b0 = minf(b0, (q + off).dot(ax))
+				b1 = maxf(b1, (q + off).dot(ax))
+			var ov := minf(a1, b1) - maxf(a0, b0)
+			if ov <= 0.0:
+				return Vector2.ZERO
+			if ov < best:
+				best = ov
+				axis_best = ax * (1.0 if (b0 + b1) * 0.5 >= (a0 + a1) * 0.5 else -1.0)
+	return axis_best * best
+
+
 static func _sat_depth(a: PackedVector2Array, b: PackedVector2Array, off: Vector2) -> float:
 	var best := INF
 	for src in [a, b]:

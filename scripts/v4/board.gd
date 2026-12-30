@@ -71,6 +71,264 @@ func blocked_cell(cx: int, cy: int) -> bool:
 	return G.blocked_cell(cx, cy)
 
 
+# =====================================================================
+# v6.6：無縫連續座標放置
+#
+# 零件不再吸附格線：中心直接是像素座標（p["px"]／p["py"]），拖曳時跟著指標跑。
+# 合法條件只剩「不重疊、不出界、在自己的區域內」，所以貼著擺、零間距、V 型凹槽都放得下。
+# 擠到別人身上時不是變紅退回，而是先做 8 次「推離＋夾回邊界」解算，讓它沿著鄰居滑到最近的空位；
+# 解算完還是重疊（被三隻以上擠死、牆角夾住）才標紅不合法。
+# 格子（cx／cy／occ）只留給舊系統當粗略索引：鐵樁、洞口、獅吼換位、測試都還讀它。
+# =====================================================================
+const PUSH_EPS := 0.5        # 外推時多留 0.5px，避免物理引擎下一個物理步就穿模抖動
+const VALID_TOL := 0.1       # 合法檢查容許 0.1px 浮點誤差（剛貼齊不算重疊）
+const SOLVE_ITERS := 8       # 拖曳解算的迭代次數
+const FREE_NEAR := 320.0     # 距離這麼遠的零件不必算（省開銷）
+
+
+# 可放置區域（零件中心要落在這個範圍內，實際還要減掉形狀自己的外框）
+func play_rect() -> Rect2:
+	return Rect2(G.FX0, G.FY0, G.FX1 - G.FX0, G.FIELD_BOTTOM - G.FY0)
+
+
+# 形狀相對中心的範圍（像素，已含旋轉）
+func extent_of(d: Dictionary, rot: int) -> Rect2:
+	var polys := PG.collider_polys(d, int(d.get("w", 1)), int(d.get("h", 1)), rot)
+	if polys.is_empty():
+		var b := PG.box(d, rot)
+		return Rect2(-(b["pivot"] as Vector2) * G.CELL, Vector2(b["size"]) * G.CELL)
+	var lo := Vector2.INF
+	var hi := -Vector2.INF
+	for q in polys:
+		for v in q:
+			lo = lo.min(v)
+			hi = hi.max(v)
+	return Rect2(lo, hi - lo)
+
+
+# 圓形零件的半徑（不是圓形回傳 0）；圓對圓用矩形的公式先解，比 SAT 快也穩
+func circle_of(d: Dictionary) -> float:
+	if String(d.get("shape", "")) in ["circle", "badge"]:
+		return PG.radius_of(d)
+	return 0.0
+
+
+# 這隻動物可以放的中心 y 範圍（多區域動物回傳多段）
+func region_bands(id: String) -> Array:
+	var out: Array = []
+	for rg in DB.regions_of(id):
+		var rr := DB.region_rows_of(String(rg))
+		out.append(Vector2(G.FY0 + float(rr.x) * G.CELL, G.FY0 + float(rr.y) * G.CELL))
+	return out
+
+
+func _in_region(id: String, pos: Vector2) -> bool:
+	for b in region_bands(id):
+		var v := b as Vector2
+		if pos.y >= v.x - 0.2 and pos.y <= v.y + 0.2:
+			return true
+	return false
+
+
+# v6.6：卡球穿透保護用——暫時關掉場上零件的碰撞（外框牆是另一組 body，不受影響）
+func set_parts_collision(on: bool) -> void:
+	for k in bodies:
+		var b = bodies[k]
+		if is_instance_valid(b) and b is PhysicsBody2D:
+			(b as PhysicsBody2D).collision_layer = 2 if on else 0
+
+
+# 禁放區（格線座標）→ 像素矩形
+func ban_rect(cells: Rect2) -> Rect2:
+	return Rect2(G.FX0 + cells.position.x * G.CELL, G.FY0 + cells.position.y * G.CELL,
+		cells.size.x * G.CELL, cells.size.y * G.CELL)
+
+
+# 把中心夾回可放置區域（形狀外框不能越過外牆／發射道／底盤）。
+# 區域（空／陸／海）不夾：跨區是硬性不合法，免得拖到天空卻被硬吸回陸地邊界
+func _clamp_free(pos: Vector2, d: Dictionary, rot: int, _id: String) -> Vector2:
+	var ex := extent_of(d, rot)
+	var pr := play_rect()
+	pos.x = clampf(pos.x, pr.position.x - ex.position.x, pr.end.x - ex.end.x)
+	pos.y = clampf(pos.y, pr.position.y - ex.position.y, pr.end.y - ex.end.y)
+	return pos
+
+
+# 推離同一層的其他零件：圓對圓用規格公式，其他形狀用「外框最小平移」（凹形輪廓才不會亂跳）
+func _push_free(pos: Vector2, d: Dictionary, rot: int, layer: int, ignore: int, _bans: Array = []) -> Vector2:
+	var mine := PG.collider_polys(d, int(d.get("w", 1)), int(d.get("h", 1)), rot)
+	if mine.is_empty():
+		return pos
+	var ex := extent_of(d, rot)
+	var mr := circle_of(d)
+	for p in parts:
+		if not alive(p) or int(p["idx"]) == ignore or int(p["layer"]) != layer:
+			continue
+		var oc := center_of(p)
+		if oc.distance_to(pos) > FREE_NEAR:
+			continue
+		var pd: Dictionary = DB.def(String(p["id"]))
+		var orr := circle_of(pd)
+		if mr > 0.0 and orr > 0.0:
+			var dx := pos.x - oc.x
+			var dy := pos.y - oc.y
+			var dist := sqrt(dx * dx + dy * dy)
+			var min_dist := mr + orr + PUSH_EPS
+			if dist < min_dist:
+				var nx := 0.0
+				var ny := -1.0
+				if dist > 0.0001:
+					nx = dx / dist
+					ny = dy / dist
+				pos = oc + Vector2(nx, ny) * min_dist
+			continue
+		# 外框最小平移：取重疊較少的那一軸推開（方向看兩邊中心誰在哪）
+		var oex := extent_of(pd, int(p["rot"]))
+		var my := Rect2(pos + ex.position, ex.size)
+		var ot := Rect2(oc + oex.position, oex.size)
+		var pad := 0.0 if mr > 0.0 else PUSH_EPS
+		var ox := minf(my.end.x, ot.end.x) - maxf(my.position.x, ot.position.x) + pad
+		var oy := minf(my.end.y, ot.end.y) - maxf(my.position.y, ot.position.y) + pad
+		if ox <= 0.0 or oy <= 0.0:
+			continue
+		if ox < oy:
+			pos.x += ox if pos.x >= oc.x else -ox
+		else:
+			pos.y += oy if pos.y >= oc.y else -oy
+	return pos
+
+
+# 放置合法性（連續座標）：出界／不在區域／禁放區／跟同層零件重疊
+# 回傳 {"ok", "reason"(bounds/region/ban/hazard/peg/animal/"")，"idx", "blockers"}
+func free_check(id: String, rot: int, pos: Vector2, ignore := -1, bans: Array = []) -> Dictionary:
+	var res := {"ok": false, "reason": "", "idx": -1, "blockers": []}
+	var d: Dictionary = DB.def(id)
+	var layer := int(d["layer"])
+	var ex := extent_of(d, rot)
+	var box := Rect2(pos + ex.position, ex.size)
+	var pr := play_rect()
+	if box.position.x < pr.position.x - 0.2 or box.end.x > pr.end.x + 0.2 \
+			or box.position.y < pr.position.y - 0.2 or box.end.y > pr.end.y + 0.2:
+		res["reason"] = "bounds"
+		return res
+	if not _in_region(id, pos):
+		res["reason"] = "region"
+		return res
+	if not bans.is_empty():
+		for b in bans:
+			var br := ban_rect(b as Rect2)
+			if br.grow(-0.5).intersects(box):
+				res["reason"] = "ban"
+				return res
+	var mine := PG.collider_polys(d, int(d.get("w", 1)), int(d.get("h", 1)), rot)
+	var mr := circle_of(d)
+	var first := -1
+	for p in parts:
+		if not alive(p) or int(p["idx"]) == ignore or int(p["layer"]) != layer:
+			continue
+		var oc := center_of(p)
+		if oc.distance_to(pos) > FREE_NEAR:
+			continue
+		var pd: Dictionary = DB.def(String(p["id"]))
+		var orr := circle_of(pd)
+		var deep := 0.0
+		if mr > 0.0 and orr > 0.0:
+			deep = mr + orr - pos.distance_to(oc)
+		else:
+			var other := PG.collider_polys(pd, int(p.get("cw", 1)), int(p.get("ch", 1)), int(p["rot"]))
+			if other.is_empty() or mine.is_empty():
+				continue
+			deep = PG.overlap_depth(mine, other, oc - pos)
+		if deep > VALID_TOL:
+			(res["blockers"] as Array).append(int(p["idx"]))
+			if first < 0:
+				first = int(p["idx"])
+	if first >= 0:
+		res["idx"] = first
+		var bp: Dictionary = parts[first]
+		res["reason"] = "hazard" if bool(bp.get("hazard", false)) \
+			else ("peg" if bool(bp.get("seed", false)) else "animal")
+		return res
+	res["ok"] = true
+	return res
+
+
+# 拖曳解算：從指標位置開始，8 次「推離鄰居 → 夾回邊界」，回傳 {"pos", "ok", "reason", "idx", "blockers"}
+func solve_free(id: String, rot: int, target: Vector2, ignore := -1, bans: Array = []) -> Dictionary:
+	var d: Dictionary = DB.def(id)
+	var layer := int(d["layer"])
+	var pos := target
+	if String(d.get("shape", "")) == "zone":
+		var ex0 := extent_of(d, rot)
+		pos.y = G.FIELD_BOTTOM - ex0.end.y   # 洞口一律貼在結算列
+	# 禁放區是硬性禁區：拖進封鎖線不滑移，直接不合法（才說得出原因）
+	if not bans.is_empty():
+		var ban_chk := free_check(id, rot, pos, ignore, bans)
+		if String(ban_chk["reason"]) == "ban":
+			ban_chk["pos"] = pos
+			return ban_chk
+	for i in SOLVE_ITERS:
+		pos = _push_free(pos, d, rot, layer, ignore, bans)
+		pos = _clamp_free(pos, d, rot, id)
+	var chk := free_check(id, rot, pos, ignore, bans)
+	chk["pos"] = pos
+	return chk
+
+
+# 依連續座標回填格子索引（給 occ／鐵樁／獅吼／測試這些舊系統用）
+func sync_cells(p: Dictionary) -> void:
+	var b := PG.box(DB.def(String(p["id"])), int(p["rot"]))
+	var pv := b["pivot"] as Vector2
+	p["cx"] = int(round((float(p["px"]) - G.FX0) / G.CELL - pv.x))
+	p["cy"] = int(round((float(p["py"]) - G.FY0) / G.CELL - pv.y))
+
+
+# 連續座標放一隻新零件（手牌拖進來用）
+func place_free(id: String, pos: Vector2, rot: int, card := -1) -> int:
+	var d: Dictionary = DB.def(id)
+	var fp := foot(id, rot)
+	var idx := parts.size()
+	var p := {
+		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": 0, "cy": 0,
+		"cw": fp.x, "ch": fp.y, "rot": rot, "card": card, "seed": false,
+		"px": pos.x, "py": pos.y, "boost": 1.0, "spin": float(d.get("spin", 1.0)),
+	}
+	sync_cells(p)
+	p["spin"] = float(d.get("spin", 1.0)) * (1.0 if (int(p["cx"]) + int(p["cy"])) % 2 == 0 else -1.0)
+	parts.append(p)
+	_occupy(idx, p)
+	if int(d["layer"]) == DB.L_MID:
+		_spawn_body(idx)
+	recalc_boost()
+	return idx
+
+
+# 連續座標搬動既有零件（盤面上抓起來移動用）
+func move_free(idx: int, pos: Vector2, rot: int, bans: Array = []) -> bool:
+	if idx < 0 or idx >= parts.size():
+		return false
+	var p: Dictionary = parts[idx]
+	if not alive(p):
+		return false
+	var layer := int(p["layer"])
+	if not bool(free_check(String(p["id"]), rot, pos, idx, bans)["ok"]):
+		return false
+	var fp := foot(String(p["id"]), rot)
+	_release(idx, p)
+	_free_body(idx)
+	p["px"] = pos.x
+	p["py"] = pos.y
+	p["rot"] = rot
+	p["cw"] = fp.x
+	p["ch"] = fp.y
+	sync_cells(p)
+	_occupy(idx, p)
+	if layer == DB.L_MID:
+		_spawn_body(idx)
+	recalc_boost()
+	return true
+
+
 func foot(id: String, rot: int) -> Vector2i:
 	# 自由角度：交給 PartGeom 依實際形狀算外框
 	return PG.foot(DB.def(id), rot)
@@ -296,15 +554,19 @@ func center_of(p: Dictionary) -> Vector2:
 	return raw_center_of(p) + p.get("off", Vector2.ZERO)
 
 
-# 不受「被擊退位移」影響的真實格子範圍（物理、佔格、洞口判定用這個）
+# 不受「被擊退位移」影響的真實範圍（物理、佔格、洞口判定用這個）
+# v6.6：連續座標的零件直接由 px／py 算外框；舊的格子零件才用格子矩形
 func raw_rect_of(p: Dictionary) -> Rect2:
-	return G.cell_rect(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]))
+	if not p.has("px"):
+		return G.cell_rect(int(p["cx"]), int(p["cy"]), int(p["cw"]), int(p["ch"]))
+	var ex := extent_of(DB.def(String(p["id"])), int(p["rot"]))
+	return Rect2(Vector2(float(p["px"]), float(p["py"])) + ex.position, ex.size)
 
 
 # 形狀中心（碰撞體與繪圖的原點）；三角形、弧形的中心不在外框正中間，見 PG.pivot。
 # 加長過的桿子靠牆時中心會往盤面內側移，見 _bar_shift
 func raw_center_of(p: Dictionary) -> Vector2:
-	var c := _base_center(p)
+	var c := Vector2(float(p["px"]), float(p["py"])) if p.has("px") else _base_center(p)
 	return c + _bar_shift(p, c) if p.has("len_mul") else c
 
 
@@ -317,9 +579,11 @@ func place(id: String, cx: int, cy: int, rot: int, card: int = -1) -> int:
 	var d: Dictionary = DB.def(id)
 	var fp := foot(id, rot)
 	var idx := parts.size()
+	var c0 := center_at(id, cx, cy, rot)
 	var p := {
 		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
 		"cw": fp.x, "ch": fp.y, "rot": rot, "card": card, "seed": false,
+		"px": c0.x, "py": c0.y,
 		# 旋轉方向＝資料 spin × 位置奇偶（相鄰的機械零件互相反轉）
 		"boost": 1.0, "spin": float(d.get("spin", 1.0)) * (1.0 if (cx + cy) % 2 == 0 else -1.0),
 	}
@@ -339,9 +603,11 @@ func place_seed(id: String, cx: int, cy: int) -> int:
 	var d: Dictionary = DB.def(id)
 	var idx := parts.size()
 	var fp := foot(id, 0)
+	var c0 := center_at(id, cx, cy, 0)
 	var p := {
 		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
 		"cw": fp.x, "ch": fp.y, "rot": 0, "card": -1, "seed": true,
+		"px": c0.x, "py": c0.y,
 		"boost": 1.0, "spin": 1.0, "hp": PEG_HP, "hp_max": PEG_HP, "hit_t": 0,
 	}
 	parts.append(p)
@@ -355,9 +621,11 @@ func place_hazard(id: String, cx: int, cy: int, rot: int) -> int:
 	var d: Dictionary = DB.def(id)
 	var fp := foot(id, rot)
 	var idx := parts.size()
+	var c0 := center_at(id, cx, cy, rot)
 	var p := {
 		"id": id, "idx": idx, "layer": int(d["layer"]), "cx": cx, "cy": cy,
 		"cw": fp.x, "ch": fp.y, "rot": rot, "card": -1, "seed": true, "hazard": true,
+		"px": c0.x, "py": c0.y,
 		"boost": 1.0, "spin": 1.0, "hit_t": 0,
 	}
 	if d.has("hp"):
@@ -440,6 +708,9 @@ func move_to(idx: int, cx: int, cy: int, rot: int, bans: Array = []) -> bool:
 	p["rot"] = rot
 	p["cw"] = fp.x
 	p["ch"] = fp.y
+	var c1 := center_at(String(p["id"]), cx, cy, rot)
+	p["px"] = c1.x
+	p["py"] = c1.y
 	_occupy(idx, p)
 	if layer == DB.L_MID:
 		_spawn_body(idx)
@@ -516,6 +787,9 @@ func restore_homes() -> int:
 		p["rot"] = int(h["rot"])
 		p["cw"] = fp.x
 		p["ch"] = fp.y
+		var c2 := center_at(String(p["id"]), int(h["cx"]), int(h["cy"]), int(h["rot"]))
+		p["px"] = c2.x
+		p["py"] = c2.y
 		_occupy(idx, p)
 		_spawn_body(idx)
 		p.erase("home")

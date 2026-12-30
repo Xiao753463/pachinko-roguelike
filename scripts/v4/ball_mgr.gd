@@ -34,7 +34,14 @@ const HITS_CAP := 70
 const IDLE_LIMIT := 0.6
 const IDLE_SPEED := 14.0
 const MAX_NUDGE := 2
-const HIT_COOLDOWN_MS := 110
+const HIT_COOLDOWN_MS := 150   # v6.6：同一個零件計分冷卻 0.15 秒（零件可貼邊擺出窄縫，微彈不會無限刷分）
+# v6.6 卡球脫困：看「位移」不看速度，抓得到原地高頻震動
+const ANCHOR_STUCK := 0.7      # 位移停滯這麼久就脫困彈射
+const ANCHOR_R := 0.8          # 位移小於 ballRadius × 它就算沒動
+const ESCAPE_SPEED := 0.9      # 脫困往上的速度（× G.BALL_SPEED）
+const ESCAPE_LAT := 0.4        # 脫困的橫向偏移比例
+const ESCAPE_MAX := 3          # 逃脫這麼多次還被塞住 → 開穿透保護
+const PASS_MS := 250           # 穿透保護時間（毫秒）
 # 落地聲勢：(碰撞總和 + LAND_BASE×(1+LAND_PER_HIT×碰撞次數) + 洞口點數) × 倍率…… × SPLIT_DECAY^分裂層數
 const LAND_BASE := 70.0
 const LAND_PER_HIT := 0.06
@@ -69,6 +76,7 @@ var board = null
 var score = null
 var balls: Array = []
 var shot_born := 0              # 這一投總共生過幾隻小豬（只在 spawn 累加；發射與清場歸零），> 1 就沒有免費重拉
+var pass_t := 0.0               # v6.6：穿透保護剩餘秒數（> 0 時場上零件不擋球）
 var flame_tick := 0
 # 抗爭道具（v4.65）：game._sync_relics() 寫入
 var split_decay_add := 0.0     # 育嬰室保溫燈：援軍每層保留比例 +N
@@ -192,6 +200,10 @@ func clear_all() -> void:
 			b.queue_free()
 	balls.clear()
 	shot_born = 0
+	# v6.6：清場時一定要把穿透保護收掉，否則零件會一直不擋球
+	if pass_t > 0.0:
+		pass_t = 0.0
+		board.set_parts_collision(true)
 	roar_n = 0
 	_scramble_pending = false
 	queue_redraw()
@@ -395,6 +407,12 @@ func _guide_bonus(b: RigidBody2D) -> void:
 func _physics_process(delta: float) -> void:
 	var fields: Array = board.fields()
 	balls = balls.filter(func(q): return is_instance_valid(q))
+	# v6.6：穿透保護倒數（球被零間距的零件塞死時，暫時穿過零件、只留外框牆）
+	if pass_t > 0.0:
+		pass_t -= delta
+		if pass_t <= 0.0:
+			pass_t = 0.0
+			board.set_parts_collision(true)
 	# 走這一步開始時的快照（由後往前）：更新途中別顆可能離場（河馬吸球）或新生成，都不影響其他球各更新一次
 	var step := balls.duplicate()
 	step.reverse()
@@ -430,6 +448,7 @@ func _physics_process(delta: float) -> void:
 		STATES.tick(b, delta)
 		_aura_tick(b)
 		_track_path(b)
+		_anchor_stuck(b, delta)
 		_drop_mark(b)
 		var br := float(b.get_meta("br"))
 		var t := float(b.get_meta("life")) + delta
@@ -459,6 +478,51 @@ func _physics_process(delta: float) -> void:
 		else:
 			b.set_meta("idle", 0.0)
 	queue_redraw()
+
+
+# v6.6 卡球脫困：零件可以零間距貼邊擺，會夾出 V 型凹槽與窄縫。
+# 這裡只看「位移」——原地高頻震動的速度不算小，看速度抓不到，所以用錨點。
+# 位移停滯 ANCHOR_STUCK 秒 → 往上帶一點橫向彈出去；連續逃脫 ESCAPE_MAX 次還被塞住，
+# 就開 PASS_MS 的穿透保護（暫時不撞場上零件，只留外框牆），讓球掉回下方開放區。
+func _anchor_stuck(b: RigidBody2D, delta: float) -> void:
+	var br := float(b.get_meta("br"))
+	if not b.has_meta("ax"):
+		b.set_meta("ax", b.position.x)
+		b.set_meta("ay", b.position.y)
+		b.set_meta("stk", 0.0)
+		b.set_meta("esc", 0)
+		b.set_meta("away", b.position)
+		return
+	var anchor := Vector2(float(b.get_meta("ax")), float(b.get_meta("ay")))
+	if b.position.distance_to(anchor) > br * ANCHOR_R:
+		b.set_meta("ax", b.position.x)
+		b.set_meta("ay", b.position.y)
+		b.set_meta("stk", 0.0)
+		# 真的離開原本卡點夠遠 → 逃脫次數歸零
+		if b.position.distance_to(Vector2(b.get_meta("away", b.position))) > br * 3.0:
+			b.set_meta("esc", 0)
+		return
+	var st := float(b.get_meta("stk")) + delta
+	if st < ANCHOR_STUCK:
+		b.set_meta("stk", st)
+		return
+	b.set_meta("stk", 0.0)
+	var sp := ESCAPE_SPEED * G.BALL_SPEED
+	var side := -1.0 if randf() < 0.5 else 1.0
+	b.linear_velocity = Vector2(side * ESCAPE_LAT * sp, -sp)
+	# 脫困算一種救援：把舊的「推滿就判停」計數與困住軌跡一起清掉，不要搶先判 0 分
+	b.set_meta("nudge", 0)
+	b.set_meta("trk", [])
+	b.set_meta("hitlog", [])
+	var n := int(b.get_meta("esc")) + 1
+	b.set_meta("esc", n)
+	b.set_meta("away", b.position)
+	if n >= ESCAPE_MAX:
+		b.set_meta("esc", 0)
+		pass_t = float(PASS_MS) / 1000.0
+		board.set_parts_collision(false)
+	if host.has_method("on_ball_nudge"):
+		host.on_ball_nudge(b, n, ESCAPE_MAX)
 
 
 # 卡球救援（v4.58 判定、v4.68 提示）：推一把並記下時間給卡球提示環用；推滿 MAX_NUDGE 次還卡住就判停（0 分）
