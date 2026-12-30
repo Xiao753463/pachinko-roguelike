@@ -29,7 +29,12 @@ var card_hi := false        # 卡片靠上半邊（動物在下半部時，卡�
 var dwell := 0.0            # 游標停在同隻動物上的時間
 var dwell_id := ""
 var mouse := Vector2(-500, -500)
+var pending_node = null      # 壓著但還沒放手的那隻（放手＝抓、按住＝看詳情、按住拖＝抓）
+var pending_t := 0.0
+var pending_look := false    # 按住已經彈過資訊卡：這次放手就不抓
+var peek_pin := 0.0          # 長按／觸控彈出的卡片先釘住，手指離開也留一會兒
 const HOVER_DELAY := 0.35   # 懸停多久才彈卡（避免掃過去一直閃）
+const LONG_PRESS := 0.35    # 按住多久不動算「看詳情」
 
 const BIRD := Rect2(14, 114, 692, 315)
 const LAND := Rect2(14, 429, 692, 544)
@@ -154,6 +159,9 @@ func open_zoo() -> void:
 	dwell = 0.0
 	dwell_id = ""
 	mouse = Vector2(-500, -500)
+	pending_node = null
+	pending_look = false
+	pending_t = 0.0
 	sel_id = ""
 	sel_node = null
 	rebuild()
@@ -171,7 +179,8 @@ func close() -> void:
 		(n as Node2D).drop((n as Node2D).home, true)
 		(n as Node2D).get_parent().remove_child(n)
 		_habitat_node(rg).add_child(n)
-	press_node = null
+	pending_node = null
+	pending_look = false
 	open = false
 	visible = false
 	card_open = false
@@ -197,8 +206,16 @@ func _process(delta: float) -> void:
 
 # 懸停／抓在手上都會彈資訊卡（peek）：卡片自動躲到動物的另一側，不會蓋住牠
 func _tick_peek(delta: float) -> void:
+	peek_pin = maxf(0.0, peek_pin - delta)
 	if mode != "park":
 		return
+	# 壓著動物不動：撐到長按就彈卡（觸控沒有游標懸停，靠這條看詳情）
+	if pending_node != null and is_instance_valid(pending_node) and not pending_look:
+		pending_t += delta
+		if pending_t >= LONG_PRESS:
+			pending_look = true
+			peek_pin = 1.2
+			_peek(pending_node)
 	if held_node != null and is_instance_valid(held_node):
 		var hi := (held_node as Node2D).position.y >= 730.0
 		if not card_open or not peek or sel_id != String(held_node.id) or card_hi != hi:
@@ -211,7 +228,7 @@ func _tick_peek(delta: float) -> void:
 		return
 	var hov = _hit_animal(mouse)
 	if hov == null:
-		if card_open and peek:
+		if card_open and peek and peek_pin <= 0.0 and pending_node == null:
 			close_card()
 		dwell = 0.0
 		dwell_id = ""
@@ -249,6 +266,8 @@ func rebuild() -> void:
 	sel_node = null
 	press_node = null
 	held_node = null
+	pending_node = null
+	pending_look = false
 	sky_bands.clear()
 	sea_bands.clear()
 	var idx := 0
@@ -534,7 +553,7 @@ func input_event(ev: InputEvent) -> void:
 	if ev is InputEventMouseMotion:
 		var q := _pos(ev)
 		mouse = q
-		if held_node != null:
+		if held_node != null or pending_node != null:
 			_drag_update(q)
 			return
 		if drag_card:
@@ -588,10 +607,14 @@ func _press(p: Vector2) -> void:
 		if mode != "park":
 			close_card()
 	if mode == "park":
-		# 點一下就把動物抓起來（不用拖），牠之後會跟著指標／手指跑
+		# 壓在動物上先「待命」：放手＝抓起來（點一下抓），按住 0.35 秒不動＝看詳情，按住就拖＝抓
 		var n := _hit_animal(p)
 		if n != null:
-			_grab(n, p)
+			pending_node = n
+			pending_t = 0.0
+			pending_look = false
+			press_pos = p
+			mouse = p
 		elif card_open:
 			close_card()
 		return
@@ -604,6 +627,17 @@ func _press(p: Vector2) -> void:
 
 func _release(p: Vector2) -> void:
 	# 抓在手上的動物「放開手指」不會落地：要再點一下才會放下（點一下抓、再點一下放）
+	# 壓著動物沒拖就放手＝抓起來；按住看過資訊卡（pending_look）就不抓
+	if pending_node != null:
+		var n = pending_node
+		var look := pending_look
+		pending_node = null
+		pending_look = false
+		pending_t = 0.0
+		if look:
+			peek_pin = 1.6
+		elif is_instance_valid(n) and mode == "park":
+			_grab(n, p)
 	drag_card = false
 	drag_list = false
 	press_node = null
@@ -627,6 +661,8 @@ func _drop(p: Vector2) -> void:
 	var node = held_node
 	held_node = null
 	press_node = null
+	pending_node = null
+	pending_look = false
 	if node == null or not is_instance_valid(node):
 		hold_off = Vector2.ZERO
 		return
@@ -644,6 +680,14 @@ func _drop(p: Vector2) -> void:
 
 # 抓著的時候：跟著指標／手指走
 func _drag_update(p: Vector2) -> void:
+	# 壓著動物一移動超過門檻＝立刻抓起來（長按看卡片的途中想抓也抓得動）
+	if pending_node != null and is_instance_valid(pending_node):
+		if p.distance_to(press_pos) > DRAG_THRESH:
+			var n = pending_node
+			pending_node = null
+			pending_look = false
+			pending_t = 0.0
+			_grab(n, p)
 	if held_node != null and is_instance_valid(held_node):
 		(held_node as Node2D).drag_to(p + hold_off)
 
@@ -721,6 +765,7 @@ func _select_by_id(id: String) -> void:
 func close_card() -> void:
 	card_open = false
 	peek = false
+	peek_pin = 0.0
 	sel_id = ""
 	sel_node = null
 	dwell = 0.0
@@ -793,7 +838,7 @@ func _paint_park(ci: CanvasItem) -> void:
 	_habitat_sky(ci, BIRD)
 	_habitat_land(ci, LAND)
 	_habitat_sea(ci, SEA)
-	COMIC.ctext(ci, font, 360, 1372, "點一下抓起動物　·　再點一下放下　·　Z 或 X 關閉", 15,
+	COMIC.ctext(ci, font, 360, 1372, "點一下抓起　·　再點一下放下　·　按住看詳情　·　Z 或 X 關閉", 15,
 		Color(0.86, 0.85, 0.94, 0.72), 0.0)
 
 

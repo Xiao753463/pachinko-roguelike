@@ -72,6 +72,16 @@ func _ready() -> void:
 		game.zoo.mouse = (elephant as Node2D).position
 		await _frames(40)
 		await _save("v68_hover")
+		# 按住 0.4 秒不動（模擬觸控：沒有游標）→ 彈卡但不把動物拿起來
+		game.zoo.close_card()
+		await _frames(12)
+		game.zoo._press((elephant as Node2D).position)
+		game.zoo.mouse = Vector2(-500, -500)
+		await _frames(30)
+		await _save("v68_press")
+		game.zoo._release((elephant as Node2D).position)
+		game.zoo.close_card()
+		await _frames(12)
 		# 抓在手上也彈卡
 		game.zoo._press((elephant as Node2D).position)
 		game.zoo._release((elephant as Node2D).position)

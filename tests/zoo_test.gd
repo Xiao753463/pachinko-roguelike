@@ -182,6 +182,7 @@ func _ready() -> void:
 	# 放到自己家 → 留在原地，不跑走（點一下抓、點一下放）
 	var again: Vector2 = (land_node as Node2D).position
 	zoo._press(again)
+	zoo._release(again)
 	zoo._drag_update(again + Vector2(40, 0))
 	var spot := Vector2(again.x + 60.0, again.y + 30.0)
 	zoo._drag_update(spot)
@@ -189,6 +190,31 @@ func _ready() -> void:
 	_check("zoo_local_drop_stays", not bool(land_node.is_homing()), "state=%s" % land_node.state)
 	_check("zoo_local_drop_moved", (land_node as Node2D).position.distance_to(spot) < 12.0,
 		"dist=%.1f" % (land_node as Node2D).position.distance_to(spot))
+
+	# 按住 0.4 秒不動 → 彈資訊卡但不抓（觸控看詳情）；按住一拖 → 立刻抓
+	zoo.close_card()
+	var lp3: Vector2 = (land_node as Node2D).position
+	zoo._press(lp3)
+	zoo.mouse = Vector2(-500, -500)   # 模擬觸控：沒有游標懸停，只能靠按住彈卡
+	for i in 26:
+		zoo._process(1.0 / 60.0)
+	_check("zoo_longpress_card", zoo.card_open and zoo.sel_id == String(land_node.id) and zoo.peek,
+		"sel=%s" % zoo.sel_id)
+	_check("zoo_longpress_no_grab", zoo.held_node == null, "held=%s" % str(zoo.held_node != null))
+	zoo._release(lp3)
+	_check("zoo_longpress_release_keeps", zoo.held_node == null, "held=%s" % str(zoo.held_node != null))
+	for i in 30:
+		zoo._process(1.0 / 60.0)
+	_check("zoo_longpress_card_pinned", zoo.card_open, "手指離開後卡片要留著")
+	for i in 110:
+		zoo._process(1.0 / 60.0)
+	_check("zoo_longpress_card_fades", not zoo.card_open, "釘住時間過了要自動收")
+	zoo._press(lp3)
+	for i in 3:
+		zoo._process(1.0 / 60.0)
+	zoo._drag_update(lp3 + Vector2(46, -18))
+	_check("zoo_longpress_drag_grabs", zoo.held_node == land_node, "held=%s" % str(zoo.held_node != null))
+	zoo._press(lp3 + Vector2(46, -18))
 
 	# 園區點一下是「抓起來」，不會彈出資訊卡（要看詳情切清單）
 	zoo.close_card()
