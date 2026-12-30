@@ -65,36 +65,23 @@ func _ready() -> void:
 	var parts_before: int = game.board.parts.size()
 	_check("zoo_board_untouched", game.board.parts.size() == parts_before)
 
-	# ④ 點擊動物 → 選取＋放大＋壓暗＋卡片滑出
+	# ④ 點一下動物 → 直接抓起來（不必拖），而且畫在最上層；放開手指不會落地
 	var a = zoo.animals[0]
 	var at: Vector2 = (a as Node2D).position
 	zoo._press(at)
 	zoo._release(at)
-	_check("zoo_click_select", zoo.card_open and String(zoo.sel_id) == String(a.id), "sel=%s" % zoo.sel_id)
-	_check("zoo_selected_frozen", bool(a.frozen))
-	var dims := 0
-	for b in zoo.animals:
-		if b != a and bool(b.modulate.r < 0.95):
-			dims += 1
-	_check("zoo_others_dim", dims == zoo.animals.size() - 1, "壓暗=%d/%d" % [dims, zoo.animals.size() - 1])
-	for i in 40:
-		zoo._process(1.0 / 60.0)
-	_check("zoo_card_slides", zoo.card_t > 0.9, "card_t=%.2f" % zoo.card_t)
-	# 卡片裡那隻動物自己有暫停（位置沒變）
-	var p0: Vector2 = (a as Node2D).position
-	for i in 30:
-		a._process(1.0 / 60.0)
-	_check("zoo_selected_still", (a as Node2D).position.distance_to(p0) < 0.01)
-
-	# ⑤ 點空白處（下半部空白）收起卡片，全部恢復活動
-	zoo._press(Vector2(120, 760))
-	zoo._release(Vector2(120, 760))
-	_check("zoo_card_closes", not zoo.card_open and String(zoo.sel_id) == "")
-	var lit := 0
-	for b in zoo.animals:
-		if bool(b.modulate.r > 0.95):
-			lit += 1
-	_check("zoo_all_restored", lit == zoo.animals.size())
+	_check("zoo_tap_grabs", zoo.held_node == a, "held=%s" % str(zoo.held_node != null))
+	_check("zoo_grab_on_top", (a as Node2D).get_parent() == zoo.c_drag, "parent=%s" % (a as Node2D).get_parent().name)
+	_check("zoo_tap_keeps_hold", String(a.state) == "held", "state=%s" % a.state)
+	# ⑤ 再點一下 → 放下；落在同一點（自己的棲地）就不會跑走
+	var hb0: Rect2 = zoo._habitat(String(DB.def(String(a.id)).get("region", "land")))
+	var to0: Vector2 = (a as Node2D).position.move_toward(hb0.get_center(), 40.0)
+	zoo._press(to0)
+	zoo._release(to0)
+	_check("zoo_tap_again_drops", zoo.held_node == null and (a as Node2D).get_parent() != zoo.c_drag)
+	_check("zoo_tap_drop_lands", (a as Node2D).position.distance_to(to0) < 14.0,
+		"dist=%.1f" % (a as Node2D).position.distance_to(to0))
+	_check("zoo_tap_drop_stays", not bool(a.is_homing()), "state=%s" % a.state)
 
 	# ⑥ 切清單、篩選、點卡片
 	zoo._press(Vector2(zoo.TOG.get_center().x + 40.0, zoo.TOG.get_center().y))
@@ -143,10 +130,8 @@ func _ready() -> void:
 			break
 	var lp: Vector2 = (land_node as Node2D).position
 	zoo._press(lp)
-	zoo._drag_update(lp + Vector2(6, 0))
-	_check("zoo_drag_threshold", zoo.held_node == null, "位移 6px 還沒抓起來")
-	zoo._drag_update(lp + Vector2(60, -40))
-	_check("zoo_grabbed", zoo.held_node == land_node, "抓起來了")
+	zoo._release(lp)
+	_check("zoo_grabbed", zoo.held_node == land_node, "點一下抓起來（不用拖）")
 	_check("zoo_grab_on_top", (land_node as Node2D).get_parent() == zoo.c_drag)
 	var drag_to := lp + Vector2(120, -60)
 	zoo._drag_update(drag_to)
@@ -156,8 +141,9 @@ func _ready() -> void:
 	_check("zoo_held_follows", moved_to.distance_to(drag_to) < 24.0, "離指標 %.1f px" % moved_to.distance_to(drag_to))
 	_check("zoo_held_wiggles", absf((land_node as Node2D).rotation) > 0.02,
 		"rotation=%.3f" % (land_node as Node2D).rotation)
-	# 放到水族館（別人家）→ 慢慢跑回草原
+	# 拖到水族館（別人家），再點一下 = 放下 → 慢慢跑回草原
 	zoo._drag_update(Vector2(360, 1000))
+	zoo._press(Vector2(360, 1000))
 	zoo._release(Vector2(360, 1000))
 	var back_home := bool(land_node.is_homing())
 	_check("zoo_foreign_drop_homing", back_home, "state=%s" % land_node.state)
@@ -172,24 +158,25 @@ func _ready() -> void:
 	_check("zoo_homing_near_home", home_pos.distance_to((land_node as Node2D).home) <= 6.0)
 	_check("zoo_rotation_reset", absf((land_node as Node2D).rotation) < 0.02)
 
-	# 放到自己家 → 留在原地，不跑走
+	# 放到自己家 → 留在原地，不跑走（點一下抓、點一下放）
 	var again: Vector2 = (land_node as Node2D).position
 	zoo._press(again)
 	zoo._drag_update(again + Vector2(40, 0))
 	var spot := Vector2(again.x + 60.0, again.y + 30.0)
 	zoo._drag_update(spot)
-	zoo._release(spot)
+	zoo._press(spot)
 	_check("zoo_local_drop_stays", not bool(land_node.is_homing()), "state=%s" % land_node.state)
 	_check("zoo_local_drop_moved", (land_node as Node2D).position.distance_to(spot) < 12.0,
 		"dist=%.1f" % (land_node as Node2D).position.distance_to(spot))
 
-	# 點一下不拖 → 只選取，不會抓起來
+	# 園區點一下是「抓起來」，不會彈出資訊卡（要看詳情切清單）
 	zoo.close_card()
 	var tp: Vector2 = (land_node as Node2D).position
 	zoo._press(tp)
-	zoo._drag_update(tp + Vector2(3, 2))
-	zoo._release(tp + Vector2(3, 2))
-	_check("zoo_tap_selects", zoo.card_open and zoo.held_node == null and String(zoo.sel_id) == String(land_node.id))
+	zoo._release(tp)
+	_check("zoo_park_tap_no_card", not zoo.card_open and zoo.held_node == land_node, "held=%s" % str(zoo.held_node != null))
+	zoo._press(tp)
+	zoo._release(tp)
 	zoo.close_card()
 
 	# ⑨ 同種 >3 隻只畫 3 隻（角標合併）

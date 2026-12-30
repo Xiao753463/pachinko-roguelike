@@ -63,7 +63,7 @@ func _ready() -> void:
 	await _frames(30)
 	await _save("v68_list_land")
 
-	# 回園區：抓一隻草原動物拖到水族館（棲地亮紅＋提示），再放手看牠跑回去
+	# 回園區：點一下抓起一隻草原動物、拖到水族館（棲地亮紅＋提示），再點一下看牠跑回去
 	game.zoo._press(Vector2(game.zoo.TOG.get_center().x - 40.0, game.zoo.TOG.get_center().y))
 	await _frames(12)
 	var lion = null
@@ -73,10 +73,12 @@ func _ready() -> void:
 	if lion != null:
 		var lp: Vector2 = (lion as Node2D).position
 		game.zoo._press(lp)
+		game.zoo._release(lp)
 		game.zoo._drag_update(lp + Vector2(40, 24))
 		game.zoo._drag_update(Vector2(372, 1112))
 		await _frames(50)
 		await _save("v68_hold")
+		game.zoo._press(Vector2(372, 1112))
 		game.zoo._release(Vector2(372, 1112))
 		await _frames(120)
 		await _save("v68_home")

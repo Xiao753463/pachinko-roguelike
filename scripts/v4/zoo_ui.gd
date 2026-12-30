@@ -70,9 +70,10 @@ var c_sea: Node2D = null
 var c_drag: Node2D = null          # 抓在手上的動物：畫在所有人上面（卡片仍在它之上）
 
 var press_pos := Vector2.ZERO
-var press_node = null              # 按下的那隻（放開沒拖 = 點選）
+var press_node = null              # 舊拖曳流程保留（清單／卡片仍會用到）
 var held_node = null               # 正在手上的那隻
-const DRAG_THRESH := 12.0          # 超過這個距離才算「抓起來」，否則算點一下
+var hold_off := Vector2.ZERO       # 抓起來時的位置偏移（點邊緣不會被吸到正中央）
+const DRAG_THRESH := 12.0          # 保留給舊行為判定的門檻
 var drag_card := false
 var drag_list := false
 var drag_from := 0.0
@@ -470,7 +471,7 @@ func input_event(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseMotion:
 		var q := _pos(ev)
-		if held_node != null or press_node != null:
+		if held_node != null:
 			_drag_update(q)
 			return
 		if drag_card:
@@ -494,6 +495,9 @@ func _press(p: Vector2) -> void:
 		close()
 		return
 	if TOG.has_point(p):
+		# 手上還抓著就先原地放下，切到清單不會把牠留在半空中
+		if held_node != null and is_instance_valid(held_node):
+			_drop((held_node as Node2D).position)
 		mode = "list" if p.x > TOG.get_center().x else "park"
 		if mode == "list":
 			list_scroll = 0.0
@@ -515,30 +519,28 @@ func _press(p: Vector2) -> void:
 			return
 		# 點在卡片外：先收卡片，這一指照樣可以順手把動物抓起來
 		close_card()
+	# 手上還抓著一隻：這一點就是「放下」
+	if held_node != null and is_instance_valid(held_node):
+		_drop(p)
+		return
 	if mode == "park":
-		press_node = _hit_animal(p)
-		press_pos = p
-	else:
-		drag_list = true
-		drag_from = list_scroll
-		var id := _hit_list_card(p)
-		if id != "":
-			_select_by_id(id)
+		# 點一下就把動物抓起來（不用拖），牠之後會跟著指標／手指跑
+		var n := _hit_animal(p)
+		if n != null:
+			_grab(n, p)
+		return
+	drag_list = true
+	drag_from = list_scroll
+	var id := _hit_list_card(p)
+	if id != "":
+		_select_by_id(id)
 
 
 func _release(p: Vector2) -> void:
-	if held_node != null:
-		_drop(p)
-		return
-	# 沒拖動 = 點一下 → 選取（開資訊卡）
-	if press_node != null and is_instance_valid(press_node) and mode == "park":
-		var n = press_node
-		press_node = null
-		_select(n)
-		return
-	press_node = null
+	# 抓在手上的動物「放開手指」不會落地：要再點一下才會放下（點一下抓、再點一下放）
 	drag_card = false
 	drag_list = false
+	press_node = null
 
 
 # ---------------------------------------------------------------- 抓起／放下
@@ -547,7 +549,9 @@ func _grab(node, p: Vector2) -> void:
 	if card_open:
 		close_card()
 	held_node = node
-	(node as Node2D).grab(p)
+	# 抓的位置保留一點偏移，點在動物邊緣時不會突然被吸到正中央
+	hold_off = ((node as Node2D).position - p).limit_length(18.0)
+	(node as Node2D).grab((node as Node2D).position)
 	(node as Node2D).get_parent().remove_child(node)
 	c_drag.add_child(node)
 	queue_redraw()
@@ -558,10 +562,13 @@ func _drop(p: Vector2) -> void:
 	held_node = null
 	press_node = null
 	if node == null or not is_instance_valid(node):
+		hold_off = Vector2.ZERO
 		return
+	var q := p + hold_off
+	hold_off = Vector2.ZERO
 	var rg := String(DB.def(String(node.id)).get("region", ""))
-	var inside := _habitat(rg).has_point(p)
-	(node as Node2D).drop(p, inside)
+	var inside := _habitat(rg).has_point(q)
+	(node as Node2D).drop(q, inside)
 	# 回到自己的棲地容器，跑回家時才會照 Y-Sort 跟同伴排前後
 	var dst: Node2D = _habitat_node(rg)
 	(node as Node2D).get_parent().remove_child(node)
@@ -569,13 +576,10 @@ func _drop(p: Vector2) -> void:
 	queue_redraw()
 
 
-# 抓著的時候：超過門檻就真的「抓起來」，之後跟著指標走
+# 抓著的時候：跟著指標／手指走
 func _drag_update(p: Vector2) -> void:
-	if press_node != null and held_node == null:
-		if p.distance_to(press_pos) > DRAG_THRESH:
-			_grab(press_node, p)
 	if held_node != null and is_instance_valid(held_node):
-		(held_node as Node2D).drag_to(p)
+		(held_node as Node2D).drag_to(p + hold_off)
 
 
 func held_habitat() -> Rect2:
@@ -714,7 +718,7 @@ func _paint_park(ci: CanvasItem) -> void:
 	_habitat_sky(ci, BIRD)
 	_habitat_land(ci, LAND)
 	_habitat_sea(ci, SEA)
-	COMIC.ctext(ci, font, 360, 1372, "點擊動物查看詳情　·　點空白處收起卡片　·　Z 或 X 關閉", 15,
+	COMIC.ctext(ci, font, 360, 1372, "點一下抓起動物　·　再點一下放下　·　Z 或 X 關閉", 15,
 		Color(0.86, 0.85, 0.94, 0.72), 0.0)
 
 
@@ -818,15 +822,29 @@ func _paint_ring(ci: CanvasItem) -> void:
 			ci.draw_rect(hb, col, false, 4.0)
 			if outside:
 				var rg := String(DB.def(String(held_node.id)).get("region", "land"))
-				var msg := "放開會自己慢慢跑回" + String(region_label.get(rg, ""))
+				var msg := "再點一下放下，牠會自己走回" + String(region_label.get(rg, ""))
 				var hp: Vector2 = (held_node as Node2D).position
-				var ty := clampf(hp.y - 104.0, 150.0, 1230.0)
+				var lift := maxf(104.0, float((held_node as Node2D).hit_radius()) + 62.0)
+				var ty := clampf(hp.y - lift, 150.0, 1230.0)
 				var tw := font.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 				var pill := Rect2(hp.x - tw * 0.5 - 14.0, ty - 23.0, tw + 28.0, 34.0)
 				pill.position.x = clampf(pill.position.x, 16.0, 704.0 - pill.size.x)
 				COMIC.rrect(ci, pill, 12.0, Color(0.08, 0.05, 0.14, 0.78))
 				COMIC.rrect_outline(ci, pill, 12.0, Color(1.0, 0.72, 0.45, 0.9), 2.5)
 				COMIC.ctext(ci, font, pill.get_center().x, pill.get_center().y + 6.0, msg, 17,
+					Color(1.0, 0.95, 0.82, 0.98), 0.0)
+			if not outside:
+				# 在自己家：只提示怎麼放，不喊回家
+				var m2 := "再點一下放下"
+				var hp2: Vector2 = (held_node as Node2D).position
+				var tw2 := font.get_string_size(m2, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+				var p2 := Rect2(hp2.x - tw2 * 0.5 - 14.0,
+					clampf(hp2.y - maxf(104.0, float((held_node as Node2D).hit_radius()) + 62.0), 150.0, 1230.0) - 23.0,
+					tw2 + 28.0, 34.0)
+				p2.position.x = clampf(p2.position.x, 16.0, 704.0 - p2.size.x)
+				COMIC.rrect(ci, p2, 12.0, Color(0.08, 0.05, 0.14, 0.78))
+				COMIC.rrect_outline(ci, p2, 12.0, Color(0.62, 1.0, 0.70, 0.72), 2.5)
+				COMIC.ctext(ci, font, p2.get_center().x, p2.get_center().y + 6.0, m2, 17,
 					Color(1.0, 0.95, 0.82, 0.98), 0.0)
 	if sel_node == null or not is_instance_valid(sel_node):
 		return

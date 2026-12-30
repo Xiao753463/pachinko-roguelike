@@ -48,11 +48,12 @@ func _ready() -> void:
 
 	# ① 待機 0.6 秒
 	await _record(18)
-	# ② 抓起（指標壓上去 → 拖過門檻）
+	# ② 點一下 → 抓起來（手指離開也還抓著，之後跟著指標跑）
 	game.zoo._press(lp)
-	game.zoo._drag_update(lp + Vector2(30, 0))
-	# ③ 慢慢拖到水族館（同時鏡頭看牠抖）
-	var from := lp + Vector2(30, 0)
+	game.zoo._release(lp)
+	await _record(10)
+	# ③ 指標慢慢移到水族館（不用按住，動物一路跟過去）
+	var from := lp
 	var to := Vector2(372, 1090)
 	for i in 60:
 		var k := float(i + 1) / 60.0
@@ -60,7 +61,8 @@ func _ready() -> void:
 		await _record(1)
 	# ④ 抓著停在別人家 1.2 秒（棲地轉紅＋提示）
 	await _record(72)
-	# ⑤ 放手 → 跑回家
+	# ⑤ 再點一下 → 放下，牠自己慢慢跑回家
+	game.zoo._press(to)
 	game.zoo._release(to)
 	await _record(200)
 	# ⑥ 到家後待機
