@@ -53,8 +53,8 @@ const RAIL_LEFT_X := FRAME_IN_L + BALL_R                  # 80：左側內壁的
 #   剛好爬到右上圓角入口：sqrt(2·g·843) ≈ 1,955
 #   貼過整段平頂不掉出 r：sqrt(2·g·843 + 2·g·r + v_flat²)，v_flat ≈ 1,810（Δy=0.5·g·(L/v)² < r）
 # 所以 0% 只在右上圓角就失速、58% 在平頂中段落進中央、100% 貼過平頂順著左上圓角掉進最左欄。
-const LAUNCH_V_MIN := 1955.0    # 0%：剛好爬到圓角入口（1955 是理論值），再低就滑回拉把
-const LAUNCH_V_MAX := 2760.0    # 100%：貼過整段平頂（Δy≈67 < r=71），左上圓角落進最左欄
+const LAUNCH_V_MIN := 1955.0    # 0%：剛好爬到圓角入口（理論值），這是物理下限，不跟著 +20% 抬（抬了就再也打不到右半邊）
+const LAUNCH_V_MAX := 3312.0    # 100%：平頂貼更緊（Δy≈32 < r=71），左上圓角落進最左欄（v6.7 前是 2760）
 const LAUNCH_Y := 1046.0
 
 # 拉把：拉到底 120 px，力道在最小與最大之間線性對應（太輕會上不去，球會滾回拉把）
@@ -120,3 +120,5 @@ static func blocked_cell(cx: int, cy: int) -> bool:
 	if cx < 0 or cy < 0 or cx >= COLS or cy >= ROWS:
 		return true
 	return not in_roof_room(cell_center(cx, cy, 1, 1))
+
+
