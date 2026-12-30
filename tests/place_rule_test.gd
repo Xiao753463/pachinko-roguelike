@@ -538,6 +538,13 @@ func _drag_path(pts: Array) -> void:
 	game._on_release(pts[pts.size() - 1])
 
 
+func _fresh_hand() -> void:
+	game.hand.clear()
+	for i in 4:
+		game.hand.append({"id": "sparrow", "placed": false, "part": -1, "rot": 0, "spent": 0})
+	game._hand_roam_reset()
+
+
 func _test_pocket_to_hand() -> void:
 	for id in DB.card_ids():
 		if String(DB.def(String(id))["shape"]) != "zone":
@@ -545,26 +552,31 @@ func _test_pocket_to_hand() -> void:
 		var bottom := Vector2(G.FX0 + 240.0, G.LAND_Y - 20.0)
 		# 從手牌拖出去、又拖回手牌區放開 → 還在手上，不扣點
 		_fresh_input([])
+		_fresh_hand()
 		game.hand[0]["id"] = String(id)
 		var from: Vector2 = game._hand_rect(0).get_center()
 		_drag_path([from, bottom, from + Vector2(120, 0)])
-		_check("pocket_hand_%s" % id, board.part_count() == 0 and not bool(game.hand[0]["placed"]) and game.place_left == 5,
-			"parts=%d left=%d" % [board.part_count(), game.place_left])
+		_check("pocket_hand_%s" % id, board.part_count() == 0 and game.hand.size() == 4 and game.place_left == 5,
+			"parts=%d hand=%d left=%d" % [board.part_count(), game.hand.size(), game.place_left])
 		# 正常放到底列、以及直接放在終點站那一條上，都要成功
 		for y in [bottom.y, G.LAND_Y + G.LAND_H - 4.0]:
 			_fresh_input([])
+			_fresh_hand()
 			game.hand[0]["id"] = String(id)
 			_drag_path([game._hand_rect(0).get_center(), Vector2(bottom.x, y)])
-			_check("pocket_place_%s_%d" % [id, int(y)], board.part_count() == 1 and bool(game.hand[0]["placed"])
-				and game.place_left == 5 - DB.dp(String(id)))
-		# 接著把這隻小豬剛擺的拖回手牌 → 收回、退點
-		var pi := int(game.hand[0]["part"])
-		if pi >= 0:
-			_drag_path([board.raw_center_of(board.parts[pi]), from + Vector2(120, 0)])
-		_check("pocket_refund_%s" % id, pi >= 0 and board.part_count() == 0 and not bool(game.hand[0]["placed"]) and game.place_left == 5)
+			# v6.9.5：擺上機台就從手牌台收走（4 → 3），點數照扣，但手牌上不留「已放」佔位
+			_check("pocket_place_%s_%d" % [id, int(y)], board.part_count() == 1
+				and game.hand.size() == 3 and game.place_left == 5 - DB.dp(String(id)),
+				"parts=%d hand=%d left=%d" % [board.part_count(), game.hand.size(), game.place_left])
+			# v6.9.5：不能收回——把剛擺的拖回手牌區，會放回原位、不退點、手牌也不會多一張
+			var pi2: int = board.part_count() - 1
+			_drag_path([board.raw_center_of(board.parts[pi2]), from + Vector2(120, 0)])
+			_check("pocket_no_takeback_%s_%d" % [id, int(y)], board.part_count() == 1
+				and game.hand.size() == 3 and game.place_left == 5 - DB.dp(String(id)),
+				"parts=%d hand=%d left=%d" % [board.part_count(), game.hand.size(), game.place_left])
 		# 之前就擺好的拖到手牌區 → 跟其他動物一樣放回原位
 		_fresh_input([])
 		var fp: Vector2i = board.foot(String(id), 0)
-		pi = board.place(String(id), 4, G.ROWS - fp.y, 0)
+		var pi = board.place(String(id), 4, G.ROWS - fp.y, 0)
 		_drag_path([board.raw_center_of(board.parts[pi]), Vector2(500, game.HAND_Y + 60.0)])
 		_check("pocket_old_%s" % id, board.part_count() == 1 and int(board.parts[pi]["cx"]) == 4, "cx=%d" % int(board.parts[pi]["cx"]))

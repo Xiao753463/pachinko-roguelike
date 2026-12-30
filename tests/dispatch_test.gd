@@ -66,21 +66,19 @@ func _ready() -> void:
 	_check(3, not game.can_afford(ri) and not started and game.can_afford(_find("urchin"))
 		and not bool(game.hand[ri]["placed"]))
 
-	# CHECK4：把大象拖回手牌，退回大象的點數
+	# CHECK4（v6.9.5）：擺上去就收進機台，拖回手牌區不會被收回、也不退點
 	var before_cnt: int = game.board.part_count()
 	var ppos: Vector2 = game.board.rect_of(game.board.parts[e_part]).get_center()
-	var hpos: Vector2 = game._hand_rect(_find("elephant")).get_center()
+	var hpos: Vector2 = game._hand_rect(0).get_center()
 	game._on_press(ppos)
 	game._drag_update(hpos)
 	game._on_release(hpos)
-	var ei := _find("elephant")
-	print("RETURN left=%d placed=%s alive=%s parts %d->%d" % [game.place_left, str(game.hand[ei]["placed"]),
+	print("NO_TAKEBACK left=%d alive=%s parts %d->%d" % [game.place_left,
 		str(game.board.alive(game.board.parts[e_part])), before_cnt, game.board.part_count()])
-	_check(4, game.place_left == cap - DB.dp("sparrow") and not bool(game.hand[ei]["placed"])
-		and not game.board.alive(game.board.parts[e_part]) and game.board.part_count() == before_cnt - 1)
+	_check(4, game.place_left == cap - DB.dp("elephant") - DB.dp("sparrow")
+		and game.board.alive(game.board.parts[e_part]) and game.board.part_count() == before_cnt)
 
-	# CHECK5：重新擺大象（剩 1）＋海膽（剩 0），再移動大象：不扣點、移得動
-	e_part = _place_input(ei)
+	# CHECK5：大象已留在機台、手牌裡不該再有牠；再擺海膽（剩 1 → 0），移動大象不扣點
 	var u_part := _place_input(_find("urchin"))
 	var left0: int = game.place_left
 	var p: Dictionary = game.board.parts[e_part]
@@ -96,7 +94,7 @@ func _ready() -> void:
 		moved = int(p["cx"]) == dest.x and int(p["cy"]) == dest.y
 	print("MOVE left_before=%d left_after=%d from=%s to=%s moved=%s urchin=%d" % [left0, game.place_left,
 		str(from), str(dest), str(moved), u_part])
-	_check(5, u_part >= 0 and left0 == 0 and game.place_left == 0 and moved)
+	_check(5, u_part >= 0 and _find("elephant") < 0 and left0 == 0 and game.place_left == 0 and moved)
 
 	# CHECK6：發射 → 大象／麻雀／海膽離開循環，犀牛進棄牌；下一隻預算重置
 	game.fire()
@@ -174,10 +172,12 @@ func _place_input(hi: int) -> int:
 		return -1
 	var fp: Vector2i = game.board.foot(id, 0)
 	var pos := _cell_pos(cell, fp)
-	game._on_press(game._hand_rect(hi).get_center())
+	var n0: int = game.board.parts.size()
+	var hr: Rect2 = game._hand_rect(hi)
+	game._on_press(Vector2(game._hand_at_x(hi), hr.position.y + 27.0))
 	game._drag_update(pos)
 	game._on_release(pos)
-	return int(game.hand[hi]["part"]) if bool(game.hand[hi]["placed"]) else -1
+	return game.board.parts.size() - 1 if game.board.parts.size() == n0 + 1 else -1
 
 
 func _cell_pos(cell: Vector2i, fp: Vector2i) -> Vector2:

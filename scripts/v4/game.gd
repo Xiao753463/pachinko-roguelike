@@ -428,6 +428,9 @@ var drag_press_pos := Vector2.ZERO
 var drag_press_ms := 0
 var drag_hold := false          # 抓著中：跟著滑鼠跑，點一下才放下
 var place_left := DB.DISPATCH_DEFAULT   # 本隻小豬剩下的派遣點
+# v6.9.5：這一顆球已經擺上機台幾隻。擺上去的會從手牌台收走，所以要這個計數，
+# 才不會「手牌擺光 → 手牌空了 → 自動補滿」變成免費多抽一手
+var hand_placed_ball := 0
 var place_extra := 0   # 額外派遣點（獎勵用，目前沒有來源；每顆球加在派系預算上）
 var move_idx := -1
 var move_rot := 0
@@ -633,6 +636,7 @@ func test_pages() -> int:
 
 func _refill_hand_test() -> void:
 	hand.clear()
+	hand_placed_ball = 0
 	var pool := test_pool()
 	test_page = wrapi(test_page, 0, test_pages())
 	var start := test_page * TEST_HAND
@@ -1290,6 +1294,7 @@ func _recycle_hand() -> void:
 		if not bool(h["placed"]):
 			deck.discard(String(h["id"]))
 	hand.clear()
+	hand_placed_ball = 0
 
 
 # 從牌庫抽 DRAW_PER_BALL 張；牌庫不足就只抽剩下的，牌庫空了才把棄牌區洗回（v4.55）
@@ -1305,6 +1310,7 @@ func _refill_hand() -> void:
 		if not bool(h["placed"]):
 			deck.discard(String(h["id"]))
 	hand.clear()
+	hand_placed_ball = 0
 	# v4.55：牌庫抽完（空了）才把棄牌區洗回牌庫；牌庫還有牌就只抽剩下的，不當場補滿
 	if deck.draw_pile.is_empty():
 		deck.reshuffle()
@@ -2293,7 +2299,8 @@ func _process(delta: float) -> void:
 	# v6.9.1：擺放預覽的動物自己走到指標那裡（只是畫面上走，放手仍落在 drag_pos）
 	_tick_ghost_walk(delta)	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
 	_tick_hand_walk(delta)	# v6.9.3：手牌台上的動物沿著檯面走來走去
-	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0:
+	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0 \
+			and (test_mode or hand_placed_ball == 0):
 		_refill_hand()
 	match state:
 		"aim":
@@ -4123,10 +4130,16 @@ func _place_held() -> bool:
 	_relocate_coins_under(int(board.parts[idx]["cx"]), int(board.parts[idx]["cy"]),
 		int(board.parts[idx]["cw"]), int(board.parts[idx]["ch"]))
 	_mark_placed(drag_idx, idx)
+	# v6.9.5：擺上機台就從手牌台收起來——不能拖回來、不退派遣點（手牌台只放「還沒擺的」）
+	hand.remove_at(drag_idx)
+	if drag_idx < hand_walk.size():
+		hand_walk.remove_at(drag_idx)
+	hand_walk_key = _hand_walk_ids()
+	hand_placed_ball += 1
 	_add_fx(board.center_of(board.parts[idx]), Vector2.ZERO, 0.4,
 		DB.region_color(id), 26.0, "ring")
 	_add_shake(1.0)
-	message = "派遣點剩 %d/%d" % [place_left, place_cap()]
+	message = "派遣點剩 %d/%d（擺上去了，這隻不會回手牌）" % [place_left, place_cap()]
 	message_t = 1.4
 	drag_idx = -1
 	drag_valid = false
@@ -6189,7 +6202,7 @@ func _draw_hand(font: Font) -> void:
 			10, COMIC.RED, 0.0)
 	else:
 		COMIC.text(self, font, Vector2(42, HAND_Y - 4.0),
-			"手牌 %d　派遣點 %d/%d　（擺上機台扣點・拖回手牌退點・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap()],
+			"手牌 %d　派遣點 %d/%d　（擺上機台扣點・擺上去就從手牌收起來・其餘發射時進棄牌區）" % [hand.size(), place_left, place_cap()],
 			10, COMIC.RED if place_left <= 0 else COMIC.INK, 0.0)
 	for i in hand.size():
 		var r := _hand_rect(i)

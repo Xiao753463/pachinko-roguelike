@@ -196,9 +196,12 @@ func _shelf_no_overlap() -> bool:
 				var solid: Array = [game._hand_panel(), game.BTN_MAIN, game.INFO_BOX, game.SCORE_BOX]
 				for k in nh:
 					solid.append(game._hand_rect(k))
-					_click(game._hand_rect(k).get_center())
+					# v6.9.3 起動物會在手牌台上走動 → 點「動物現在站的位置」，不是格子正中心
+					var hr: Rect2 = game._hand_rect(k)
+					_click(Vector2(game._hand_at_x(k), hr.position.y + 27.0))
 					ok = ok and game.hover_relic == "" and game.drag_idx == k
 					game.drag_idx = -1
+					game.drag_hold = false
 				for i in nr:
 					var hit: Rect2 = game._hud_relic_rect(i).grow(3.0)
 					ok = ok and view.encloses(hit)
@@ -291,16 +294,23 @@ func _grab(id: String) -> void:
 	game.message_t = 0.0
 	game.block_hint_t = 0.0
 	game._cancel_stale_drag()
+	if game.hand.is_empty():
+		game.hand.append({"id": id, "placed": false, "part": -1, "rot": 0, "spent": 0})
 	game.hand[0] = {"id": id, "placed": false, "part": -1, "rot": 0, "spent": 0}
 	game.place_left = 9
+	game.hand_placed_ball = 0
+	game._hand_roam_reset()
 	_click(game._hand_rect(0).get_center())
 	game.drag_tap_ok = false
 
 
-func _drop_at(cx: int, cy: int) -> void:
+func _drop_at(cx: int, cy: int) -> Dictionary:
+	var n0: int = game.board.parts.size()
 	var p := G.cell_center(float(cx), float(cy), 2.0, 2.0)
 	game._pointer_move(p)
 	game._on_release(p)
+	var grew: bool = game.board.parts.size() == n0 + 1
+	return {"grew": grew, "idx": game.board.parts.size() - 1 if grew else -1}
 
 
 func _said(why: String) -> bool:
@@ -313,9 +323,9 @@ func _said(why: String) -> bool:
 func _slide_at(id: String, cx: int, cy: int) -> Dictionary:
 	var at := G.cell_center(float(cx), float(cy), 2.0, 2.0)
 	_grab(id)
-	_drop_at(cx, cy)
-	var pi := int(game.hand[0]["part"])
-	var out := {"placed": bool(game.hand[0]["placed"]), "at": at, "idx": pi, "ok": false, "slid": 0.0, "quiet": game.block_hint_t == 0.0}
+	var dr: Dictionary = _drop_at(cx, cy)
+	var pi: int = int(dr["idx"])
+	var out := {"placed": bool(dr["grew"]), "at": at, "idx": pi, "ok": false, "slid": 0.0, "quiet": game.block_hint_t == 0.0}
 	if pi >= 0:
 		var b = game.board
 		var c: Vector2 = b.center_of(b.parts[pi])
@@ -353,15 +363,17 @@ func _block_reasons() -> void:
 	# 硬性禁區還是擋：跨區、封鎖線
 	for q in [["region", 4, 4, "只能放在陸區"], ["ban", 23, 24, "封鎖線"]]:
 		_grab("armadillo")
-		_drop_at(int(q[1]), int(q[2]))
-		_check("block_drag_%s" % q[0], _said(String(q[3])) and not bool(game.hand[0]["placed"]))
+		var br: Dictionary = _drop_at(int(q[1]), int(q[2]))
+		_check("block_drag_%s" % q[0], _said(String(q[3])) and not bool(br["grew"]),
+			"msg=%s grew=%s" % [game.message, str(br["grew"])])
 	# 點一下抓起 → 點在被柵欄擋的位置：貼邊滑開照樣放得下，不跳擋住訊息
 	_grab("armadillo")
+	var n_hold: int = b.parts.size()
 	game.drag_hold = true
 	game._pointer_move(G.cell_center(8, 21, 2, 2))
 	_click(G.cell_center(8, 21, 2, 2))
-	_check("hold_slide_ok", bool(game.hand[0]["placed"]) and game.block_hint_t == 0.0 and game.drag_idx == -1,
-		"placed=%s hint=%.2f drag=%d msg=%s" % [game.hand[0]["placed"], game.block_hint_t, game.drag_idx, game.message])
+	_check("hold_slide_ok", b.parts.size() == n_hold + 1 and game.block_hint_t == 0.0 and game.drag_idx == -1,
+		"parts=%d hint=%.2f drag=%d msg=%s" % [b.parts.size() - n_hold, game.block_hint_t, game.drag_idx, game.message])
 	# 派遣點不夠
 	_grab("armadillo")
 	game.place_left = 0
@@ -381,10 +393,11 @@ func _block_reasons() -> void:
 	game._hold_cancel()
 	_check("block_quiet_cancel", game.message == "" and game.block_hint_t == 0.0)
 	_grab("armadillo")
+	var n_ok: int = b.parts.size()
 	_drop_at(14, 24)
-	_check("block_quiet_ok", bool(game.hand[0]["placed"]) and game.block_hint_t == 0.0)
+	_check("block_quiet_ok", b.parts.size() == n_ok + 1 and game.block_hint_t == 0.0)
 	# 搬動盤面上的夥伴：拖到鐵樁上會滑開（照樣放得下）；拖進封鎖線才擋下並回原位說原因
-	var mi: int = game.hand[0]["part"]
+	var mi: int = b.parts.size() - 1
 	var home_cell := Vector2i(int(b.parts[mi]["cx"]), int(b.parts[mi]["cy"]))
 	game._begin_move(mi, G.cell_center(14, 24, 2, 2))
 	game.move_tap_ok = false
