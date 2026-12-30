@@ -103,4 +103,27 @@ func _ready() -> void:
 		ZART.foot_px(d_bird) == Vector2(float(int(d_bird["w"])) * float(game.G.CELL),
 			float(int(d_bird["h"])) * float(game.G.CELL)))
 
+	# ⑧ v6.9.1 預覽的動物是「走」過去的：畫面位置落後指標，但放手落點 drag_pos 完全不動
+	if game.hand.is_empty():
+		_check("ghost_walk_setup", false, "手牌空的，沒法測拖曳")
+	else:
+		game.drag_idx = 0
+		game.ghost_on = false
+		game.drag_pos = Vector2(300, 600)
+		game._tick_ghost_walk(1.0 / 60.0)
+		_check("ghost_starts_on_target", game.ghost_vis.distance_to(Vector2(300, 600)) < 0.01,
+			"start=%.1f" % game.ghost_vis.distance_to(Vector2(300, 600)))
+		game.drag_pos = Vector2(520, 900)
+		game._tick_ghost_walk(1.0 / 60.0)
+		var lag: float = game.ghost_vis.distance_to(Vector2(520, 900))
+		_check("ghost_walks_behind", lag > 3.0 and lag <= 26.5, "一步之後還差 %.1f px" % lag)
+		_check("ghost_target_untouched", game.drag_pos == Vector2(520, 900))
+		for k in 90:
+			game._tick_ghost_walk(1.0 / 60.0)
+		_check("ghost_catches_up", game.ghost_vis.distance_to(Vector2(520, 900)) < 0.6,
+			"追到剩 %.2f px" % game.ghost_vis.distance_to(Vector2(520, 900)))
+		game.drag_idx = -1
+		game._tick_ghost_walk(1.0 / 60.0)
+		_check("ghost_off_when_idle", not game.ghost_on)
+
 	print("ALIVE RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])

@@ -412,6 +412,10 @@ var drag_region_ok := true      # 拖曳中的動物是否在自己的區域（�
 # 放不下的說明：拖曳中每次重算；放開／轉向失敗後把標記多留一下（block_hint），手指移開才看得到
 var drag_check := {}            # board.place_check() 的結果（ok／reason／idx／blockers／cells）
 var drag_quiet := false         # 指標在手牌那一帶（要放回去）→ 不算放不下，不顯示原因
+# v6.9.1：預覽不再被「格子」框住，動物自己走到指標那裡（視覺位移，放手仍落在 drag_pos）
+var ghost_vis := Vector2.ZERO   # 預覽動物目前站在哪（慢慢追上 drag_pos）
+var ghost_step := 0.0           # 走路節拍：有在移動才會累加，停下來就站好
+var ghost_on := false
 var block_hint := {}            # {check, rect, text}
 var block_hint_t := 0.0
 const BLOCK_HINT_LEN := 1.8
@@ -2283,7 +2287,8 @@ func _process(delta: float) -> void:
 	elif (drag_idx >= 0 or move_idx >= 0) and (Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_E)):
 		_rotate_step(-1 if Input.is_key_pressed(KEY_Q) else 1)
 		rot_rep = 0.045
-	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
+	# v6.9.1：擺放預覽的動物自己走到指標那裡（只是畫面上走，放手仍落在 drag_pos）
+	_tick_ghost_walk(delta)	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
 	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0:
 		_refill_hand()
 	match state:
@@ -5920,6 +5925,33 @@ func _alive_phase(id: String) -> float:
 	return float(absi(hash(id)) % 6283) / 1000.0
 
 
+# 預覽的動物「用走的」追上指標：距離遠用跑的、貼近就慢慢走，停下來就站好呼吸。
+# 只影響畫面位置（ghost_vis），擺放判定與放手落點仍然是解算後的 drag_pos。
+func _tick_ghost_walk(delta: float) -> void:
+	if drag_idx < 0 and move_idx < 0:
+		ghost_on = false
+		ghost_step = 0.0
+		return
+	if not ghost_on:
+		ghost_on = true
+		ghost_vis = drag_pos
+		ghost_step = 0.0
+		return
+	var to := drag_pos - ghost_vis
+	var dist := to.length()
+	if dist <= 0.5:
+		ghost_vis = drag_pos
+		return
+	var far := dist > 72.0
+	var spd := 760.0 if far else 240.0
+	ghost_vis += to / dist * minf(dist, spd * delta)
+	# 最多落後 26px：甩滑鼠甩很快時牠是在後面小跑，不會被拖到半個盤面外
+	var back := ghost_vis - drag_pos
+	if back.length() > 26.0:
+		ghost_vis = drag_pos + back.normalized() * 26.0
+	ghost_step += delta * (19.0 if far else 10.5)
+
+
 func _alive_pose(id: String, t: float) -> Dictionary:
 	var d: Dictionary = DB.def(id)
 	var tp: Dictionary = ZART.tempo_of(id, d)
@@ -6575,51 +6607,48 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 	var c := Color(0.20, 0.85, 0.62, 0.26) if drag_valid else Color(1.0, 0.32, 0.30, 0.26)
 	if drag_quiet:
 		c = Color(1, 1, 1, 0.16)
-	# v6.6：不再畫格子遮罩，改成「形狀本身的輪廓」，看得出貼邊滑移後實際佔的位置
-	ci.draw_rect(r, c, true)
-	ci.draw_rect(r, COMIC.INK, false, 2.0)
-	for q in PG.collider_polys(d, int(d.get("w", 1)), int(d.get("h", 1)), rot):
-		var pts := PackedVector2Array()
-		for v in q:
-			pts.append(drag_pos + (v as Vector2))
-		if pts.size() < 3:
-			continue
-		ci.draw_colored_polygon(pts, Color(c.r, c.g, c.b, 0.5))
-		pts.append(pts[0])
-		ci.draw_polyline(pts, COMIC.INK, 3.0, true)
-	# v6.9：擺放預覽也畫「活著的牠」——跟動物園同一張肖像、同一套節奏（呼吸＋小跳），
-	# 位置就是放手後真正的佔格；畫在紅綠底色之上才看得出是哪隻，不合法時再壓一層紅
+	# v6.9.1：不再畫「格子」——沒有外框、沒有佔格方塊、沒有碰撞輪廓，
+	# 只有牠自己站在腳下那圈影子上；放不下時才補一圈紅色虛線，紅色留給真的不能放的地方。
+	var gv: Vector2 = ghost_vis
+	var walking := gv.distance_to(drag_pos) > 1.0
+	var walk_bob := absf(sin(ghost_step)) * 3.4 if walking else 0.0
 	var gshape := String(d["shape"])
 	var gportrait: bool = ART.sprite_kind(d) == "" and not d.get("look", {}).is_empty() \
 		and gshape != "field" and gshape != "zone"
+	var foot_r := maxf(10.0, minf(r.size.x, r.size.y) * 0.38)
+	var lift := clampf(walk_bob / 5.0, 0.0, 1.0)
+	# 腳下影子：走／跳的時候縮小、變淡，看得出離地
+	ci.draw_set_transform(Vector2(gv.x, r.end.y - 4.0), 0.0, Vector2(1.0, 0.34))
+	ci.draw_circle(Vector2.ZERO, foot_r * (1.0 - lift * 0.16), Color(0.05, 0.04, 0.08, 0.26 - lift * 0.10))
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# v6.9：預覽畫「活著的牠」——跟動物園同一張肖像、同一套節奏（呼吸＋小跳）
 	if gportrait:
 		var gt := Time.get_ticks_msec() / 1000.0
 		var gp := _alive_pose(id, gt)
-		ci.draw_set_transform(drag_pos + Vector2(0.0, -float(gp["hop"]) * 0.8),
+		ci.draw_set_transform(gv + Vector2(0.0, -float(gp["hop"]) * 0.8 - walk_bob),
 			deg_to_rad(float(rot)), Vector2(float(gp["kx"]), float(gp["ky"])))
 		ZART.draw_portrait(ci, d, float(gp["t"]))
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# 貼圖型動物（大象、麻雀）：抓在手上時直接畫半透明的自己，看得出象鼻／身體朝哪
-	# v4.86：這段原本縮在「有格子遮罩」的分支裡，1×1 的零件（遮罩為空）就畫不出來，改到分支外
+	# 貼圖型動物（大象、麻雀）：直接畫自己，看得出象鼻／身體朝哪
 	if ART.sprite_kind(d) != "":
 		var sp := _alive_pose(id, Time.get_ticks_msec() / 1000.0)
-		ci.draw_set_transform(drag_pos + Vector2(0.0, -float(sp["hop"]) * 0.8),
+		ci.draw_set_transform(gv + Vector2(0.0, -float(sp["hop"]) * 0.8 - walk_bob),
 			deg_to_rad(float(rot)), Vector2(float(sp["kx"]), float(sp["ky"])))
 		ART.sprite(ci, ART.sprite_kind(d), "idle",
-			ART.sprite_width(ART.sprite_kind(d), float(board.foot(id, 0).x) * G.CELL), 0.55)
+			ART.sprite_width(ART.sprite_kind(d), float(board.foot(id, 0).x) * G.CELL), 0.9)
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# 放不下：整隻蓋一層紅，動物再可愛也看得出「這裡不行」
+	# 放不下：才畫紅色虛線框＋淡紅罩
 	if not drag_valid and not drag_quiet:
-		ci.draw_rect(r, Color(1.0, 0.26, 0.24, 0.34), true)
-		ci.draw_rect(r, Color(0.85, 0.10, 0.12, 0.95), false, 3.0)
+		_dash_rect(ci, r, Color(0.90, 0.14, 0.16, 0.95), 3.0)
+		ci.draw_rect(r, Color(1.0, 0.26, 0.24, 0.18), true)
 	var dc: Color = d["color"]
-	var ctr: Vector2 = drag_pos
+	var ctr: Vector2 = gv
 	var short := float(mini(int(d["w"]), int(d["h"]))) * G.CELL   # 不隨外框變動的短邊
 	var fp0: Vector2i = board.foot(id, 0)
 	var h0 := Vector2(float(fp0.x), float(fp0.y)) * G.CELL * 0.5 - Vector2(3.0, 3.0)
 	var ang := deg_to_rad(float(rot))
-	if ART.sprite_kind(d) != "":
-		pass  # 貼圖型動物上面已經畫過半透明的自己，不再畫幾何外框
+	if gportrait or ART.sprite_kind(d) != "":
+		pass  # 上面已經畫過活著的牠，不再疊幾何示意（也不畫佔格方塊）
 	else:
 		match String(d["shape"]):
 				"rect":
