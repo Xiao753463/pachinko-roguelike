@@ -1,0 +1,84 @@
+extends Node2D
+
+# v6.8.1 動物園「抓起動物→抖動→放到別人棲地→慢慢跑回家」動態驗收素材
+#   godot --path <proj> res://tests/zoo_clip.tscn -- [out=資料夾]
+# 逐格存 PNG（之後用 ffmpeg 併成 H.264 MP4）
+
+var out := ProjectSettings.globalize_path("res://shots/_zoo_clip/")
+var vp: SubViewport
+var game: Node2D
+var frame := 0
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("out="):
+			out = a.substr(4).trim_suffix("/") + "/"
+	DirAccess.make_dir_recursive_absolute(out)
+	vp = SubViewport.new()
+	vp.size = Vector2i(720, 1430)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	game = load("res://Game.tscn").instantiate()
+	vp.add_child(game)
+	await _wait(6)
+	game.start_run("nail")
+	game.intro_t = 0.0
+	game.message_t = 0.0
+	await _wait(8)
+	game.deck.draw_pile = [
+		"sparrow", "parrot", "owl", "geese", "kingfisher",
+		"lion", "elephant", "rabbit", "frog", "armadillo", "turtle", "giraffe",
+		"dolphin", "urchin", "crab", "penguin",
+	]
+	game.deck.discard_pile = []
+	game.hand.clear()
+	game._zoo_open()
+	await _wait(30)
+
+	var lion = null
+	for node in game.zoo.animals:
+		if String(node.id) == "lion":
+			lion = node
+	if lion == null:
+		print("no lion")
+		get_tree().quit()
+		return
+	var lp: Vector2 = (lion as Node2D).position
+
+	# ① 待機 0.6 秒
+	await _record(18)
+	# ② 抓起（指標壓上去 → 拖過門檻）
+	game.zoo._press(lp)
+	game.zoo._drag_update(lp + Vector2(30, 0))
+	# ③ 慢慢拖到水族館（同時鏡頭看牠抖）
+	var from := lp + Vector2(30, 0)
+	var to := Vector2(372, 1090)
+	for i in 60:
+		var k := float(i + 1) / 60.0
+		game.zoo._drag_update(from.lerp(to, k) + Vector2(sin(float(i) * 0.6) * 10.0, 0))
+		await _record(1)
+	# ④ 抓著停在別人家 1.2 秒（棲地轉紅＋提示）
+	await _record(72)
+	# ⑤ 放手 → 跑回家
+	game.zoo._release(to)
+	await _record(200)
+	# ⑥ 到家後待機
+	await _record(40)
+
+	print("CLIP DONE frames=%d" % frame)
+	get_tree().quit()
+
+
+func _wait(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _record(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var img := vp.get_texture().get_image()
+		img.save_png(out + "f%04d.png" % frame)
+		frame += 1
