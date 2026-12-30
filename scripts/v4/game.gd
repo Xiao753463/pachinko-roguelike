@@ -5669,11 +5669,9 @@ func _draw_rail_band() -> void:
 	draw_polyline(sd2[0] as PackedVector2Array, Color(0.78, 0.8, 1.0, 0.35), 2.0, true)
 	draw_polyline(sd2[1] as PackedVector2Array, Color(0.78, 0.8, 1.0, 0.35), 2.0, true)
 	# 發射道內牆（球沿它爬上去，到右上圓角的內壁為止；圓角本身就是外框，沒有斷開的通道）
-	# v6.5c：這道內牆只立到「球的貼壁圓（RAIL_R_PATH）」為止，不再一路頂到屋頂圓角下緣
-	#   （原本頂到 +6 幾乎貼住屋頂下緣，看起來像一道牆硬插進屋頂、還留下一塊黑色缺口）
+	# v6.5d：牆頂壓到跟「空・鳥園」上端（FY0）同高，不再一路往上戳進屋頂圓角
 	var xw := G.RAIL_CH_X - G.RAIL_W
-	var iw_top := G.CORNER_Y - sqrt(maxf(0.0, G.RAIL_R_PATH * G.RAIL_R_PATH
-		- pow(G.CORNER_TR_X - xw, 2.0))) + 3.0
+	var iw_top := G.FY0
 	var iw_poly := PackedVector2Array([Vector2(xw - 6.5, G.RAIL_BOT), Vector2(xw - 6.5, iw_top),
 		Vector2(xw + 6.5, iw_top), Vector2(xw + 6.5, G.RAIL_BOT)])
 	draw_colored_polygon(iw_poly, Color("#3b2f66"))
