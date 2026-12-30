@@ -6071,48 +6071,80 @@ func _draw_hand(font: Font) -> void:
 		var r := _hand_rect(i)
 		var id := String(hand[i]["id"])
 		var d: Dictionary = DB.def(id)
-		var c: Color = d["color"]
 		var used := bool(hand[i]["placed"])
 		var lc: Color = DB.region_color(id)
-		draw_rect(Rect2(r.position + Vector2(4, 4), r.size), Color(0.04, 0.03, 0.06, 0.35), true)
-		draw_rect(r, Color("#d9d4e8") if used else C_WHITE, true)
-		draw_rect(r, C_INK, false, 3.0)
-		draw_rect(Rect2(r.position, Vector2(r.size.x, 6.0)), lc, true)
-		draw_line(Vector2(r.position.x, r.position.y + 6.0), Vector2(r.end.x, r.position.y + 6.0), C_INK, 2.0)
+		var hnow := Time.get_ticks_msec() / 1000.0
+		var ph := _alive_phase(id) + float(i) * 1.7
+		# v6.9.2：拆掉卡片外框，動物直接站在手牌台上——會呼吸、會小跳、會在格子裡左右晃著走
+		var drift := sin(hnow * 0.85 + ph) * 6.0
+		var ctr := Vector2(r.get_center().x + 7.0 + drift, r.position.y + 27.0)
+		# 腳下影子（固定在地上，動物晃動時看得出牠在走）
+		draw_set_transform(Vector2(ctr.x, r.position.y + 45.0), 0.0, Vector2(1.0, 0.26))
+		draw_circle(Vector2.ZERO, 19.0, Color(0.06, 0.05, 0.08, 0.18))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# 棲地色底線：天／陸／海一眼分得出來，又不像卡片框
+		draw_line(Vector2(ctr.x - 18.0, r.position.y + 45.0),
+			Vector2(ctr.x + 18.0, r.position.y + 45.0), lc, 3.0)
+		var afford := used or can_afford(i)
 		if used:
-			draw_set_transform(r.get_center(), -0.18, Vector2.ONE)
-			COMIC.box(self, Rect2(-24, -10, 48, 20), COMIC.RED, 2.5)
-			COMIC.ctext(self, font, 0.0, 5.0, "已放", 12, COMIC.CREAM, 0.0)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			continue
-		var afford := can_afford(i)
-		var ctr := Vector2(r.get_center().x, r.position.y + 27.0)
-		var irot := 0.0
-		if drag_idx == i:
-			irot = deg_to_rad(float(int(hand[i].get("rot", 0))))
-		_draw_icon(self, id, ctr, clampf(r.size.x / 100.0, 0.45, 1.15), irot)
-
-		if drag_idx == i and int(hand[i].get("rot", 0)) != 0:
-			COMIC.text(self, font, Vector2(r.end.x - 30.0, r.position.y + 19.0),
-				"%d°" % int(hand[i].get("rot", 0)), 10, COMIC.INK, 1.5)
-		var sub := _hand_label(d)
-		# 一行式卡片標籤：零件名＋效果，避免兩行擠在一起
+			# 已放：動物淡掉（蓋一層奶油）
+			_draw_hand_beast(id, d, ctr, 1.0, 0.0, hnow, 0.0)
+			draw_circle(ctr, 21.0, Color(0.94, 0.92, 0.88, 0.55))
+		else:
+			var irot := 0.0
+			var kdrag := 1.0
+			if drag_idx == i:
+				irot = deg_to_rad(float(int(hand[i].get("rot", 0))))
+				kdrag = 1.10
+			_draw_hand_beast(id, d, ctr, kdrag, irot, hnow, ph)
+			if not afford:
+				# 派遣點不夠：動物蒙一層灰
+				draw_circle(ctr, 21.0, Color(0.55, 0.52, 0.64, 0.42))
+			if drag_idx == i:
+				# 抓起來：腳下一圈黃光，取代原本的黃框
+				draw_set_transform(Vector2(ctr.x, r.position.y + 46.0), 0.0, Vector2(1.0, 0.30))
+				draw_arc(Vector2.ZERO, 25.0, 0.0, TAU, 26,
+					Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, 0.95), 4.0)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if int(hand[i].get("rot", 0)) != 0 and drag_idx == i:
+				COMIC.text(self, font, Vector2(r.end.x - 30.0, r.position.y + 19.0),
+					"%d°" % int(hand[i].get("rot", 0)), 10, COMIC.INK, 1.5)
+		# 一行標籤：名字（墨）＋效果（紅）置中，不壓在動物身上
 		var nm := String(d["name"])
+		var tag := "已放" if used else (_hand_label(d) if afford else "點數不足")
 		var fs := 11
-		while fs > 7 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 10.0:
+		var w1 := 0.0
+		var wid := 0.0
+		while true:
+			w1 = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			wid = w1 + 4.0 + font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x
+			if fs <= 7 or wid <= r.size.x - 12.0:
+				break
 			fs -= 1
-		COMIC.ctext(self, font, r.get_center().x, r.position.y + 55.0, nm, fs, COMIC.INK, 0.0)
-		COMIC.ctext(self, font, r.get_center().x, r.position.y + 67.0, sub, 8, COMIC.RED, 0.0)
-		if not afford:
-			# 派遣點不夠：蓋一層灰，斜貼「點數不足」
-			draw_rect(r, Color(0.55, 0.52, 0.64, 0.62), true)
-			draw_set_transform(r.get_center() + Vector2(0, -4), -0.18, Vector2.ONE)
-			COMIC.box(self, Rect2(-28, -9, 56, 18), C_SLATE, 2.0)
-			COMIC.ctext(self, font, 0.0, 5.0, "點數不足", 10, COMIC.CREAM, 0.0)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		_draw_dp_badge(self, font, r.position + Vector2(13.0, 18.0), DB.dp(id), afford)
-		if drag_idx == i:
-			draw_rect(r.grow(3), COMIC.YEL, false, 3.5)
+		var gx := r.get_center().x - wid * 0.5
+		var ty := r.position.y + 64.0
+		COMIC.text(self, font, Vector2(gx, ty), nm, fs, C_SLATE if used else COMIC.INK, 0.0)
+		COMIC.text(self, font, Vector2(gx + w1 + 4.0, ty), tag, fs - 1,
+			C_SLATE if (used or not afford) else COMIC.RED, 0.0)
+		_draw_dp_badge(self, font, r.position + Vector2(13.0, 51.0), DB.dp(id), afford)
+
+
+# 手牌台上的一隻：跟動物園同一張肖像，縮到 fit+寬度，會呼吸／小跳／左右晃
+func _draw_hand_beast(id: String, d: Dictionary, ctr: Vector2, extra_k: float, rot: float,
+		t: float, ph: float) -> void:
+	var k := _hand_beast_k(d) * extra_k
+	var pose: Dictionary = _alive_pose(id, t)
+	var sway := sin(t * 2.3 + ph) * 0.0035      # 極輕的左右傾，像在踱步
+	draw_set_transform(ctr + Vector2(0.0, -float(pose["hop"]) * 0.45),
+		rot + sway, Vector2(k * float(pose["kx"]), k * float(pose["ky"])))
+	ZART.draw_portrait(self, d, float(pose["t"]))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 手牌台上一隻要縮到多大：高 ≤ 36、寬 ≤ 78（都要塞得進沒有卡片框的那格）
+func _hand_beast_k(d: Dictionary) -> float:
+	var zs: Vector2 = ZART.zoo_size(d)
+	return minf(minf(36.0 / maxf(zs.y, 1.0), 78.0 / maxf(zs.x, 1.0)), 1.0)
 
 
 # 手牌卡片最下面那行短效果字：依效果種類產生（不看零件 id）

@@ -126,4 +126,25 @@ func _ready() -> void:
 		game._tick_ghost_walk(1.0 / 60.0)
 		_check("ghost_off_when_idle", not game.ghost_on)
 
+	# ⑨ v6.9.2 手牌拆框：動物自由站在手牌台上，縮放要塞得進格子、晃動不會走出自己的命中範圍
+	var fit_ok := true
+	var fit_info := ""
+	for id2 in DB.card_ids():
+		var d2: Dictionary = DB.def(String(id2))
+		var kk: float = game._hand_beast_k(d2)
+		var box: Vector2 = ZART.zoo_size(d2) * kk
+		if box.x > 78.5 or box.y > 36.5 or kk > 1.0001:
+			fit_ok = false
+			fit_info = "%s %.0fx%.0f" % [String(id2), box.x, box.y]
+	_check("hand_beast_fits", fit_ok, fit_info)
+	var roam_ok := true
+	var r0: Rect2 = game._hand_rect(0)
+	for k2 in 200:
+		var tt2 := float(k2) * 0.05
+		var dx: float = sin(tt2 * 0.85) * 6.0
+		var cx2 := r0.get_center().x + 7.0 + dx
+		if cx2 - 39.0 < r0.position.x - 0.5 or cx2 + 39.0 > r0.end.x + 0.5:
+			roam_ok = false
+	_check("hand_roam_inside_slot", roam_ok, "slot w=%.0f" % r0.size.x)
+
 	print("ALIVE RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])
