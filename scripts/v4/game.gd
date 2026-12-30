@@ -416,6 +416,9 @@ var drag_quiet := false         # 指標在手牌那一帶（要放回去）→ 
 var ghost_vis := Vector2.ZERO   # 預覽動物目前站在哪（慢慢追上 drag_pos）
 var ghost_step := 0.0           # 走路節拍：有在移動才會累加，停下來就站好
 var ghost_on := false
+# v6.9.3：手牌台上的動物會沿著整條手牌台走來走去（純視覺座標；命中判定跟著動物本體走）
+var hand_walk: Array = []       # 每張手牌一格：{x: 腳下絕對 x, tx: 目標 x, wait: 停頓秒數, dir: ±1}
+var hand_walk_key := ""         # 手牌內容簽章：換牌就重新排位
 var block_hint := {}            # {check, rect, text}
 var block_hint_t := 0.0
 const BLOCK_HINT_LEN := 1.8
@@ -2289,6 +2292,7 @@ func _process(delta: float) -> void:
 		rot_rep = 0.045
 	# v6.9.1：擺放預覽的動物自己走到指標那裡（只是畫面上走，放手仍落在 drag_pos）
 	_tick_ghost_walk(delta)	# 保險：任何時候回到擺盤卻沒手牌，就從抽牌堆／棄牌堆補滿，不會卡住空手
+	_tick_hand_walk(delta)	# v6.9.3：手牌台上的動物沿著檯面走來走去
 	if state == "build" and hand.is_empty() and deck != null and deck.total_cards() > 0:
 		_refill_hand()
 	match state:
@@ -4390,6 +4394,22 @@ func _block_hint_from_drag(back: String) -> void:
 
 
 func _hand_at(pos: Vector2) -> int:
+	# v6.9.3：動物會在檯面上走動，所以先找「本體被點到」的那一隻（可能已走到隔壁格），
+	# 都沒點到才退回原本的格子矩形（保留舊手感：點格子空白處也抓得到）
+	var best := -1
+	var bd := 1e9
+	for i in hand.size():
+		var d: Dictionary = DB.def(String(hand[i]["id"]))
+		var hw := _hand_half_w(d)
+		var wx := _hand_at_x(i)
+		var body := Rect2(wx - hw - 4.0, HAND_Y + 2.0, hw * 2.0 + 8.0, 52.0)
+		if body.has_point(pos):
+			var dist := absf(pos.x - wx)
+			if dist < bd:
+				bd = dist
+				best = i
+	if best >= 0:
+		return best
 	for i in hand.size():
 		if _hand_rect(i).has_point(pos):
 			return i
@@ -4429,6 +4449,104 @@ func _hand_rect(i: int) -> Rect2:
 	var total := tw * float(n) + 4.0 * float(n - 1)
 	var x0 := 40.0 + (640.0 - total) * 0.5
 	return Rect2(x0 + float(i) * (tw + 4.0), HAND_Y, tw, TILE_H)
+
+
+# ── v6.9.3 手牌台的自由走動（純視覺：不建節點、不動物理，只算數字）────────────
+func _hand_walk_ids() -> String:
+	var s := ""
+	for c in hand:
+		s += String(c["id"]) + ","
+	return s
+
+
+func _hand_half_w(d: Dictionary) -> float:
+	return maxf(12.0, _hand_beast_k(d) * ZART.zoo_size(d).x * 0.5)
+
+
+func _hand_at_x(i: int) -> float:
+	if i >= 0 and i < hand_walk.size():
+		return float(hand_walk[i]["x"])
+	return _hand_rect(maxi(0, i)).get_center().x
+
+
+func _hand_walk_dir(i: int) -> float:
+	if i >= 0 and i < hand_walk.size():
+		return float(hand_walk[i]["dir"])
+	return 0.0
+
+
+# 走得再遠也不離自己那格太遠（±150px）：排隊不會亂掉、也不會互相穿過
+func _hand_roam_lo(i: int, d: Dictionary) -> float:
+	var home := _hand_rect(i).get_center().x
+	return maxf(_hand_panel().position.x + 10.0 + _hand_half_w(d), home - 150.0)
+
+
+func _hand_roam_hi(i: int, d: Dictionary) -> float:
+	var home := _hand_rect(i).get_center().x
+	return minf(_hand_panel().end.x - 10.0 - _hand_half_w(d), home + 150.0)
+
+
+func _hand_roam_reset() -> void:
+	hand_walk.clear()
+	for i in hand.size():
+		var c := _hand_rect(i).get_center().x
+		hand_walk.append({"x": c, "tx": c, "wait": 0.35 * float(i), "dir": 0.0})
+
+
+# 挑下一個落腳點：整條手牌台都行，但不要走到別的動物身上（留 10px）
+func _hand_pick_target(i: int, d: Dictionary, lo: float, hi: float) -> float:
+	var x := _hand_at_x(i)
+	if hi - lo < 4.0:
+		return clampf(x, lo, hi)
+	for k in 10:
+		var cand := randf_range(lo, hi)
+		if absf(cand - x) < 70.0:
+			continue
+		var ok := true
+		for j in hand.size():
+			if j == i:
+				continue
+			var dj: Dictionary = DB.def(String(hand[j]["id"]))
+			if absf(cand - _hand_at_x(j)) < _hand_half_w(d) + _hand_half_w(dj) + 10.0:
+				ok = false
+				break
+		if ok:
+			return cand
+	return x
+
+
+func _tick_hand_walk(delta: float) -> void:
+	var key := _hand_walk_ids()
+	if key != hand_walk_key or hand_walk.size() != hand.size():
+		hand_walk_key = key
+		_hand_roam_reset()
+	for i in hand.size():
+		if i >= hand_walk.size():
+			break
+		if drag_idx == i or bool(hand[i]["placed"]):
+			continue                  # 抓在手上／已擺上機台的那隻站好不動
+		var st: Dictionary = hand_walk[i]
+		var id := String(hand[i]["id"])
+		var d: Dictionary = DB.def(id)
+		var lo := _hand_roam_lo(i, d)
+		var hi := _hand_roam_hi(i, d)
+		st["tx"] = clampf(float(st["tx"]), lo, hi)
+		if float(st["wait"]) > 0.0:
+			st["wait"] = maxf(0.0, float(st["wait"]) - delta)
+			st["dir"] = 0.0
+			continue
+		var tp: Dictionary = ZART.tempo_of(id, d)
+		var spd := clampf(float(tp["speed"]) * 1.15, 18.0, 82.0)
+		var x := float(st["x"])
+		var dx := float(st["tx"]) - x
+		if absf(dx) <= spd * delta:
+			st["x"] = float(st["tx"])
+			st["dir"] = 0.0
+			st["tx"] = _hand_pick_target(i, d, lo, hi)
+			st["wait"] = randf_range(float(tp["rest_lo"]), float(tp["rest_hi"])) * 0.55
+		else:
+			st["x"] = x + signf(dx) * spd * delta
+			st["dir"] = signf(dx)
 
 
 func _school_rect(i: int) -> Rect2:
@@ -6075,20 +6193,20 @@ func _draw_hand(font: Font) -> void:
 		var lc: Color = DB.region_color(id)
 		var hnow := Time.get_ticks_msec() / 1000.0
 		var ph := _alive_phase(id) + float(i) * 1.7
-		# v6.9.2：拆掉卡片外框，動物直接站在手牌台上——會呼吸、會小跳、會在格子裡左右晃著走
-		var drift := sin(hnow * 0.85 + ph) * 6.0
-		var ctr := Vector2(r.get_center().x + 7.0 + drift, r.position.y + 27.0)
-		# 腳下影子（固定在地上，動物晃動時看得出牠在走）
+		# v6.9.3：拆掉卡片外框，動物站在手牌台上自由走動（位置由 _tick_hand_walk 算）
+		var ctr := Vector2(_hand_at_x(i), r.position.y + 27.0)
+		var wdir := _hand_walk_dir(i)
+		# 腳下影子（跟著腳走，動物一走影子就跟著滑）
 		draw_set_transform(Vector2(ctr.x, r.position.y + 45.0), 0.0, Vector2(1.0, 0.26))
 		draw_circle(Vector2.ZERO, 19.0, Color(0.06, 0.05, 0.08, 0.18))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		# 棲地色底線：天／陸／海一眼分得出來，又不像卡片框
+		# 棲地色底線：天／陸／海一眼分得出來，又不像卡片框（跟著腳走，像踩著一條棲地）
 		draw_line(Vector2(ctr.x - 18.0, r.position.y + 45.0),
 			Vector2(ctr.x + 18.0, r.position.y + 45.0), lc, 3.0)
 		var afford := used or can_afford(i)
 		if used:
 			# 已放：動物淡掉（蓋一層奶油）
-			_draw_hand_beast(id, d, ctr, 1.0, 0.0, hnow, 0.0)
+			_draw_hand_beast(id, d, ctr, 1.0, 0.0, hnow, 0.0, 0.0)
 			draw_circle(ctr, 21.0, Color(0.94, 0.92, 0.88, 0.55))
 		else:
 			var irot := 0.0
@@ -6096,7 +6214,7 @@ func _draw_hand(font: Font) -> void:
 			if drag_idx == i:
 				irot = deg_to_rad(float(int(hand[i].get("rot", 0))))
 				kdrag = 1.10
-			_draw_hand_beast(id, d, ctr, kdrag, irot, hnow, ph)
+			_draw_hand_beast(id, d, ctr, kdrag, irot, hnow, ph, wdir)
 			if not afford:
 				# 派遣點不夠：動物蒙一層灰
 				draw_circle(ctr, 21.0, Color(0.55, 0.52, 0.64, 0.42))
@@ -6107,9 +6225,9 @@ func _draw_hand(font: Font) -> void:
 					Color(COMIC.YEL.r, COMIC.YEL.g, COMIC.YEL.b, 0.95), 4.0)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			if int(hand[i].get("rot", 0)) != 0 and drag_idx == i:
-				COMIC.text(self, font, Vector2(r.end.x - 30.0, r.position.y + 19.0),
+				COMIC.text(self, font, Vector2(ctr.x - 14.0, r.position.y + 12.0),
 					"%d°" % int(hand[i].get("rot", 0)), 10, COMIC.INK, 1.5)
-		# 一行標籤：名字（墨）＋效果（紅）置中，不壓在動物身上
+		# 一行標籤：名字（墨）＋效果（紅）跟著動物走，置中對齊，不壓在動物身上
 		var nm := String(d["name"])
 		var tag := "已放" if used else (_hand_label(d) if afford else "點數不足")
 		var fs := 11
@@ -6118,25 +6236,28 @@ func _draw_hand(font: Font) -> void:
 		while true:
 			w1 = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			wid = w1 + 4.0 + font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x
-			if fs <= 7 or wid <= r.size.x - 12.0:
+			if fs <= 7 or wid <= 122.0:
 				break
 			fs -= 1
-		var gx := r.get_center().x - wid * 0.5
+		var gx := ctr.x - wid * 0.5
 		var ty := r.position.y + 64.0
 		COMIC.text(self, font, Vector2(gx, ty), nm, fs, C_SLATE if used else COMIC.INK, 0.0)
 		COMIC.text(self, font, Vector2(gx + w1 + 4.0, ty), tag, fs - 1,
 			C_SLATE if (used or not afford) else COMIC.RED, 0.0)
-		_draw_dp_badge(self, font, r.position + Vector2(13.0, 51.0), DB.dp(id), afford)
+		_draw_dp_badge(self, font, Vector2(gx - 11.0, ty - 5.0), DB.dp(id), afford)
 
 
-# 手牌台上的一隻：跟動物園同一張肖像，縮到 fit+寬度，會呼吸／小跳／左右晃
+# 手牌台上的一隻：跟動物園同一張肖像，縮到 fit+寬度，會呼吸／小跳／走動（dir≠0 表示正在往那邊走）
 func _draw_hand_beast(id: String, d: Dictionary, ctr: Vector2, extra_k: float, rot: float,
-		t: float, ph: float) -> void:
+		t: float, ph: float, dir: float = 0.0) -> void:
 	var k := _hand_beast_k(d) * extra_k
 	var pose: Dictionary = _alive_pose(id, t)
-	var sway := sin(t * 2.3 + ph) * 0.0035      # 極輕的左右傾，像在踱步
-	draw_set_transform(ctr + Vector2(0.0, -float(pose["hop"]) * 0.45),
-		rot + sway, Vector2(k * float(pose["kx"]), k * float(pose["ky"])))
+	var moving := absf(dir) > 0.01
+	var bob := absf(sin(t * 13.5)) * 2.6 if moving else 0.0   # 走的步伐上下頂
+	var flip := -1.0 if dir < -0.01 else 1.0                 # 往左走就翻面
+	var sway := sin(t * 2.3 + ph) * 0.0035 if not moving else sin(t * 11.0) * 0.05
+	draw_set_transform(ctr + Vector2(0.0, -float(pose["hop"]) * 0.45 - bob),
+		rot + sway, Vector2(k * float(pose["kx"]) * flip, k * float(pose["ky"])))
 	ZART.draw_portrait(self, d, float(pose["t"]))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 

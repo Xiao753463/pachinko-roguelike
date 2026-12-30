@@ -138,13 +138,24 @@ func _ready() -> void:
 			fit_info = "%s %.0fx%.0f" % [String(id2), box.x, box.y]
 	_check("hand_beast_fits", fit_ok, fit_info)
 	var roam_ok := true
-	var r0: Rect2 = game._hand_rect(0)
-	for k2 in 200:
-		var tt2 := float(k2) * 0.05
-		var dx: float = sin(tt2 * 0.85) * 6.0
-		var cx2 := r0.get_center().x + 7.0 + dx
-		if cx2 - 39.0 < r0.position.x - 0.5 or cx2 + 39.0 > r0.end.x + 0.5:
-			roam_ok = false
-	_check("hand_roam_inside_slot", roam_ok, "slot w=%.0f" % r0.size.x)
+	var moved := 0.0
+	var x0: float = game._hand_at_x(0)
+	var panel: Rect2 = game._hand_panel()
+	for k2 in 900:
+		game._tick_hand_walk(1.0 / 60.0)
+		var x0b: float = game._hand_at_x(0)
+		moved = maxf(moved, absf(x0b - x0))
+		for j in game.hand.size():
+			var xj: float = game._hand_at_x(j)
+			if xj < panel.position.x - 1.0 or xj > panel.end.x + 1.0:
+				roam_ok = false
+	_check("hand_roam_across_shelf", roam_ok and moved > 20.0, "移動 %.1f px" % moved)
+	# 動物走到哪就抓得到哪：把第一隻推到最右邊，點牠身上要回傳第 0 張
+	var far_x: float = panel.end.x - 40.0
+	if game.hand_walk.size() > 0:
+		game.hand_walk[0]["x"] = far_x
+		game.hand_walk[0]["tx"] = far_x
+	var hit: int = game._hand_at(Vector2(far_x, game.HAND_Y + 25.0))
+	_check("hand_hit_follows_animal", hit == 0, "hit=%d" % hit)
 
 	print("ALIVE RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])

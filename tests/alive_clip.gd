@@ -34,8 +34,8 @@ func _ready() -> void:
 	game.place_left = 99
 	await _wait(20)
 
-	# ① 手牌待機 0.9 秒：四隻各跳各的（相位不同）
-	await _record(54)
+	# ① 手牌台待機 2.6 秒：四隻各走各的（走過去、站一下、再走回來）
+	await _record(156)
 
 	# ② 抓獅子：滑到草原上空，一路跟著指標走
 	var li := -1

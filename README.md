@@ -1,10 +1,30 @@
-# 夜市彈珠台 Roguelike — v6.9.2（手牌拆框：動物直接站在手牌台上）
+# 夜市彈珠台 Roguelike — v6.9.3（手牌台上的動物走來走去）
 
 Godot 4.8（GDScript、GL Compatibility、720×1430 直立、物理 120Hz）。所有畫面都是 `_draw()` 程序化繪製，
 碰撞體在執行時生成；唯一的素材是字型子集 `assets/ui_font.otf`。
 
 **入口場景是 `Game.tscn`（`project.godot` 的 `run/main_scene` 已指向它）。**
 舊版 `Build.tscn`（v3.1，`scripts/build_main.gd`）與 `Main.tscn`（v1.3）都保留原樣，方便對照。
+
+## v6.9.3：手牌台的動物真的走來走去（不是原地晃）
+
+**一句話**：手牌台上的四隻動物會在檯面上**自己挑落腳點走過去**——走到定位、站著呼吸一下、再挑下一個點，
+往左走會翻面、走的時候有步伐上下頂；名字／效果／派遣點徽章整組跟著牠跑，不是釘在格子上。
+
+- **走動資料**：`hand_walk[i] = {x, tx, wait, dir}`（腳下絕對 x、目標 x、還剩幾秒才動、往哪走）。
+  `_tick_hand_walk(delta)` 每幀推進：`spd = tempo_of.speed × 1.15`（14～82 px/s，倉鼠型急、大象型慢），
+  到點就 `wait = randf_range(rest_lo, rest_hi) × 0.55`，**急性子跟慢郎中的節奏直接讀 `ZooArt.tempo_of`**，沒有另外寫死一套。
+- **走動範圍**：整條手牌台（面板左右各留 10px＋半個身寬），但**不離自己那格超過 ±150px**，所以四隻不會排到亂掉；
+  挑點時檢查跟其他動物的距離 ≥ 兩隻半寬 + 10px，不會站在別人身上（走路途中擦身難免）。
+- **命中判定跟著動物走**：`_hand_at()` 先比對「動物本體」矩形（`x ± 半寬`、手牌台那一條），
+  點到誰就抓誰、兩隻都點到取比較近的；都沒點到才退回原本的格子矩形 —— 點格子空白處的舊手感還在。
+- **不影響物理**：整套只是 `_draw()` 的座標＋`_process` 的數字，不建節點、不碰碰撞體、不改 `part_geom`；
+  抓在手上（`drag_idx == i`）與已擺上機台（`placed`）的那隻站好不動。
+- **驗收**：`alive_test` 17 項，其中 `hand_roam_across_shelf`（15 秒內真的走出 >100px 且永遠在面板內）、
+  `hand_hit_follows_animal`（把第一隻推到最右邊，點牠身上要回傳第 0 張手牌）；
+  `zoo_test` 49 項、`place_rule_test` 120/120、`stuck_test` 0 fail 全綠。
+- **素材**：`shots/v69_alive.mp4`（手牌台走動 2.6 秒 → 抓獅子 → 放到草原，311 幀 5.2 秒）、
+  `shots/v69_hand.png`、`shots/v69_ghost.png`。
 
 ## v6.9.2：手牌不再是四張卡片，動物站在手牌台上
 
