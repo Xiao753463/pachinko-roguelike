@@ -1,0 +1,106 @@
+extends Node
+
+# v6.9 候選動物「活體」節奏回歸測試
+#   godot --headless --fixed-fps 120 --quit-after 900 --path . "res://tests/alive_test.tscn"
+# 驗：手牌／商店／擺放預覽用的 _alive_pose 是純計算（不建節點、不動物理）、
+#     小鳥用跳的、大隻只呼吸、每隻相位錯開、Squash & Stretch 體積守恆、
+#     而且節奏跟動物園共用同一套 ZooArt.tempo_of
+
+const DB = preload("res://scripts/v4/part_db.gd")
+const ZART = preload("res://scripts/v4/zoo_art.gd")
+
+var game: Node2D = null
+var fails := 0
+
+
+func _check(name: String, ok: bool, info: String = "") -> void:
+	if not ok:
+		fails += 1
+	print("CHECK %s %s %s" % [name, "OK" if ok else "FAIL", info])
+
+
+func _ready() -> void:
+	game = load("res://Game.tscn").instantiate()
+	game.prologue_seen = true
+	add_child(game)
+	await get_tree().process_frame
+	game.start_run("nail")
+	await get_tree().process_frame
+
+	# 找兩隻天區動物（看相位是否錯開）＋一隻大隻陸地動物
+	var birds: Array = []
+	var big := ""
+	for id in DB.card_ids():
+		var d: Dictionary = DB.def(String(id))
+		var area := int(d.get("w", 1)) * int(d.get("h", 1))
+		if String(d.get("region", "")) == "sky" and birds.size() < 2:
+			birds.append(String(id))
+		if big == "" and String(d.get("region", "")) == "land" and area >= 4:
+			big = String(id)
+	_check("alive_found_targets", birds.size() == 2 and big != "",
+		"birds=%s big=%s" % [str(birds), big])
+	if birds.size() < 2 or big == "":
+		print("ALIVE RESULT FAIL (%d fail)" % fails)
+		return
+
+	var bird := String(birds[0])
+	var bird2 := String(birds[1])
+
+	# ① 純計算：同一時間點呼叫兩次要完全一樣
+	var p0: Dictionary = game._alive_pose(bird, 1.234)
+	var p1: Dictionary = game._alive_pose(bird, 1.234)
+	_check("alive_deterministic",
+		is_equal_approx(float(p0["hop"]), float(p1["hop"]))
+		and is_equal_approx(float(p0["kx"]), float(p1["kx"]))
+		and is_equal_approx(float(p0["ky"]), float(p1["ky"])))
+
+	# ② Squash & Stretch 體積守恆（橫脹縱縮加起來維持 2）
+	var vol_ok := true
+	for k in 60:
+		var pk: Dictionary = game._alive_pose(bird, float(k) * 0.05)
+		if absf(float(pk["kx"]) + float(pk["ky"]) - 2.0) > 0.001:
+			vol_ok = false
+	_check("alive_volume", vol_ok, "kx+ky=%.4f" % (float(p0["kx"]) + float(p0["ky"])))
+
+	# ③ 小鳥會跳（一段時間內 hop 有高有低）；大隻只呼吸、不跳
+	var bmin := 1e9
+	var bmax := -1e9
+	var hmax := -1e9
+	for k in 240:
+		var tt := float(k) * 0.02
+		var pb: Dictionary = game._alive_pose(bird, tt)
+		bmin = minf(bmin, float(pb["hop"]))
+		bmax = maxf(bmax, float(pb["hop"]))
+		var ph: Dictionary = game._alive_pose(big, tt)
+		hmax = maxf(hmax, float(ph["hop"]))
+	_check("alive_bird_hops", bmax - bmin > 3.0, "hop %.1f~%.1f" % [bmin, bmax])
+	_check("alive_big_no_hop", hmax < 0.01, "hop max=%.2f" % hmax)
+
+	# ④ 同一時刻兩隻小鳥的姿態不一樣（相位錯開，整排手牌不會同步呼吸）
+	var pa: Dictionary = game._alive_pose(bird, 2.0)
+	var pb2: Dictionary = game._alive_pose(bird2, 2.0)
+	_check("alive_phase_off", not is_equal_approx(float(pa["kx"]), float(pb2["kx"])),
+		"kx %.4f vs %.4f" % [float(pa["kx"]), float(pb2["kx"])])
+
+	# ⑤ 節奏來源跟動物園同一套（tempo_of 只有一份，zoo_ui 直接轉呼叫）
+	var tp := ZART.tempo_of(bird, DB.def(bird))
+	var tp_big := ZART.tempo_of(big, DB.def(big))
+	_check("alive_tempo_shared",
+		float(tp["hop_freq"]) > 0.0 and float(tp_big["hop_freq"]) <= 0.0,
+		"bird hop_freq=%.1f big hop_freq=%.1f" % [float(tp["hop_freq"]), float(tp_big["hop_freq"])])
+	var zoo_tp: Dictionary = game.zoo._tempo_of(bird, DB.def(bird))
+	_check("alive_zoo_same", float(zoo_tp["speed"]) == float(tp["speed"]))
+
+	# ⑥ 純計算不長節點：連算 60 次，場景子節點數不變（不偷偷生成展示節點／碰撞體）
+	var n0 := game.get_child_count()
+	for k in 60:
+		game._alive_pose(bird, float(k) * 0.03)
+	_check("alive_no_nodes", game.get_child_count() == n0, "children %d → %d" % [n0, game.get_child_count()])
+
+	# ⑦ 動物園那套幾何尺寸沒被動到（候選動畫只在繪製層，改不到盤面定義）
+	var d_bird: Dictionary = DB.def(bird)
+	_check("alive_geom_intact",
+		ZART.foot_px(d_bird) == Vector2(float(int(d_bird["w"])) * float(game.G.CELL),
+			float(int(d_bird["h"])) * float(game.G.CELL)))
+
+	print("ALIVE RESULT %s (%d fail)" % ["OK" if fails == 0 else "FAIL", fails])

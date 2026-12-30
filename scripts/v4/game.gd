@@ -23,6 +23,7 @@ const RDB = preload("res://scripts/v4/relic_db.gd")
 const RART = preload("res://scripts/v4/relic_art.gd")
 const TestTools = preload("res://scripts/v4/test_tools.gd")
 const ZooScript = preload("res://scripts/v4/zoo_ui.gd")     # v6.8 活體動物園背包（純展示）
+const ZART = preload("res://scripts/v4/zoo_art.gd")         # v6.9 候選動物也用同一套肖像＋活體節奏
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -5909,12 +5910,53 @@ func _draw_coins(font: Font) -> void:
 			draw_arc(pp, r + 5.0, 0.0, TAU, 24, Color(1.0, 0.94, 0.55, 0.55), 2.0)
 
 
-func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float = 0.0) -> void:
+# =====================================================================
+# v6.9 候選動物也會動：手牌／商店／擺放預覽都用動物園同一套肖像與節奏
+#   ── 只算數字（小跳高度、Squash & Stretch 倍率），不建節點、不動物理
+#   ── 個性照 ZooArt.tempo_of（hold 短＝急、體型大＝慢、sky／hop＝用跳的）
+# =====================================================================
+func _alive_phase(id: String) -> float:
+	# 每隻動物自己的相位：同一排手牌不會同步呼吸
+	return float(absi(hash(id)) % 6283) / 1000.0
+
+
+func _alive_pose(id: String, t: float) -> Dictionary:
+	var d: Dictionary = DB.def(id)
+	var tp: Dictionary = ZART.tempo_of(id, d)
+	var tt := t + _alive_phase(id)
+	var hf := float(tp["hop_freq"])
+	var ha := float(tp["hop_amp"])
+	var hz := 3.4 if hf > 0.0 else (2.0 if float(tp["rest_hi"]) > 2.0 else 2.6)
+	var br := sin(tt * hz)
+	var hop := 0.0
+	var land := 1.0
+	if ha > 0.0:
+		hop = absf(sin(tt * hf)) * ha
+		land = hop / ha                     # 0＝剛落地、1＝跳到最高
+	var kx := 1.0 + br * 0.045 + (1.0 - land) * 0.05
+	var ky := 1.0 - br * 0.045 - (1.0 - land) * 0.05
+	return {"hop": hop, "kx": kx, "ky": ky, "t": tt}
+
+
+func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float = 0.0,
+		alive := true) -> void:
 	var d: Dictionary = DB.def(id)
 	var c: Color = d["color"]
-	ci.draw_set_transform(at, rot, Vector2(sz, sz))
+	var pose := {"hop": 0.0, "kx": 1.0, "ky": 1.0, "t": 0.0}
+	if alive:
+		pose = _alive_pose(id, Time.get_ticks_msec() / 1000.0)
+	var pt := float(pose["t"])
+	# 小跳往上頂（卡片只有 74px 高，最多抬 6px 不會撞到上面那條色帶）、
+	# 呼吸讓圖示橫脹縱縮，再加一點左右搖，静止看截圖也看得出「牠在動」
+	var lif := minf(float(pose["hop"]) * sz * 0.9, 6.0)
+	var tilt := sin(pt * 6.2) * 0.022
+	ci.draw_set_transform(at + Vector2(0.0, -lif), rot + tilt,
+		Vector2(sz * float(pose["kx"]), sz * float(pose["ky"])))
 	if ART.sprite_kind(d) != "":
-		ART.sprite(ci, ART.sprite_kind(d), "idle", 34.0)
+		var st := "idle"
+		if ART.sprite_kind(d) == "sparrow" and fmod(pt, 1.15) < 0.28:
+			st = "open"
+		ART.sprite(ci, ART.sprite_kind(d), st, 34.0)
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 	match String(d["shape"]):
@@ -5968,15 +6010,15 @@ func _draw_icon(ci: CanvasItem, id: String, at: Vector2, sz: float, rot: float =
 		_:
 			ci.draw_circle(Vector2(3, 3), 13.0, Color(0.04, 0.03, 0.06, 0.35))
 			COMIC.disc(ci, Vector2.ZERO, 10.0, c, 3.0)
-	# 動物頭像：所有圖示中央疊一顆小頭（場地型的群體畫成小剪影）
+	# 動物頭像：所有圖示中央疊一顆小頭（場地型的群體畫成小剪影）；v6.9 起會眨眼看得出在動
 	var look: Dictionary = d.get("look", {})
 	if not look.is_empty():
 		if int(look.get("flock", 0)) > 0:
-			ART.flock(ci, look, Vector2(-14, 4), Vector2(14, -4), String(d.get("region", "sky")), 0.4, 6.0)
+			ART.flock(ci, look, Vector2(-14, 4), Vector2(14, -4), String(d.get("region", "sky")), pt, 6.0)
 		else:
 			var face := look.duplicate()
 			face.erase("flock")
-			ART.back(ci, face, Vector2.ZERO, 8.0, c)
+			ART.back(ci, face, Vector2.ZERO, 8.0, c, pt)
 			COMIC.disc(ci, Vector2.ZERO, 8.0, c, 2.0)
 			ART.front(ci, face, Vector2.ZERO, 8.0, c)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -6545,13 +6587,31 @@ func _draw_ghost(ci: CanvasItem, font: Font) -> void:
 		ci.draw_colored_polygon(pts, Color(c.r, c.g, c.b, 0.5))
 		pts.append(pts[0])
 		ci.draw_polyline(pts, COMIC.INK, 3.0, true)
+	# v6.9：擺放預覽也畫「活著的牠」——跟動物園同一張肖像、同一套節奏（呼吸＋小跳），
+	# 位置就是放手後真正的佔格；畫在紅綠底色之上才看得出是哪隻，不合法時再壓一層紅
+	var gshape := String(d["shape"])
+	var gportrait: bool = ART.sprite_kind(d) == "" and not d.get("look", {}).is_empty() \
+		and gshape != "field" and gshape != "zone"
+	if gportrait:
+		var gt := Time.get_ticks_msec() / 1000.0
+		var gp := _alive_pose(id, gt)
+		ci.draw_set_transform(drag_pos + Vector2(0.0, -float(gp["hop"]) * 0.8),
+			deg_to_rad(float(rot)), Vector2(float(gp["kx"]), float(gp["ky"])))
+		ZART.draw_portrait(ci, d, float(gp["t"]))
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 貼圖型動物（大象、麻雀）：抓在手上時直接畫半透明的自己，看得出象鼻／身體朝哪
 	# v4.86：這段原本縮在「有格子遮罩」的分支裡，1×1 的零件（遮罩為空）就畫不出來，改到分支外
 	if ART.sprite_kind(d) != "":
-		ci.draw_set_transform(drag_pos, deg_to_rad(float(rot)), Vector2.ONE)
+		var sp := _alive_pose(id, Time.get_ticks_msec() / 1000.0)
+		ci.draw_set_transform(drag_pos + Vector2(0.0, -float(sp["hop"]) * 0.8),
+			deg_to_rad(float(rot)), Vector2(float(sp["kx"]), float(sp["ky"])))
 		ART.sprite(ci, ART.sprite_kind(d), "idle",
 			ART.sprite_width(ART.sprite_kind(d), float(board.foot(id, 0).x) * G.CELL), 0.55)
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 放不下：整隻蓋一層紅，動物再可愛也看得出「這裡不行」
+	if not drag_valid and not drag_quiet:
+		ci.draw_rect(r, Color(1.0, 0.26, 0.24, 0.34), true)
+		ci.draw_rect(r, Color(0.85, 0.10, 0.12, 0.95), false, 3.0)
 	var dc: Color = d["color"]
 	var ctr: Vector2 = drag_pos
 	var short := float(mini(int(d["w"]), int(d["h"]))) * G.CELL   # 不隨外框變動的短邊

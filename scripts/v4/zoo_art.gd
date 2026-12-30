@@ -55,6 +55,38 @@ static func zoo_hit_r(d: Dictionary) -> float:
 	return maxf(s.x, s.y) * 0.5 + 2.0
 
 
+# 展示節奏：從 part_db 既有欄位推導（hold＝會抓／丟的動物、w×h＝體型、flock＝群居）
+# v6.9：從 zoo_ui 搬到這裡，讓園區與「擺放中的候選動物」共用同一套個性來源。
+static func tempo_of(id: String, d: Dictionary) -> Dictionary:
+	var eff := String(d.get("eff", ""))
+	var look: Dictionary = d.get("look", {})
+	var area := int(d.get("w", 1)) * int(d.get("h", 1))
+	var speed := 40.0
+	var lo := 0.8
+	var hi := 1.8
+	if d.has("hold"):
+		var h := clampf(float(d["hold"]), 0.1, 1.0)
+		speed = lerpf(74.0, 24.0, h)          # hold 越短＝越急
+		lo = 0.30 + h * 0.5
+		hi = 0.75 + h * 1.1
+	elif area <= 1:
+		speed = 54.0
+		lo = 0.45
+		hi = 1.1
+	else:
+		speed = clampf(56.0 / float(area) * 1.6, 14.0, 52.0)
+		lo = 0.6 + float(area) * 0.28
+		hi = 1.4 + float(area) * 0.5
+	var jumpy := String(d.get("region", "")) == "sky" or eff == "hop" or id in ["crab", "kangaroo", "rabbit", "frog"]
+	var flock := eff == "flock" or int(look.get("flock", 0)) > 0
+	return {
+		"speed": speed, "rest_lo": lo, "rest_hi": hi,
+		"hop_freq": (8.5 + float(area) * 0.6) if jumpy else 0.0,
+		"hop_amp": (5.0 + float(area) * 1.5) if jumpy else 0.0,
+		"flock": flock,
+	}
+
+
 # 畫一隻動物（中心在原點）。dim＝被選取時的其他動物壓暗由呼叫端的 modulate 負責，這裡不動顏色。
 static func draw_portrait(ci: CanvasItem, d: Dictionary, t: float) -> void:
 	var look: Dictionary = d.get("look", {})
