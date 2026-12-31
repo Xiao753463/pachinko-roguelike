@@ -31,6 +31,7 @@ func _ready() -> void:
 		events.append({"t": t, "tone": "beat", "pitch": float(sched[i]["pitch"])})
 		print("EV beat %d t=%.3f pitch=%.3f" % [i, t, float(sched[i]["pitch"])])
 		t += float(sched[i]["delay"])
+	t += 0.25                      # 跟遊戲一致：連擊播完先停 0.25 秒才落地
 	events.append({"t": t, "tone": "land", "pitch": 1.0})
 	print("EV land t=%.3f" % t)
 	t += float(sched[beats]["delay"])

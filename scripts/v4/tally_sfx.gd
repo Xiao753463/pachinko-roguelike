@@ -7,10 +7,10 @@ extends RefCounted
 
 const RATE := 22050            # 取樣率（mono、16-bit；檔案小、Web 也吃得動）
 
-const T0 := 0.18               # 初始間隔（秒）
-const DECAY := 0.88            # 每拍加速係數
-const T_MIN := 0.04            # 單拍最短間隔
-const MAX_TOTAL := 1.80        # 單顆球純回放總時間上限
+const T0 := 0.35               # 初始間隔（秒）：第一、二隻動物要看得清楚
+const DECAY := 0.78            # 每拍加速係數：0.78 才有明顯「前慢後快」
+const T_MIN := 0.06            # 單拍最短間隔：再短就會跟音效糊在一起
+const MAX_TOTAL := 2.40        # 單顆球純回放總時間上限
 const MAX_SEMITONES := 18      # 音調爬升上限（半音）
 
 
@@ -28,11 +28,11 @@ static func build_schedule(hit_log: Array) -> Array:
 		# 依事件類型加入停頓
 		var kind: String = String(hit_log[i].get("kind", "normal"))
 		if kind == "mult":
-			d += 0.12
+			d += 0.35                   # 洞口倍率：停 0.35 秒，讓數字放大爆開再飛進總分
 		elif kind == "special":
 			d += 0.03
 		elif kind == "pocket":
-			d += 0.22
+			d += 0.25                   # 落地基礎分：連擊播完先停 0.25 秒，小計閃一下
 		raw_delays.append(d)
 		total += d
 
@@ -127,6 +127,31 @@ static func _chime(freq_a: float, freq_b: float, dur: float) -> PackedFloat32Arr
 	return out
 
 
+# 倍率「厚實收尾」：低音三和音（C3-G3-C4-G4-C5）＋一點金屬泛音，低頻撐得住
+static func _thick(dur: float) -> PackedFloat32Array:
+	var n := int(dur * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var notes := [130.81, 196.0, 261.63, 392.0, 523.25]
+	var atk := maxi(1, int(0.006 * RATE))
+	for i in n:
+		var t := float(i) / float(RATE)
+		var env := pow(2.718281828, -3.4 * t)
+		if i < atk:
+			env *= float(i) / float(atk)
+		var s := 0.0
+		for k in notes.size():
+			var w := 0.34
+			var dcy := 1.0
+			if k > 0:
+				w = 0.22 / float(k)
+				dcy = 1.0 + 1.3 * float(k)
+			s += sin(TAU * float(notes[k]) * t) * pow(2.718281828, -dcy * t) * w
+		s += 0.12 * sin(TAU * 1046.5 * t) * pow(2.718281828, -8.0 * t)
+		out[i] = s * env * 0.58
+	return out
+
+
 # 總分爆開：大三和弦往上掃，尾音長
 static func _fanfare(dur: float) -> PackedFloat32Array:
 	var n := int(dur * RATE)
@@ -159,7 +184,7 @@ static func land_stream() -> AudioStreamWAV:
 
 
 static func mult_stream() -> AudioStreamWAV:
-	return _wav(_chime(783.99, 1174.66, 0.34))
+	return _wav(_thick(0.55))
 
 
 static func big_stream() -> AudioStreamWAV:
@@ -185,7 +210,7 @@ static func render_preview(path: String, events: Array) -> void:
 			"land":
 				seg = _thud(240.0, 0.26)
 			"mult":
-				seg = _chime(783.99 * pitch, 1174.66 * pitch, 0.34 / pitch)
+				seg = _thick(0.55 / pitch)
 			"big":
 				seg = _fanfare(0.62)
 			_:

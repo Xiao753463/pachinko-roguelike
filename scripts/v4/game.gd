@@ -3703,8 +3703,9 @@ func _run_tally(q: Dictionary) -> void:
 	tally_idx = -1
 	tally_final_t = 0.0
 	tally_panel_pop = 0.0
-	# v7.2：先排好拍子（節奏＋音高）。tally_sfx.build_schedule()：0.18 起、每拍 ×0.88 加速、
-	#   最短 0.04、整段上限 1.8 秒；音高每拍升一個半音（上限 18 個半音）
+	# v7.2：先排好拍子（節奏＋音高）。tally_sfx.build_schedule()：0.35 起、每拍 ×0.78 加速、
+	#   最短 0.06、整段上限 2.4 秒；音高每拍升一個半音（上限 18 個半音）
+	#   音效就在動物亮起的那一幀播（不是另外開固定計時器），所以聽到的每一下都對得到畫面
 	var steps: Array = []
 	for e in tally:
 		var se: Dictionary = (e as Dictionary).duplicate()
@@ -3750,6 +3751,8 @@ func _run_tally(q: Dictionary) -> void:
 	# 落地基礎分＋其他加成：補成一拍，讓小計一路滾到「進洞前的總額」
 	var rest := total / maxf(0.01, pmul) - sum_add
 	if rest > 0.5 and not tally_skip:
+		# 連擊播完先停 0.25 秒（滾動小計先閃一下），才跳出「落地 +N」
+		await _wait_tally(0.25)
 		tally_idx = -1
 		tally_roll_to += rest
 		tally_tag = "落地 +%d" % int(round(rest))
@@ -3765,7 +3768,7 @@ func _run_tally(q: Dictionary) -> void:
 		_add_fx(catch_bin.slot_center(slot), Vector2.ZERO, 0.5, _slot_color(pmul), 34.0, "ring")
 		_add_shake(SHAKE_HIT * 0.4)
 		_play_tally_sfx(sfx_mul, clampf(pmul, 0.75, 1.6), -7.0)
-		await _wait_tally(maxf(0.22, float(_sched_at(sched, tally.size() + 1).get("delay", 0.26))))
+		await _wait_tally(maxf(0.35, float(_sched_at(sched, tally.size() + 1).get("delay", 0.41))))
 	# 最後一拍：小計爆開、停 0.2 秒，才把總分飛進頂部記分板
 	tally_idx = -1
 	tally_tag = ""
