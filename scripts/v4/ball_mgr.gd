@@ -2883,6 +2883,9 @@ func _draw() -> void:
 		# v7.1：已經進集球槽停穩的小豬不再畫拖尾／著火光，結算暗場才乾淨
 		if bool(b.get_meta("settled", false)) or bool(b.freeze):
 			continue
+		# v7.4：結算演出期間（含進退場）不畫拖尾，中央面板才看得清楚
+		if host != null and host.has_method("tally_presenting") and host.tally_presenting():
+			continue
 		# 外層：寬而淡的拖尾光暈（連擊越高越粗）
 		for k in range(1, n):
 			var f := float(k) / float(n)
@@ -2977,11 +2980,18 @@ func _process(_delta: float) -> void:
 	var max_len := 10 + tier * 9
 	flame_tick += 1
 	var spawn := tier >= 1 and flame_tick % maxi(1, 4 - mini(tier, 3)) == 0
+	# v7.4：結算演出期間不冒火、不留新拖尾，暗場才乾淨（球本身仍照物理飛）
+	var calm: bool = host != null and host.has_method("tally_presenting") and host.tally_presenting()
+	if calm:
+		spawn = false
 	for b in balls:
 		if not is_instance_valid(b):
 			continue
 		var trail: Array = b.get_meta("trail")
-		trail.append(b.position)
+		if calm:
+			trail.clear()             # 進結算就把舊尾跡清掉，不要拖一條紅彩帶
+		else:
+			trail.append(b.position)
 		while trail.size() > max_len:
 			trail.remove_at(0)
 		b.set_meta("trail", trail)
