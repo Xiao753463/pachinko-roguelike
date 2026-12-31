@@ -120,7 +120,7 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.mass = BALL_MASS
 	# v4.79：只用自己的 0.02，不再疊加引擎預設的 0.1（不然彈性開滿也只彈回 87%）
 	ball.linear_damp_mode = RigidBody2D.DAMP_MODE_REPLACE
-	ball.linear_damp = 0.02
+	ball.linear_damp = G.BALL_DAMP
 	ball.angular_damp = 0.06
 	ball.gravity_scale = G.BALL_GRAVITY
 	ball.continuous_cd = RigidBody2D.CCD_MODE_CAST_SHAPE
@@ -224,7 +224,7 @@ func alive_count() -> int:
 # 每物理幀：磁力、場效果、卡球救援、落地判定
 # =====================================================================
 # =====================================================================
-# 貼軌發射（v6.2）：球被約束在球心線上跑，重力只作用在切線分量
+# 發射軌道：球凍結、沿發射道與出口曲線移動，到洞口（G.MOUTH）離手交給物理
 # =====================================================================
 var rail = null
 
@@ -235,60 +235,23 @@ func rail_path():
 	return rail
 
 
+# 路線與速度規則都在 launch_rail.step()，預測（simulate）也走同一支，實跑才會跟預測一致
 func _advance_lrail(b, delta: float) -> void:
 	var nr = rail_path()
 	var st: Dictionary = b.get_meta("lrail")
-	var v := float(st["v"])
-	var gpx := float(nr.grav)
-	if String(st["st"]) == "lane":
-		# 狀態 A：純垂直上升，只受重力減速
-		v -= gpx * delta
-		var s := float(st["s"]) + v * delta
-		if s >= nr.lane_len:
-			st["st"] = "arc"
-			st["th"] = 0.0
-			st["v"] = v
-			st["s"] = nr.lane_len
+	match nr.step(st, delta):
+		LR.BACK:
+			# 爬不到洞口就滑回拉把 → 單隻免費重拉
+			b.remove_meta("lrail")
+			b.freeze = false
+			b.linear_velocity = Vector2.ZERO
+			_return_to_plunger(b)
+		LR.OUT:
+			b.position = G.MOUTH
+			_detach_rail(b, st["rel"])
+		_:
 			b.set_meta("lrail", st)
-			b.position = Vector2(G.RAIL_CH_X, G.CORNER_Y)
-			return
-		if s <= 0.0:
-			# 爬不到圓角就滑回拉把 → 單隻免費重拉
-			b.remove_meta("lrail")
-			b.freeze = false
-			b.linear_velocity = Vector2.ZERO
-			_return_to_plunger(b)
-			return
-		st["s"] = s
-		st["v"] = v
-		b.set_meta("lrail", st)
-		b.position = Vector2(G.RAIL_CH_X, G.LAUNCH_Y - s)
-		return
-	# 狀態 B：貼合右上 90° 圓角（極座標 theta，0 → -π/2，往左遞減）
-	var th := float(st["th"])
-	v += -gpx * cos(th) * delta
-	th -= (v / nr.r) * delta
-	if v * v / nr.r < -gpx * sin(th):
-		if th > -0.22:
-			# 幾乎還卡在圓角入口就撐不住 → 這顆滑回拉把，免費重拉（不算一顆球）
-			b.remove_meta("lrail")
-			b.freeze = false
-			b.linear_velocity = Vector2.ZERO
-			_return_to_plunger(b)
-			return
-		# 重力朝圓心的分量已經大於離心力 → 脫軌，切線速度交給自由落體
-		_detach_rail(b, Vector2(v * sin(th), -v * cos(th)))
-		return
-	if th <= -PI * 0.5:
-		# 滑過右上圓角：在平頂起點以純水平向左離手（vx = -v、vy = 0），
-		# 之後是「自然貼頂飛行」——快就壓在平頂滑到左上圓角、慢就在平頂中段畫高弧線落下
-		b.position = Vector2(G.CORNER_TR_X, G.RAIL_FLAT_Y)
-		_detach_rail(b, Vector2(-v, 0.0))
-		return
-	st["th"] = th
-	st["v"] = v
-	b.set_meta("lrail", st)
-	b.position = nr.pos_at(th)
+			b.position = nr.pos_on(st)
 
 
 func _detach_rail(b, vel: Vector2) -> void:
@@ -307,12 +270,6 @@ func _detach_rail(b, vel: Vector2) -> void:
 func _rail_gate(b: RigidBody2D) -> bool:
 	if not b.has_meta("lrail_done"):
 		return false
-	# 左側是機台外牆。球從左上圓角高速垂直落下時若被穿透，夾回牆內（免得飛出機台）
-	var lx := G.RAIL_LEFT_X
-	if b.position.x < lx and b.position.y < G.LAND_Y:
-		b.position.x = lx
-		b.linear_velocity.x = maxf(b.linear_velocity.x, 0.0)
-		return true
 	if b.linear_velocity.y <= 0.0:
 		return false
 	if absf(b.position.x - G.RAIL_CH_X) >= G.RAIL_W:
@@ -325,8 +282,9 @@ func _rail_gate(b: RigidBody2D) -> bool:
 
 
 # 機台外框＝真的牆（v6.5）：平頂＋左右兩個 90° 小圓角，自由落體的球撞到內壁會沿著它滑，不會穿出去
-#   球心可達的範圍＝「平頂天花板 RAIL_FLAT_Y、左右圓角半徑 RAIL_R_PATH、兩側內壁 x=80 / 675」
-#   反彈係數 0：只把「朝外」的徑向速度吃掉，切線分量原封不動 → 貼著牆滑，不會彈開
+#   屋頂與圓角反彈係數 0：只把「朝外」的徑向速度吃掉，切線分量原封不動 → 貼著滑，不會彈開
+#   左牆跟右牆一樣交給物理反彈（SIDE_WALL_BOUNCE）；這裡只救整顆球心穿進牆裡的情況，
+#   不能在球剛碰到牆時就改速度，否則會搶在物理反彈之前把它吃掉
 func _roof_clamp(b: RigidBody2D, delta: float) -> void:
 	var p := b.position
 	# 屋頂高度（圓角圓心以上）：平頂＋兩個圓角
@@ -343,10 +301,11 @@ func _roof_clamp(b: RigidBody2D, delta: float) -> void:
 				b.linear_velocity.y = 0.0
 			return
 		return
-	# 圓角以下：兩側內壁（左牆 80、右牆 675＝發射道內牆）
-	if p.x < G.RAIL_LEFT_X:
-		b.position.x = G.RAIL_LEFT_X
-		b.linear_velocity.x = maxf(b.linear_velocity.x, 0.0)
+	# 圓角以下：左牆，以及發射道的球心線
+	if p.x < G.WALL_LEFT:
+		b.position.x = G.WALL_LEFT + float(b.get_meta("br"))
+		if b.linear_velocity.x < 0.0:
+			b.linear_velocity.x *= -G.SIDE_WALL_BOUNCE
 	elif p.x > G.RAIL_CH_X:
 		b.position.x = G.RAIL_CH_X
 		b.linear_velocity.x = minf(b.linear_velocity.x, 0.0)

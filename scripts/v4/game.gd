@@ -1459,8 +1459,8 @@ func _launch(power: float) -> void:
 	ball.set_meta("gpath", [])
 	ball.set_meta("gret", false)
 	var spd: float = G.launch_speed(power)
-	if power < 0.06:
-		# 力道不足（連 1 格都不到）：只給 1 成的力，球爬不到屋頂就滑回拉把（不算一顆球）
+	if power < G.POWER_MIN:
+		# 力道不足（連 1 格都不到）：只給 1 成的力，球爬不到洞口就滑回拉把（不算一顆球）
 		spd = 700.0
 		ball.set_meta("gret", true)
 	ball.set_meta("lrail", {"st": "lane", "s": 0.0, "v": spd})
@@ -6318,14 +6318,14 @@ func _draw_rail_preview(font: Font) -> void:
 	if not (state == "aim" or test_mode):
 		return
 	var nr = _rail()
-	for q in [[1.0, COMIC.YEL, "滿力：貼過平頂，左上圓角落進最左欄"], [0.58, COMIC.SKY, "58%：平頂中段落進中央"]]:
+	for q in [[1.0, COMIC.YEL, "滿力：落在最左欄"], [0.58, COMIC.SKY, "58%：落在中央"]]:
 		var v0 := G.launch_speed(float(q[0]))
 		var sim = nr.simulate(v0)
 		var rail_pts: PackedVector2Array = sim["pts"]
 		var fl: PackedVector2Array = sim["flight"]
 		_dash_path(rail_pts, (q[1] as Color).lerp(Color(1, 1, 1, 1), 0.25), 3.0, 12.0, 9.0)
 		_dash_path(fl, (q[1] as Color), 2.5, 7.0, 8.0)
-		# 脫軌點打一個小圈，旁邊寫 theta
+		# 離手點打一個小圈，旁邊寫仰角
 		if rail_pts.size() > 0 and fl.size() > 0:
 			var o: Vector2 = fl[0]
 			draw_circle(o, 7.0, Color(1, 1, 1, 0.9))
