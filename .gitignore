@@ -27,3 +27,6 @@ shot.err
 tmp_*.txt
 shots/_zoo_clip/
 shots/_alive_clip/
+shots/_bin_clip/
+shots/_tally_clip/
+shots/v7_*.mp4

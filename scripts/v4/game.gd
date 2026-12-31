@@ -24,6 +24,7 @@ const RART = preload("res://scripts/v4/relic_art.gd")
 const TestTools = preload("res://scripts/v4/test_tools.gd")
 const ZooScript = preload("res://scripts/v4/zoo_ui.gd")     # v6.8 活體動物園背包（純展示）
 const ZART = preload("res://scripts/v4/zoo_art.gd")         # v6.9 候選動物也用同一套肖像＋活體節奏
+const CatchBin = preload("res://scripts/v4/catch_bin.gd")    # v7.0 底部集球槽（純展示）
 
 const UI_FONT_PATH := "res://assets/ui_font.otf"
 const BALLS_PER_LEVEL := 5
@@ -529,6 +530,12 @@ var hover_codex := -1           # 游標下的陣線名冊卡片索引
 # 擊中頓幀：把時間放慢 50～80 毫秒，打擊感更重
 const HIT_STOP_SCALE := 0.30
 var hit_stop_until := 0
+# v7.0 集球槽＋序列回放（純展示層：不碰物理、不改分數公式）
+var catch_bin: Node2D = null
+var tally_queue: Array = []      # 排隊等回放的球：{total, pmul, pocket, tally, slot}
+var tally_on := false            # 正在播回放
+var tally_skip := false          # 玩家點畫面／按鍵 → 直接跳到加總
+var tally_hits: Dictionary = {}  # 零件索引 -> 剩餘秒數（回放時那隻做 Squash & Stretch）
 
 
 func _ready() -> void:
@@ -541,6 +548,11 @@ func _ready() -> void:
 	balls = BallScript.new()
 	balls.setup(self, board, score)
 	add_child(balls)
+	# v7.0：集球槽要蓋在球上面（前緣擋板把球下半遮住），但要在特效層下面
+	catch_bin = CatchBin.new()
+	catch_bin.host = self
+	catch_bin.board = board
+	add_child(catch_bin)
 	fx_layer = FxLayer.new()
 	add_child(fx_layer)
 	overlay = Overlay.new()
@@ -687,6 +699,9 @@ func start_run(school_id: String) -> void:
 	# 上一局還在飛的小豬全部移除，不會在新局結算、計分或分裂；獅吼換位的滑行殘影也一起清掉
 	if balls != null:
 		balls.clear_all()
+	if catch_bin != null:
+		catch_bin.clear_bin()
+	tally_queue.clear()
 	scramble_fx.clear()
 	slides.clear()
 	# v5.0 微子彈時間：開新局一定把時間縮放歸零，免得慢動作卡住整局
@@ -749,6 +764,9 @@ func _start_level() -> void:
 	if deck != null:
 		deck.reseed(DECK_SEED_BASE + level * DECK_SEED_STEP)
 	board.reset()
+	if catch_bin != null:
+		catch_bin.clear_bin()   # v7.0：本關打完，集球槽一起收掉
+	tally_queue.clear()
 	balls.digs.clear()   # 鼴鼠的臨時洞口只在當關有效（換關、開新局都清空）
 	shot_paths.clear()
 	combo_lv = 0
@@ -2261,6 +2279,14 @@ func _boss_who(lv: int) -> String:
 # 每幀
 # =====================================================================
 func _process(delta: float) -> void:
+	# v7.0：回放彈跳（Squash & Stretch）倒數，時間到就恢復原狀
+	if not tally_hits.is_empty():
+		var keep: Dictionary = {}
+		for k in tally_hits.keys():
+			var tv := float(tally_hits[k]) - delta
+			if tv > 0.0:
+				keep[k] = tv
+		tally_hits = keep
 	message_t = maxf(0.0, message_t - delta)
 	block_hint_t = maxf(0.0, block_hint_t - delta)
 	intro_t = maxf(0.0, intro_t - delta)
@@ -3514,6 +3540,92 @@ func on_ball_landed(pos: Vector2, total: float, pocket: Dictionary, pmul: float)
 	_add_float(Vector2(pos.x, G.LAND_Y - 40.0), label, col, 17)
 
 
+# v7.0：小豬進終點洞口 → 排進那一格的集球槽，然後排隊做「路徑序列回放」
+func on_ball_caught(ball: Node2D, x: float, total: float, pocket: Dictionary, pmul: float, tally: Array) -> void:
+	if catch_bin == null:
+		if is_instance_valid(ball):
+			ball.queue_free()
+		return
+	var slot: int = catch_bin.slot_of(x)
+	catch_bin.catch_ball(ball, slot, total)
+	tally_queue.append({"total": total, "pmul": pmul, "pocket": pocket.duplicate(),
+		"tally": tally.duplicate(), "slot": slot})
+	if test_mode:
+		tally_skip_all()
+		return
+	_pump_tally()
+
+
+func tally_skip_all() -> void:
+	tally_queue.clear()
+	tally_skip = true
+
+
+func _pump_tally() -> void:
+	if tally_on or tally_queue.is_empty():
+		return
+	tally_on = true
+	while not tally_queue.is_empty():
+		var q: Dictionary = tally_queue.pop_front()
+		await _run_tally(q)
+	tally_on = false
+
+
+# 序列回放：照這顆球的 hit_log 一拍一拍點亮動物、跳數字，最後一拍才打上終點倍率與總分。
+#   只讀資料＋噴特效／浮字，分數在落地那一刻就入帳了（物理與可重現性不變）。
+func _run_tally(q: Dictionary) -> void:
+	tally_skip = false
+	var tally: Array = q["tally"]
+	var total := float(q["total"])
+	var pmul := float(q["pmul"])
+	var sum_add := 0.0
+	var beat := 0
+	for e in tally:
+		if tally_skip:
+			break
+		var d: Dictionary = e
+		var add := float(d.get("add", 0.0))
+		var at: Vector2 = d["at"]
+		tally_hits[int(d.get("idx", -1))] = 0.34   # 那隻動物彈一下（_draw_parts 讀這個）
+		_add_fx(at, Vector2.ZERO, 0.34, COMIC.YEL, 30.0, "ring")
+		_add_fx(at + Vector2(0, -10), Vector2.ZERO, 0.30, Color("#fff3b0"), 12.0, "spark")
+		# 數字一拍拍往上跳；越後面字越大（本作沒有音效系統，用字級＋音效字代替音高上揚）
+		_add_float(at + Vector2(0, -34), "+%d" % maxi(1, int(round(add))),
+			COMIC.YEL if beat == 0 else Color("#fff3b0"), 14 + mini(8, beat))
+		_add_sfx(at + Vector2(0, -54), "", COMIC.YEL, 16 + mini(10, beat * 2))
+		sum_add += add
+		beat += 1
+		var gap := lerpf(0.12, 0.04, clampf(float(beat) / 12.0, 0.0, 1.0))
+		if not tally_queue.is_empty():
+			gap *= 0.45   # 後面還有球在排隊：加快，別卡住下一發
+		await get_tree().create_timer(gap).timeout
+	# 落地基礎分＋其他加成的差額補成一拍，讓小計接得上最後的總分
+	var rest := total / maxf(0.01, pmul) - sum_add
+	if not tally_skip and rest > 0.5:
+		var sc0: Vector2 = catch_bin.slot_center(int(q["slot"]))
+		_add_float(sc0 + Vector2(0, -32), "落地 +%d" % int(round(rest)), C_NEON, 17)
+		await get_tree().create_timer(0.10).timeout
+	# 終點洞口倍率：洞口閃一圈、跳出 ×N
+	if not tally_skip and absf(pmul - 1.0) > 0.001:
+		var sc1: Vector2 = catch_bin.slot_center(int(q["slot"]))
+		var mul_txt := ("×%d" % int(round(pmul))) if absf(pmul - roundf(pmul)) < 0.02 else ("×%.2f" % pmul)
+		_add_float(sc1 + Vector2(0, -30), mul_txt, _slot_color(pmul) if pmul >= 1.0 else Color("#b9b6cf"), 20)
+		_add_fx(sc1, Vector2.ZERO, 0.5, _slot_color(pmul), 34.0, "ring")
+		_add_shake(SHAKE_HIT * 0.35)
+		await get_tree().create_timer(0.12).timeout
+	# 最後一拍：總分飛進記分板
+	_add_float(Vector2(SCORE_BOX.get_center().x, SCORE_BOX.position.y + 26.0), "+%d" % int(total), C_NEON, 24)
+	_add_fx(Vector2(SCORE_BOX.get_center().x, SCORE_BOX.position.y + 34.0), Vector2.ZERO, 0.5, C_NEON, 26.0, "ring")
+
+
+# 回放彈跳的強度（1 ＝ 剛被點到）
+func _tally_pop(i: int) -> float:
+	var t := float(tally_hits.get(i, 0.0))
+	if t <= 0.0:
+		return 0.0
+	return clampf(t / 0.34, 0.0, 1.0)
+
+
 # 沒落進底部終點站（出界、逾時、卡住）：這隻小豬 0 聲勢（v4.50）
 func on_ball_missed(pos: Vector2, reason: String) -> void:
 	miss_total += 1
@@ -3540,6 +3652,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if zoo != null and zoo.is_open():
 		zoo.input_event(event)
 		return
+	# v7.0 序列回放中：點畫面或按鍵 → 直接跳到加總（快轉防呆，別卡住下一發）
+	if tally_on:
+		if event is InputEventMouseButton or event is InputEventScreenTouch:
+			if event.pressed:
+				tally_skip = true
+				return
+		elif event is InputEventKey and event.pressed:
+			tally_skip = true
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		# v5.1 隱藏測試關：F2 任何時候都有效（含序章、標題畫面）
 		if event.keycode == KEY_F2:
@@ -5085,41 +5206,56 @@ func _draw_parts(font: Font) -> void:
 			var p: Dictionary = board.parts[i]
 			if not board.alive(p) or int(p["layer"]) != layer:
 				continue
-			var d: Dictionary = DB.def(String(p["id"]))
-			var shape := String(d["shape"])
-			if bool(d.get("hazard", false)):
-				# 園方設施（v4.59）：自己的畫法（紅色機身＋警示斜紋），不套動物的外框與特徵
-				HAZ.draw(self, board, p, d, t, font, _hazard_live(p))
-				_part_flash(p)
-				continue
-			if ART.sprite_kind(d) != "":
-				# 貼圖型動物（v4.76 大象／v4.86 麻雀）：待機／噴射／被打到幾張手繪圖，碰撞形狀仍是原本的多邊形
-				_draw_sprite_part(p, d)
-				# 閃白減半：麻雀被打到的那張表情就是重點，壓到 55% 白會看不清楚
-				_part_flash(p, 0.45)
-				_part_stack_chip(p, font)
-				continue
-			if shape != "field" and ART.sprite_kind(d) == "":
-				_part_frame(p, d, shape)
-			match shape:
-				"field":
-					_draw_field_part(p, d, t)
-				"rotor":
-					_draw_rotor_part(p, d, i)
-				"poly":
-					_draw_poly_part(p, d, font)
-				"arc":
-					_draw_arc_part(p, d, font)
-				"zone":
-					continue  # 洞口畫在下面的結算帶（_draw_landing）
-				_:
-					_draw_peg(p, d, font)
-			if shape == "poly" or shape == "arc" or shape == "rotor":
-				_part_edge(p, d, shape)
-			if shape != "zone" and shape != "field":
-				_part_facing(p, d)
-				_part_flash(p)
-				_part_stack_chip(p, font)
+			# v7.0 序列回放：輪到這隻動物時，整顆零件（含黑框與貼圖）做一次 Squash & Stretch
+			var pop := _tally_pop(i)
+			var posed := pop > 0.001
+			if posed:
+				var c0: Vector2 = board.center_of(p)
+				var ts := Vector2(1.0 + 0.30 * pop, 1.0 - 0.24 * pop)
+				draw_set_transform(Vector2((1.0 - ts.x) * c0.x, (1.0 - ts.y) * c0.y - 10.0 * pop),
+					0.0, ts)
+			_draw_one_part(p, font, t, i)
+			if posed:
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 單一零件怎麼畫（從 _draw_parts 拆出來，外層才能包縮放變形做回放彈跳）
+func _draw_one_part(p: Dictionary, font: Font, t: float, i: int) -> void:
+	var d: Dictionary = DB.def(String(p["id"]))
+	var shape := String(d["shape"])
+	if bool(d.get("hazard", false)):
+		# 園方設施（v4.59）：自己的畫法（紅色機身＋警示斜紋），不套動物的外框與特徵
+		HAZ.draw(self, board, p, d, t, font, _hazard_live(p))
+		_part_flash(p)
+		return
+	if ART.sprite_kind(d) != "":
+		# 貼圖型動物（v4.76 大象／v4.86 麻雀）：待機／噴射／被打到幾張手繪圖，碰撞形狀仍是原本的多邊形
+		_draw_sprite_part(p, d)
+		# 閃白減半：麻雀被打到的那張表情就是重點，壓到 55% 白會看不清楚
+		_part_flash(p, 0.45)
+		_part_stack_chip(p, font)
+		return
+	if shape != "field" and ART.sprite_kind(d) == "":
+		_part_frame(p, d, shape)
+	match shape:
+		"field":
+			_draw_field_part(p, d, t)
+		"rotor":
+			_draw_rotor_part(p, d, i)
+		"poly":
+			_draw_poly_part(p, d, font)
+		"arc":
+			_draw_arc_part(p, d, font)
+		"zone":
+			return  # 洞口畫在下面的結算帶（_draw_landing）
+		_:
+			_draw_peg(p, d, font)
+	if shape == "poly" or shape == "arc" or shape == "rotor":
+		_part_edge(p, d, shape)
+	if shape != "zone" and shape != "field":
+		_part_facing(p, d)
+		_part_flash(p)
+		_part_stack_chip(p, font)
 
 
 # 貼圖型動物：影子＋手繪圖，圖跟著零件旋轉

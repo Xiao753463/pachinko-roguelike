@@ -163,6 +163,9 @@ func spawn(pos: Vector2, vel: Vector2, tint: Color = Color("#f2f7ff"),
 	ball.set_meta("trail", [])
 	ball.set_meta("path", [])
 	ball.set_meta("settled", false)
+	# v7.0 路徑序列：這顆球每碰到一隻動物（每隻一次）就記一筆，進槽後照這個順序回放計分
+	ball.set_meta("tally", [])
+	ball.set_meta("tally_seen", {})
 	ball.set_meta("catches", 0)
 	ball.set_meta("last_eff", -1)
 	ball.set_meta("thorns", 0)
@@ -876,6 +879,21 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 # =====================================================================
 # 碰撞
 # =====================================================================
+# v7.0：路徑序列記帳。每個零件對每顆球只記一次（跟效果用的 used 同一套防爆概念），
+# 只記「撞到誰、在哪、這次加了多少基礎分」，不影響任何物理與計分公式。
+func _tally_note(ball: RigidBody2D, idx: int, p: Dictionary, add: float) -> void:
+	var seen: Dictionary = ball.get_meta("tally_seen", {})
+	if seen.has(idx):
+		return
+	seen[idx] = true
+	ball.set_meta("tally_seen", seen)
+	var tl: Array = ball.get_meta("tally", [])
+	if tl.size() >= 26:
+		return
+	tl.append({"idx": idx, "id": String(p["id"]), "at": board.center_of(p), "add": add})
+	ball.set_meta("tally", tl)
+
+
 func _on_body(other: Node, ball: RigidBody2D) -> void:
 	if not is_instance_valid(ball) or bool(ball.get_meta("settled")):
 		return
@@ -940,6 +958,7 @@ func _on_body(other: Node, ball: RigidBody2D) -> void:
 			host.on_pearl_steal(ball, board.center_of(p), pearl)
 	ball.set_meta("raw", float(ball.get_meta("raw")) + gain)
 	ball.set_meta("hits", int(ball.get_meta("hits")) + 1)
+	_tally_note(ball, idx, p, gain)
 	if host.has_method("on_ball_hit"):
 		host.on_ball_hit(ball, p, d, gain)
 	# 起始圓釘是可破壞的：每次削球種 peg_chip 點（一般球 1、刀珠 2），耐久歸零就碎掉
@@ -2793,7 +2812,22 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 		host.on_ball_path(ball.get_meta("path"))
 	if host.has_method("on_ball_landed"):
 		host.on_ball_landed(ball.position, total, pocket, pmul)
-	ball.queue_free()
+	# v7.0：不刪節點，改收進終點洞口的集球槽（凍結＋關碰撞，純展示，不會干擾還在飛的球）
+	_catch(ball, x, total, pocket, pmul)
+
+
+# v7.0 集球槽：把已經結算的小豬留成一顆展示球
+#   凍結剛體、清掉碰撞層與監測、從 balls 陣列移除（已在上游 erase），
+#   交給 host 排進洞口槽位並啟動序列回放。物理結果早已算完，這裡只做視覺留存。
+func _catch(ball: RigidBody2D, x: float, total: float, pocket: Dictionary, pmul: float) -> void:
+	ball.set_meta("settled", true)
+	ball.set_meta("bin_total", total)
+	ball.set_meta("bin_pmul", pmul)
+	ball.set_meta("bin_pocket", String(pocket.get("id", "")))
+	if host != null and host.has_method("on_ball_caught"):
+		host.on_ball_caught(ball, x, total, pocket, pmul, ball.get_meta("tally", []))
+	else:
+		ball.queue_free()
 
 
 # =====================================================================
