@@ -5097,39 +5097,41 @@ func _draw_tally_panel(ci: CanvasItem, font: Font) -> void:
 	var cx := pr.get_center().x
 	var pop2 := clampf(tally_panel_pop, 0.0, 1.0)
 	COMIC.rrect(ci, Rect2(pr.position + Vector2(0, 9), pr.size), 20.0, Color(0.02, 0.01, 0.04, 0.6))
-	COMIC.rrect(ci, pr, 20.0, Color("#120e22"))
+	# v7.5：白底墨框——跟底部「這投分數」同一張卡，彈上來時不會突然變成另一塊深色板
+	COMIC.rrect(ci, pr, 20.0, C_WHITE)
 	COMIC.rrect_outline(ci, pr, 20.0, C_INK, 5.0)
-	COMIC.rrect_outline(ci, pr.grow(-5.0), 16.0, Color(1.0, 0.84, 0.34, 0.32 + 0.30 * pop2), 2.5)
+	COMIC.rrect_outline(ci, pr.grow(-5.0), 16.0, Color(0.98, 0.72, 0.15, 0.35 + 0.35 * pop2), 2.5)
 	if tally_final_t > 0.0:
 		var fk := clampf(tally_final_t / 0.65, 0.0, 1.0)
 		COMIC.rrect_outline(ci, pr.grow(6.0 + 26.0 * (1.0 - fk)), 22.0,
 			Color(1.0, 0.86, 0.36, 0.55 * fk), 5.0 * fk + 1.0)
-	COMIC.ctext(ci, font, cx, pr.position.y + 24.0, "本 投 小 計", 12, Color(0.76, 0.72, 0.94), 0.0)
+	COMIC.ctext(ci, font, cx, pr.position.y + 24.0, "本 投 小 計", 12, C_SLATE, 0.0)
 	if tally_beat <= 0:
 		# 進場過場途中：只有框先到位，數字等第 1 拍才放出來
 		COMIC.ctext(ci, font, cx, pr.position.y + pr.size.y * 0.5 + 4.0, "結算中…", 18,
-			Color(0.84, 0.80, 1.0), 1.0)
+			Color(0.24, 0.21, 0.34), 0.0)
 	else:
 		COMIC.ctext(ci, font, pr.end.x - 62.0, pr.position.y + 24.0,
 			"第 %d/%d 下" % [mini(tally_beat, maxi(1, tally_beats)), maxi(1, tally_beats)],
-			10, Color(0.66, 0.62, 0.86), 0.0)
+			10, Color(0.46, 0.42, 0.58), 0.0)
 		var shown := int(round(tally_roll))
 		var big := int(44.0 + 14.0 * pop2 + (8.0 if tally_final_t > 0.0 else 0.0))
-		COMIC.ctext(ci, font, cx, pr.position.y + 86.0, str(shown), big, COMIC.CREAM, 3.0)
+		COMIC.ctext(ci, font, cx, pr.position.y + 86.0, str(shown), big, C_INK, 0.0)
 		if tally_tag != "":
-			var tc := COMIC.YEL
+			# 白底上要暗色字才讀得出來：加分紅、倍率深藍、落地焦糖
+			var tc := COMIC.RED
 			var tsz := 22
 			if tally_tag.begins_with("×"):
-				tc = C_NEON
+				tc = Color("#123a8a")
 				tsz = 26
 			elif tally_tag.begins_with("落地"):
-				tc = Color("#ffd6a0")
+				tc = Color("#8a4a00")
 				tsz = 18
 			COMIC.ctext(ci, font, cx + 104.0, pr.position.y + 96.0, tally_tag, tsz, tc, 2.0)
 		if absf(tally_mul - 1.0) > 0.001:
 			COMIC.ctext(ci, font, cx - 122.0, pr.position.y + 96.0, "洞口 ×%.1f" % tally_mul, 12,
-				Color(0.74, 0.70, 0.94), 0.0)
-		COMIC.ctext(ci, font, cx, pr.position.y + 122.0, "點畫面快轉", 10, Color(0.60, 0.56, 0.78), 0.0)
+				C_SLATE, 0.0)
+		COMIC.ctext(ci, font, cx, pr.position.y + 122.0, "點畫面快轉", 10, Color(0.55, 0.52, 0.66), 0.0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
