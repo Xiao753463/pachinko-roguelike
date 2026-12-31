@@ -102,6 +102,8 @@ const TILE_H := 74.0
 const BTN_MAIN := Rect2(250, 1236, 220, 50)
 const INFO_BOX := Rect2(40, 1236, 196, 50)
 const SCORE_BOX := Rect2(484, 1236, 196, 50)
+# v7.1 結算演出：比分跑道（畫面中央偏下的滾動小計）
+const TALLY_PANEL := Rect2(186, 752, 348, 142)
 const SHOT_BAR := Rect2(40, 1300, 640, 100)   # 算式條（接力 × 聲勢 ＝ 這投分數）：運行與結算時固定在畫面底部
 # 商店版面（v4.13）
 const SHOP_CARD_W := 300.0
@@ -536,6 +538,23 @@ var tally_queue: Array = []      # 排隊等回放的球：{total, pmul, pocket,
 var tally_on := false            # 正在播回放
 var tally_skip := false          # 玩家點畫面／按鍵 → 直接跳到加總
 var tally_hits: Dictionary = {}  # 零件索引 -> 剩餘秒數（回放時那隻做 Squash & Stretch）
+# v7.1 獨立結算階段（TALLY）：暗場 → 逐拍點亮 → 跑道滾動 → 爆開 → 才切回 build
+var tally_gate := false          # 這一投的結算演出還沒播完，先不要把畫面切回擺零件
+var shot_closed := false         # 這一投的 _after_shot() 已經算過（避免結算兩次）
+var tally_dim := 0.0             # 盤面壓暗程度 0..1
+var tally_idx := -1              # 正在點亮的那隻動物（board.parts 索引）
+var tally_slot_i := -1           # 正在結算的集球槽格
+var tally_roll := 0.0            # 跑道上滾動中的小計
+var tally_roll_to := 0.0         # 小計要追到的目標值
+var tally_panel_pop := 0.0       # 跑道面板彈一下的殘留
+var tally_beam_from := Vector2.ZERO
+var tally_beam_t := 0.0          # 光線從動物飛進跑道
+var tally_beat := 0
+var tally_beats := 0
+var tally_tag := ""              # 跑道上這一拍的標籤（+38／落地 +N／×1.5）
+var tally_mul := 1.0
+var tally_final := 0.0
+var tally_final_t := 0.0         # 最後爆開的殘留秒數
 
 
 func _ready() -> void:
@@ -702,6 +721,12 @@ func start_run(school_id: String) -> void:
 	if catch_bin != null:
 		catch_bin.clear_bin()
 	tally_queue.clear()
+	tally_gate = false
+	shot_closed = false
+	tally_dim = 0.0
+	tally_idx = -1
+	tally_beam_t = 0.0
+	tally_final_t = 0.0
 	scramble_fx.clear()
 	slides.clear()
 	# v5.0 微子彈時間：開新局一定把時間縮放歸零，免得慢動作卡住整局
@@ -767,6 +792,12 @@ func _start_level() -> void:
 	if catch_bin != null:
 		catch_bin.clear_bin()   # v7.0：本關打完，集球槽一起收掉
 	tally_queue.clear()
+	tally_gate = false
+	shot_closed = false
+	tally_dim = 0.0
+	tally_idx = -1
+	tally_beam_t = 0.0
+	tally_final_t = 0.0
 	balls.digs.clear()   # 鼴鼠的臨時洞口只在當關有效（換關、開新局都清空）
 	shot_paths.clear()
 	combo_lv = 0
@@ -1267,6 +1298,7 @@ func _collect_coins() -> void:
 
 
 func _begin_ball() -> void:
+	shot_closed = false
 	# v4.17：每回合從牌庫抽 4 張（不足 4 張就只抽剩下的；牌庫空了才把棄牌洗回）
 	_refill_hand()
 	place_left = _dispatch_for_ball()
@@ -1420,6 +1452,9 @@ func _taxed(v: float) -> float:
 
 
 func _after_shot() -> void:
+	if shot_closed:
+		return          # v7.1：同一投只算一次（結算演出結束時也會呼叫）
+	shot_closed = true
 	# 全部小豬都結算完才算：有效接力 × 已進站聲勢
 	var shot := _taxed(score.shot_score(score.hype_pool))
 	if debug:
@@ -2287,6 +2322,19 @@ func _process(delta: float) -> void:
 			if tv > 0.0:
 				keep[k] = tv
 		tally_hits = keep
+	if tally_beam_t > 0.0:
+		tally_beam_t = maxf(0.0, tally_beam_t - delta)
+	if tally_panel_pop > 0.0:
+		tally_panel_pop = maxf(0.0, tally_panel_pop - delta * 3.4)
+	if tally_final_t > 0.0:
+		tally_final_t = maxf(0.0, tally_final_t - delta)
+	if state == "tally":
+		tally_dim = minf(1.0, tally_dim + delta * 5.5)
+		tally_roll = lerpf(tally_roll, tally_roll_to, clampf(delta * 13.0, 0.0, 1.0))
+		if absf(tally_roll - tally_roll_to) < 0.7:
+			tally_roll = tally_roll_to
+	else:
+		tally_dim = maxf(0.0, tally_dim - delta * 5.0)
 	message_t = maxf(0.0, message_t - delta)
 	block_hint_t = maxf(0.0, block_hint_t - delta)
 	intro_t = maxf(0.0, intro_t - delta)
@@ -2754,21 +2802,16 @@ func on_ball_hit(ball: RigidBody2D, p: Dictionary, d: Dictionary, gain: float) -
 		var sdir := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)).normalized()
 		_add_fx(board.center_of(p), sdir * randf_range(46.0, 104.0), 0.26 + randf() * 0.14,
 			COMIC.YEL if i % 2 == 0 else COMIC.CREAM, randf_range(9.0, 14.0), "star")
-	# 分數直接從零件上跳出（大分數更大顆）
-	var pc: Vector2 = board.center_of(p)
-	_add_float(pc + Vector2(0, -14.0), "+%d" % int(gain), (d["color"] as Color).lightened(0.35),
-		15 if gain < 40.0 else 20)
+	# v7.1：飛行途中不再噴 +N 浮字（所有數字、金色字、音效爬升都留到進槽後的 TALLY 演出）
+	#        這裡只留「已記帳」的小亮點，讓彈跳本身看得清楚
 	_add_fx(ball.position, ball.linear_velocity * 0.18, 0.26, col, 9.0, "pop")
 	# 火花：沿著球的反方向噴 3 顆，碰撞才看得出來
 	var back := -ball.linear_velocity.normalized()
 	for i in 3:
 		var jitter := Vector2(randf_range(-46.0, 46.0), randf_range(-58.0, 26.0))
 		_add_fx(ball.position, back * randf_range(34.0, 78.0) + jitter, 0.17, col, 3.2, "spark")
-	# 漫畫速度線＋音效字（每次碰撞都有漫畫式視覺回饋）
-	_add_fx(ball.position, back * 110.0, 0.16, COMIC.CREAM, 42.0, "speed")
-	if randf() < 0.55:
-		_add_sfx(ball.position + Vector2(randf_range(-16.0, 16.0), -G.BALL_R * 1.9), "",
-			COMIC.CREAM if gain < 40.0 else COMIC.YEL, 18 + mini(10, int(gain * 0.10)))
+	# v7.1：速度線與音效字也一併收進 TALLY，飛行期只留擊退、星花與小火花
+	_add_fx(ball.position, back * 78.0, 0.14, COMIC.CREAM, 26.0, "speed")
 	var lv := combo_level()
 	if lv > combo_lv:
 		combo_lv = lv
@@ -3548,11 +3591,18 @@ func on_ball_caught(ball: Node2D, x: float, total: float, pocket: Dictionary, pm
 		return
 	var slot: int = catch_bin.slot_of(x)
 	catch_bin.catch_ball(ball, slot, total)
+	# v7.1：只有「真的在發射流程裡」才進獨立結算階段；
+	#        測試腳本手動結算（state 不是 flying／settle）維持舊行為，不卡住流程
+	var real_shot := state == "flying" or state == "settle"
+	if test_mode or not real_shot:
+		return
 	tally_queue.append({"total": total, "pmul": pmul, "pocket": pocket.duplicate(),
 		"tally": tally.duplicate(), "slot": slot})
-	if test_mode:
-		tally_skip_all()
-		return
+	tally_gate = true
+	shot_closed = false
+	state = "tally"
+	state_t = 0.0
+	tally_skip = false
 	_pump_tally()
 
 
@@ -3569,6 +3619,21 @@ func _pump_tally() -> void:
 		var q: Dictionary = tally_queue.pop_front()
 		await _run_tally(q)
 	tally_on = false
+	# v7.1：整套演出播完才放行——切回擺零件由 _after_shot() 負責
+	if tally_gate:
+		tally_gate = false
+		shot_closed = false
+		_after_shot()
+
+
+# 演出用的等待：可以被玩家點畫面／按鍵快轉（回傳後 _run_tally 自己看 tally_skip 決定要不要跳過）
+func _wait_tally(sec: float) -> void:
+	var left := sec
+	while left > 0.0:
+		await get_tree().process_frame
+		left -= get_process_delta_time()
+		if tally_skip:
+			return
 
 
 # 序列回放：照這顆球的 hit_log 一拍一拍點亮動物、跳數字，最後一拍才打上終點倍率與總分。
@@ -3578,44 +3643,79 @@ func _run_tally(q: Dictionary) -> void:
 	var tally: Array = q["tally"]
 	var total := float(q["total"])
 	var pmul := float(q["pmul"])
+	var slot := int(q["slot"])
 	var sum_add := 0.0
 	var beat := 0
+	tally_roll = 0.0
+	tally_roll_to = 0.0
+	tally_beat = 0
+	tally_beats = tally.size()
+	tally_tag = ""
+	tally_mul = pmul
+	tally_final = total
+	tally_slot_i = slot
+	tally_idx = -1
+	tally_final_t = 0.0
+	tally_panel_pop = 0.0
+	# 先把盤面壓暗，玩家就知道「進洞了，現在是結算時間」
+	await _wait_tally(0.26)
 	for e in tally:
 		if tally_skip:
 			break
 		var d: Dictionary = e
 		var add := float(d.get("add", 0.0))
 		var at: Vector2 = d["at"]
-		tally_hits[int(d.get("idx", -1))] = 0.34   # 那隻動物彈一下（_draw_parts 讀這個）
-		_add_fx(at, Vector2.ZERO, 0.34, COMIC.YEL, 30.0, "ring")
-		_add_fx(at + Vector2(0, -10), Vector2.ZERO, 0.30, Color("#fff3b0"), 12.0, "spark")
-		# 數字一拍拍往上跳；越後面字越大（本作沒有音效系統，用字級＋音效字代替音高上揚）
-		_add_float(at + Vector2(0, -34), "+%d" % maxi(1, int(round(add))),
-			COMIC.YEL if beat == 0 else Color("#fff3b0"), 14 + mini(8, beat))
-		_add_sfx(at + Vector2(0, -54), "", COMIC.YEL, 16 + mini(10, beat * 2))
+		var pi := int(d.get("idx", -1))
+		tally_idx = pi
+		tally_hits[pi] = 0.34            # 這隻動物彈一下（遮罩上層單獨重畫）
+		tally_beam_from = at
+		tally_beam_t = 0.22              # 一道光從動物飛進跑道
+		tally_roll_to += add
+		tally_tag = "+%d" % maxi(1, int(round(add)))
+		tally_panel_pop = 1.0
 		sum_add += add
 		beat += 1
-		var gap := lerpf(0.12, 0.04, clampf(float(beat) / 12.0, 0.0, 1.0))
+		tally_beat = beat
+		# 動物身上只留一小圈火花；數字／金色字／音效字全部在跑道上，且一句比一句大（代替音高上揚）
+		_add_fx(at, Vector2.ZERO, 0.30, COMIC.YEL, 26.0, "ring")
+		_add_sfx(at + Vector2(0, -30), "", COMIC.YEL, 16 + mini(12, beat * 2))
+		var gap := lerpf(0.17, 0.06, clampf(float(beat) / 10.0, 0.0, 1.0))
 		if not tally_queue.is_empty():
-			gap *= 0.45   # 後面還有球在排隊：加快，別卡住下一發
-		await get_tree().create_timer(gap).timeout
-	# 落地基礎分＋其他加成的差額補成一拍，讓小計接得上最後的總分
+			gap *= 0.5                   # 後面還有球排隊：加速，別卡住下一發
+		await _wait_tally(gap)
+	# 落地基礎分＋其他加成：補成一拍，讓小計一路滾到「進洞前的總額」
 	var rest := total / maxf(0.01, pmul) - sum_add
-	if not tally_skip and rest > 0.5:
-		var sc0: Vector2 = catch_bin.slot_center(int(q["slot"]))
-		_add_float(sc0 + Vector2(0, -32), "落地 +%d" % int(round(rest)), C_NEON, 17)
-		await get_tree().create_timer(0.10).timeout
-	# 終點洞口倍率：洞口閃一圈、跳出 ×N
-	if not tally_skip and absf(pmul - 1.0) > 0.001:
-		var sc1: Vector2 = catch_bin.slot_center(int(q["slot"]))
-		var mul_txt := ("×%d" % int(round(pmul))) if absf(pmul - roundf(pmul)) < 0.02 else ("×%.2f" % pmul)
-		_add_float(sc1 + Vector2(0, -30), mul_txt, _slot_color(pmul) if pmul >= 1.0 else Color("#b9b6cf"), 20)
-		_add_fx(sc1, Vector2.ZERO, 0.5, _slot_color(pmul), 34.0, "ring")
-		_add_shake(SHAKE_HIT * 0.35)
-		await get_tree().create_timer(0.12).timeout
-	# 最後一拍：總分飛進記分板
-	_add_float(Vector2(SCORE_BOX.get_center().x, SCORE_BOX.position.y + 26.0), "+%d" % int(total), C_NEON, 24)
+	if rest > 0.5 and not tally_skip:
+		tally_idx = -1
+		tally_roll_to += rest
+		tally_tag = "落地 +%d" % int(round(rest))
+		tally_panel_pop = 1.0
+		tally_beam_from = catch_bin.slot_center(slot) + Vector2(0, -16)
+		tally_beam_t = 0.22
+		await _wait_tally(0.16)
+	# 終點洞口倍率：跑道上跳出 ×N，停一下
+	if absf(pmul - 1.0) > 0.001 and not tally_skip:
+		tally_tag = ("×%d" % int(round(pmul))) if absf(pmul - roundf(pmul)) < 0.02 else ("×%.2f" % pmul)
+		tally_panel_pop = 1.3
+		_add_fx(catch_bin.slot_center(slot), Vector2.ZERO, 0.5, _slot_color(pmul), 34.0, "ring")
+		_add_shake(SHAKE_HIT * 0.4)
+		await _wait_tally(0.26)
+	# 最後一拍：小計爆開、停 0.2 秒，才把總分飛進頂部記分板
+	tally_idx = -1
+	tally_tag = ""
+	tally_roll_to = total
+	tally_roll = maxf(tally_roll, total * 0.5)
+	tally_final_t = 0.65
+	tally_panel_pop = 1.7
+	if not tally_skip:
+		_add_shake(SHAKE_BIG)
+		_add_fx(TALLY_PANEL.get_center(), Vector2.ZERO, 0.6, C_WARM, 48.0, "ring")
+		await _wait_tally(0.24)
+	_add_float(Vector2(SCORE_BOX.get_center().x, SCORE_BOX.position.y + 26.0), "+%d" % int(total), C_NEON, 26)
 	_add_fx(Vector2(SCORE_BOX.get_center().x, SCORE_BOX.position.y + 34.0), Vector2.ZERO, 0.5, C_NEON, 26.0, "ring")
+	await _wait_tally(0.3)
+	tally_idx = -1
+	tally_tag = ""
 
 
 # 回放彈跳的強度（1 ＝ 剛被點到）
@@ -4804,14 +4904,84 @@ func _draw() -> void:
 		_draw_landing(font)
 		_draw_rail(font)
 		_draw_flight_score(font)
+		# v7.1：結算演出（暗場＋只亮當前那一拍＋比分跑道），畫在 HUD 之前，
+		# 這樣頂部記分板與底下的集球槽都保持亮著，只有盤面被壓暗
+		if state == "tally":
+			_draw_tally(font)
 		# 發射中：鏡頭放大追球，UI（含球種托盤）先收起來，讓彈跳看得清楚；
 		# 鏡頭縮回原本尺寸（<1.05 倍）後 UI 才回來，結算畫面不會被放大裁掉
 		if state != "flying" and cam_zoom < 1.05:
 			_draw_boss_chips(font)
 			_draw_hud(font)
-			_draw_hand(font)
-			_draw_status(font)
-			_draw_ball_row(font)
+			if state != "tally":
+				_draw_hand(font)
+				_draw_status(font)
+				_draw_ball_row(font)
+
+
+# =====================================================================
+# v7.1 結算演出：壓暗盤面 → 只亮當前那一拍動物 → 比分跑道滾動 → 爆開
+# =====================================================================
+func _draw_tally(font: Font) -> void:
+	if tally_dim <= 0.002:
+		return
+	var t := Time.get_ticks_msec() / 1000.0
+	var dim := clampf(tally_dim, 0.0, 1.0)
+	# 1) 遮罩：只壓暗盤面（HUD 畫在這之後、集球槽是子節點，兩者都保持亮）
+	var fr := Rect2(G.FX0 - 16.0, G.FY0 - 30.0, (G.FX1 - G.FX0) + 32.0, G.LAND_Y - G.FY0 + 52.0)
+	draw_rect(fr, Color(0.015, 0.010, 0.045, 0.62 * dim), true)
+	# 2) 當前這一拍的動物亮在遮罩上層（光暈＋Squash & Stretch）
+	if tally_idx >= 0 and tally_idx < board.parts.size():
+		var p: Dictionary = board.parts[tally_idx]
+		if board.alive(p):
+			var c: Vector2 = board.center_of(p)
+			var pulse := 0.5 + 0.5 * sin(t * 9.0)
+			draw_circle(c, 64.0 + 6.0 * pulse, Color(1.0, 0.92, 0.52, 0.13 * dim))
+			draw_circle(c, 44.0 + 4.0 * pulse, Color(1.0, 0.90, 0.45, 0.17 * dim))
+			var pop := _tally_pop(tally_idx)
+			var ts := Vector2(1.0 + 0.34 * pop, 1.0 - 0.26 * pop)
+			draw_set_transform(Vector2((1.0 - ts.x) * c.x, (1.0 - ts.y) * c.y - 12.0 * pop), 0.0, ts)
+			_draw_one_part(p, font, t, tally_idx)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 3) 一道光從那隻動物飛進跑道
+	if tally_beam_t > 0.0:
+		var k := clampf(tally_beam_t / 0.22, 0.0, 1.0)
+		var to := TALLY_PANEL.get_center()
+		draw_line(tally_beam_from, to, Color(1.0, 0.94, 0.62, 0.80 * k), 9.0 * k)
+		draw_circle(to, 8.0 + 20.0 * (1.0 - k), Color(1.0, 0.95, 0.72, 0.35 * k))
+	# 4) 比分跑道
+	var pr := TALLY_PANEL
+	var cx := pr.get_center().x
+	var pop2 := clampf(tally_panel_pop, 0.0, 1.0)
+	COMIC.rrect(self, Rect2(pr.position + Vector2(0, 9), pr.size), 20.0, Color(0.02, 0.01, 0.04, 0.6))
+	COMIC.rrect(self, pr, 20.0, Color("#120e22"))
+	COMIC.rrect_outline(self, pr, 20.0, C_INK, 5.0)
+	COMIC.rrect_outline(self, pr.grow(-5.0), 16.0, Color(1.0, 0.84, 0.34, 0.32 + 0.30 * pop2), 2.5)
+	if tally_final_t > 0.0:
+		var fk := clampf(tally_final_t / 0.65, 0.0, 1.0)
+		COMIC.rrect_outline(self, pr.grow(6.0 + 26.0 * (1.0 - fk)), 22.0,
+			Color(1.0, 0.86, 0.36, 0.55 * fk), 5.0 * fk + 1.0)
+	COMIC.ctext(self, font, cx, pr.position.y + 24.0, "本 投 小 計", 12, Color(0.76, 0.72, 0.94), 0.0)
+	COMIC.ctext(self, font, pr.end.x - 62.0, pr.position.y + 24.0,
+		"第 %d/%d 下" % [mini(tally_beat, maxi(1, tally_beats)), maxi(1, tally_beats)],
+		10, Color(0.66, 0.62, 0.86), 0.0)
+	var shown := int(round(tally_roll))
+	var big := int(44.0 + 14.0 * pop2 + (8.0 if tally_final_t > 0.0 else 0.0))
+	COMIC.ctext(self, font, cx, pr.position.y + 86.0, str(shown), big, COMIC.CREAM, 3.0)
+	if tally_tag != "":
+		var tc := COMIC.YEL
+		var tsz := 22
+		if tally_tag.begins_with("×"):
+			tc = C_NEON
+			tsz = 26
+		elif tally_tag.begins_with("落地"):
+			tc = Color("#ffd6a0")
+			tsz = 18
+		COMIC.ctext(self, font, cx + 104.0, pr.position.y + 96.0, tally_tag, tsz, tc, 2.0)
+	if absf(tally_mul - 1.0) > 0.001:
+		COMIC.ctext(self, font, cx - 122.0, pr.position.y + 96.0, "洞口 ×%.1f" % tally_mul, 12,
+			Color(0.74, 0.70, 0.94), 0.0)
+	COMIC.ctext(self, font, cx, pr.position.y + 122.0, "點畫面快轉", 10, Color(0.60, 0.56, 0.78), 0.0)
 
 
 func _draw_cabinet(font: Font) -> void:
@@ -6474,7 +6644,7 @@ func _draw_status(font: Font) -> void:
 	COMIC.rrect(self, SCORE_BOX, 14.0, C_WHITE)
 	COMIC.rrect_outline(self, SCORE_BOX, 14.0, C_INK, 4.0)
 	COMIC.ctext(self, font, SCORE_BOX.get_center().x, SCORE_BOX.position.y + 18.0,
-		"這投分數" if state == "settle" else "上一投分數", 10, C_SLATE, 0.0)
+		"這投分數" if (state == "settle" or state == "tally") else "上一投分數", 10, C_SLATE, 0.0)
 	var shown: float = _live_shot()
 	if state != "settle":
 		shown = ball_scores[ball_scores.size() - 1] if ball_scores.size() > 0 else 0.0

@@ -882,15 +882,18 @@ func _type_step(b: RigidBody2D, delta: float) -> void:
 # v7.0：路徑序列記帳。每個零件對每顆球只記一次（跟效果用的 used 同一套防爆概念），
 # 只記「撞到誰、在哪、這次加了多少基礎分」，不影響任何物理與計分公式。
 func _tally_note(ball: RigidBody2D, idx: int, p: Dictionary, add: float) -> void:
-	var seen: Dictionary = ball.get_meta("tally_seen", {})
-	if seen.has(idx):
-		return
-	seen[idx] = true
-	ball.set_meta("tally_seen", seen)
+	# v7.1：純演出用的路徑紀錄——同一隻動物被彈幾下就記幾拍（物理計分的防爆照舊不動），
+	#       只把「同一次接觸的抖動」在 90ms 內併成同一拍，避免一拍被拆成十幾筆。
 	var tl: Array = ball.get_meta("tally", [])
-	if tl.size() >= 26:
+	var now := _now_ms()
+	if tl.size() > 0:
+		var last: Dictionary = tl[tl.size() - 1]
+		if int(last.get("idx", -2)) == idx and now - int(last.get("ms", -9999)) < 90:
+			last["add"] = float(last.get("add", 0.0)) + add
+			return
+	if tl.size() >= 40:
 		return
-	tl.append({"idx": idx, "id": String(p["id"]), "at": board.center_of(p), "add": add})
+	tl.append({"idx": idx, "id": String(p["id"]), "at": board.center_of(p), "add": add, "ms": now})
 	ball.set_meta("tally", tl)
 
 
@@ -2821,6 +2824,9 @@ func _settle(ball: RigidBody2D, reason: String) -> void:
 #   交給 host 排進洞口槽位並啟動序列回放。物理結果早已算完，這裡只做視覺留存。
 func _catch(ball: RigidBody2D, x: float, total: float, pocket: Dictionary, pmul: float) -> void:
 	ball.set_meta("settled", true)
+	# v7.1：進槽後小豬已經停在集球槽裡，飛行拖尾要收掉，否則結算暗場上會留一條紅色長尾巴
+	ball.set_meta("trail", [])
+	ball.queue_redraw()
 	ball.set_meta("bin_total", total)
 	ball.set_meta("bin_pmul", pmul)
 	ball.set_meta("bin_pocket", String(pocket.get("id", "")))
@@ -2873,6 +2879,9 @@ func _draw() -> void:
 		var trail: Array = b.get_meta("trail")
 		var n := trail.size()
 		if n < 2:
+			continue
+		# v7.1：已經進集球槽停穩的小豬不再畫拖尾／著火光，結算暗場才乾淨
+		if bool(b.get_meta("settled", false)) or bool(b.freeze):
 			continue
 		# 外層：寬而淡的拖尾光暈（連擊越高越粗）
 		for k in range(1, n):

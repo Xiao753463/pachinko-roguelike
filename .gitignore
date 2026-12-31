@@ -30,3 +30,9 @@ shots/_alive_clip/
 shots/_bin_clip/
 shots/_tally_clip/
 shots/v7_*.mp4
+
+# v7.1 結算演出錄影的逐格素材
+shots/_tally_real/
+shots/_tally_rich/
+shots/_tally_back/
+shots/_*_sheet.png
