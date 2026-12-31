@@ -104,6 +104,7 @@ const INFO_BOX := Rect2(40, 1236, 196, 50)
 const SCORE_BOX := Rect2(484, 1236, 196, 50)
 # v7.1 結算演出：比分跑道（畫面中央偏下的滾動小計）
 const TALLY_PANEL := Rect2(186, 752, 348, 142)
+const TSfx = preload("res://scripts/v4/tally_sfx.gd")   # v7.2 結算音效（程序合成）
 const SHOT_BAR := Rect2(40, 1300, 640, 100)   # 算式條（接力 × 聲勢 ＝ 這投分數）：運行與結算時固定在畫面底部
 # 商店版面（v4.13）
 const SHOP_CARD_W := 300.0
@@ -556,8 +557,19 @@ var tally_mul := 1.0
 var tally_final := 0.0
 var tally_final_t := 0.0         # 最後爆開的殘留秒數
 
+# v7.2 結算音效：全程序合成（tally_sfx.gd），不新增音檔
+var sfx_on := true
+var sfx_debug := false
+var sfx_pool: Array[AudioStreamPlayer] = []
+var sfx_turn := 0
+var sfx_beat: AudioStreamWAV
+var sfx_land: AudioStreamWAV
+var sfx_mul: AudioStreamWAV
+var sfx_big: AudioStreamWAV
+
 
 func _ready() -> void:
+	_init_sfx()
 	cam = Camera2D.new()
 	cam.position = Vector2(G.VIEW_W * 0.5, G.VIEW_H * 0.5)
 	add_child(cam)
@@ -3627,6 +3639,40 @@ func _pump_tally() -> void:
 
 
 # 演出用的等待：可以被玩家點畫面／按鍵快轉（回傳後 _run_tally 自己看 tally_skip 決定要不要跳過）
+# v7.2 音效池：6 個播放器輪流用，拍子密集時才不會互相切斷
+func _init_sfx() -> void:
+	for i in 6:
+		var ap := AudioStreamPlayer.new()
+		ap.bus = "Master"
+		ap.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(ap)
+		sfx_pool.append(ap)
+	sfx_beat = TSfx.beat_stream()
+	sfx_land = TSfx.land_stream()
+	sfx_mul = TSfx.mult_stream()
+	sfx_big = TSfx.big_stream()
+
+
+func _play_tally_sfx(stream: AudioStream, pitch := 1.0, vol := -9.0) -> void:
+	if not sfx_on or stream == null or sfx_pool.is_empty():
+		return
+	var ap: AudioStreamPlayer = sfx_pool[sfx_turn % sfx_pool.size()]
+	sfx_turn += 1
+	ap.stream = stream
+	ap.pitch_scale = clampf(pitch, 0.25, 4.0)
+	ap.volume_db = vol
+	ap.play()
+	if test_mode or sfx_debug:
+		print("SFX pitch=%.3f vol=%.1f t=%.2f" % [ap.pitch_scale, vol, Time.get_ticks_msec() / 1000.0])
+
+
+# 排程取第 i 拍；超出範圍就給預設值（拍數比排程多時仍然有聲音）
+func _sched_at(sched: Array, i: int) -> Dictionary:
+	if i >= 0 and i < sched.size():
+		return sched[i]
+	return {"delay": TSfx.T0, "pitch": 1.0, "play_sfx": true}
+
+
 func _wait_tally(sec: float) -> void:
 	var left := sec
 	while left > 0.0:
@@ -3657,6 +3703,21 @@ func _run_tally(q: Dictionary) -> void:
 	tally_idx = -1
 	tally_final_t = 0.0
 	tally_panel_pop = 0.0
+	# v7.2：先排好拍子（節奏＋音高）。tally_sfx.build_schedule()：0.18 起、每拍 ×0.88 加速、
+	#   最短 0.04、整段上限 1.8 秒；音高每拍升一個半音（上限 18 個半音）
+	var steps: Array = []
+	for e in tally:
+		var se: Dictionary = (e as Dictionary).duplicate()
+		se["kind"] = "normal"
+		steps.append(se)
+	var rest_pre := total / maxf(0.01, pmul)
+	for e in tally:
+		rest_pre -= float((e as Dictionary).get("add", 0.0))
+	if rest_pre > 0.5:
+		steps.append({"kind": "pocket", "add": rest_pre, "idx": -1})
+	if absf(pmul - 1.0) > 0.001:
+		steps.append({"kind": "mult", "add": 0.0, "idx": -1})
+	var sched: Array = TSfx.build_schedule(steps)
 	# 先把盤面壓暗，玩家就知道「進洞了，現在是結算時間」
 	await _wait_tally(0.26)
 	for e in tally:
@@ -3679,9 +3740,12 @@ func _run_tally(q: Dictionary) -> void:
 		# 動物身上只留一小圈火花；數字／金色字／音效字全部在跑道上，且一句比一句大（代替音高上揚）
 		_add_fx(at, Vector2.ZERO, 0.30, COMIC.YEL, 26.0, "ring")
 		_add_sfx(at + Vector2(0, -30), "", COMIC.YEL, 16 + mini(12, beat * 2))
-		var gap := lerpf(0.17, 0.06, clampf(float(beat) / 10.0, 0.0, 1.0))
+		var sc := _sched_at(sched, beat - 1)
+		var gap := float(sc.get("delay", 0.12))
 		if not tally_queue.is_empty():
 			gap *= 0.5                   # 後面還有球排隊：加速，別卡住下一發
+		if not tally_skip and bool(sc.get("play_sfx", true)):
+			_play_tally_sfx(sfx_beat, float(sc.get("pitch", 1.0)), -10.0)
 		await _wait_tally(gap)
 	# 落地基礎分＋其他加成：補成一拍，讓小計一路滾到「進洞前的總額」
 	var rest := total / maxf(0.01, pmul) - sum_add
@@ -3692,14 +3756,16 @@ func _run_tally(q: Dictionary) -> void:
 		tally_panel_pop = 1.0
 		tally_beam_from = catch_bin.slot_center(slot) + Vector2(0, -16)
 		tally_beam_t = 0.22
-		await _wait_tally(0.16)
+		_play_tally_sfx(sfx_land, 1.0, -8.0)
+		await _wait_tally(float(_sched_at(sched, tally.size()).get("delay", 0.16)))
 	# 終點洞口倍率：跑道上跳出 ×N，停一下
 	if absf(pmul - 1.0) > 0.001 and not tally_skip:
 		tally_tag = ("×%d" % int(round(pmul))) if absf(pmul - roundf(pmul)) < 0.02 else ("×%.2f" % pmul)
 		tally_panel_pop = 1.3
 		_add_fx(catch_bin.slot_center(slot), Vector2.ZERO, 0.5, _slot_color(pmul), 34.0, "ring")
 		_add_shake(SHAKE_HIT * 0.4)
-		await _wait_tally(0.26)
+		_play_tally_sfx(sfx_mul, clampf(pmul, 0.75, 1.6), -7.0)
+		await _wait_tally(maxf(0.22, float(_sched_at(sched, tally.size() + 1).get("delay", 0.26))))
 	# 最後一拍：小計爆開、停 0.2 秒，才把總分飛進頂部記分板
 	tally_idx = -1
 	tally_tag = ""
@@ -3710,6 +3776,7 @@ func _run_tally(q: Dictionary) -> void:
 	if not tally_skip:
 		_add_shake(SHAKE_BIG)
 		_add_fx(TALLY_PANEL.get_center(), Vector2.ZERO, 0.6, C_WARM, 48.0, "ring")
+		_play_tally_sfx(sfx_big, 1.0, -6.0)
 		await _wait_tally(0.24)
 	_add_float(Vector2(SCORE_BOX.get_center().x, SCORE_BOX.position.y + 26.0), "+%d" % int(total), C_NEON, 26)
 	_add_fx(Vector2(SCORE_BOX.get_center().x, SCORE_BOX.position.y + 34.0), Vector2.ZERO, 0.5, C_NEON, 26.0, "ring")

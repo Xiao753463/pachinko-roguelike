@@ -59,6 +59,7 @@ func _ready() -> void:
 	# 錄影用：把突破線暫時拉高，讓這一投結束後能在畫面裡看到「回到擺零件階段」；
 	#   物理、碰撞、計分、結算演出全部照正式流程，沒有塞任何假路徑或假分數。
 	game.target = 999999.0
+	game.sfx_debug = true
 	print("CLIP mode=%s lv=%d target=%d parts=%d holes=%d" % [mode, game.level, int(game.target), put, holes])
 	game.state = "aim"
 	game.queue_redraw()
